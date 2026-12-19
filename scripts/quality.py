@@ -371,9 +371,7 @@ def report(old: dict, new: dict) -> dict:
         (EDGE_METRIC, edge_name(e)) for e in new.get("graph", {}).get("edges", [])
     }
     retired = [
-        e
-        for e in config.get("exceptions", [])
-        if (e.get("metric"), e.get("target")) not in active
+        e for e in config.get("exceptions", []) if (e.get("metric"), e.get("target")) not in active
     ]
     suggestions = []
     for row in changes:
