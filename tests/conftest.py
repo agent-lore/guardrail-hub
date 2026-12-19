@@ -203,3 +203,78 @@ def fixture_entry(fixture_repo: Path) -> RepoEntry:
 def git(repo: Path, *args: str) -> str:
     """Test helper: run git in a fixture repo."""
     return _run(repo, *args)
+
+
+# ── a project the real analyzer can measure ─────────────────────────────
+
+_MINI_ARCHITECTURE = """\
+[project]
+root_package = "mini"
+src_layout = "src"
+
+[components]
+Core = ["mini.core"]
+Api = ["mini.api", "mini"]
+{extra_components}
+[tiers]
+Entrypoints = ["Api"]
+Core = [{core_tier}]
+
+[budgets]
+component_cycles = 0
+
+[domain]
+include_modules = []
+exclude_modules = []
+"""
+
+_MINI_SOURCES = {
+    "src/mini/__init__.py": "",
+    "src/mini/core.py": "def double(x: int) -> int:\n    return 2 * x\n",
+    "src/mini/api.py": (
+        "from mini.core import double\n\n\ndef handle(x: int) -> int:\n    return double(x)\n"
+    ),
+    "tests/test_core.py": "def test_nothing() -> None:\n    assert True\n",
+}
+
+
+def mini_architecture(with_store: bool = False) -> str:
+    """architecture.toml for the mini project (optionally with its Store component)."""
+    return _MINI_ARCHITECTURE.format(
+        extra_components='Store = ["mini.store"]\n' if with_store else "",
+        core_tier='"Core", "Store"' if with_store else '"Core"',
+    )
+
+
+def make_measurable_repo(root: Path, subdir: str = "") -> tuple[Path, list[str]]:
+    """A git repo holding a tiny real Python project, in three mainline commits.
+
+    Returns ``(repo, [pre_kit, adopted, grown])`` full shas: the first commit
+    has no architecture.toml (it predates the kit); the second adopts it; the
+    third adds a ``Store`` component and the dependency ``Api -> Store``.
+    """
+    repo = root / "measurable"
+    repo.mkdir(parents=True, exist_ok=True)
+    _run(repo, "init", "-q", "-b", "main")
+    _run(repo, "config", "user.email", "test@example.com")
+    _run(repo, "config", "user.name", "Test")
+    prefix = f"{subdir}/" if subdir else ""
+
+    def commit(files: dict[str, str], message: str) -> str:
+        commit_files(repo, {prefix + rel: text for rel, text in files.items()}, message)
+        return _run(repo, "rev-parse", "HEAD").strip()
+
+    pre_kit = commit(_MINI_SOURCES, "source only")
+    adopted = commit({"docs/architecture.toml": mini_architecture()}, "adopt the kit")
+    grown = commit(
+        {
+            "docs/architecture.toml": mini_architecture(with_store=True),
+            "src/mini/store.py": "ROWS: list[int] = []\n",
+            "src/mini/api.py": (
+                "from mini.core import double\nfrom mini.store import ROWS\n\n\n"
+                "def handle(x: int) -> int:\n    ROWS.append(x)\n    return double(x)\n"
+            ),
+        },
+        "add a store",
+    )
+    return repo, [pre_kit, adopted, grown]

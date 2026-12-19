@@ -14,7 +14,9 @@ Two jobs:
    over the quoted-`#include` graph (no compiler needed), with Python-only
    views (domain model, complexity) omitted or zeroed.
 2. **Dashboard** — `guardrail-hub serve` reads your locally checked-out repos
-   (registered in an XDG config) and serves metric trends, cross-repo
+   (registered in an XDG config), measures every mainline commit of each with
+   the canonical analyzer (cached locally, so repos never commit a metrics
+   snapshot), and serves metric trends, cross-repo
    comparisons, budget traffic-lights, rendered diagrams, a kit-drift panel,
    per-repo hotspots (mainline churn x complexity), and a fleet-wide budget
    ledger (every ratchet raise/lower, mined from architecture.toml history).
@@ -41,6 +43,7 @@ development; `GUARDRAIL_HUB_CONFIG=<path>` overrides everything.
 ```bash
 make run                      # serve the dashboard on http://127.0.0.1:8600
 uv run guardrail-hub drift    # kit drift report in the terminal
+uv run guardrail-hub measure  # measure new mainline commits now (serve does it in the background)
 uv run guardrail-hub apply ~/src/new-project   # port the kit to a new repo
 uv run guardrail-hub apply ~/src/robot/client --language cpp --root-package agent
 ```
@@ -77,7 +80,17 @@ why cohesive code should remain together; optional changed-code gates require a
 comparable baseline. Coverage, mutation results, and intervention outcomes can be
 recorded with explicit scope and evidence. Test/source ratio is only a volume
 statistic. See [the quality guide](docs/quality-guide.md) for the configuration,
-evidence format, and upgrade sequence. Generated artifacts remain in Git.
+evidence format, and upgrade sequence.
+
+From kit 1.7 only the diagrams and component pages stay in Git. The metrics
+snapshot changed in nearly every commit, so a committed copy made parallel pull
+requests conflict; it is now measured on demand. CI measures a pull request's
+base and head in the same job, and the hub measures each mainline commit and
+caches the result under `~/.local/share/guardrail-hub/metrics/`. Because every
+point comes from the same analyzer, a kit upgrade re-measures the history
+instead of leaving a break in the trend. Accepted findings are recorded one per
+file under `docs/architecture-exceptions/` for the same reason: two pull
+requests never edit the same lines.
 
 The hub runs a [changed-code enforcement pilot](docs/enforcement-pilot.md): new
 and worsened entity findings block PRs unless a bounded exception accepts them.

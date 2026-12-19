@@ -3,7 +3,7 @@
 
 # History
 
-The time-series layer: metric history mined from committed metrics.json, plus the hotspot derivation, the budget-change ledger, and change-coupling mining.
+The time-series layer: the hub's own per-commit measurements (canonical analyzer, cached), the metric history built from them, plus the hotspot derivation, the budget-change ledger, and change-coupling mining.
 
 **Tier:** Core
 
@@ -14,8 +14,9 @@ The time-series layer: metric history mined from committed metrics.json, plus th
 | `guardrail_hub.archmap` | XS | 1 | 1 |
 | `guardrail_hub.budget_ledger` | XS | 0 | 3 |
 | `guardrail_hub.coupling` | XS | 0 | 1 |
-| `guardrail_hub.history` | S | 0 | 6 |
+| `guardrail_hub.history` | S | 0 | 8 |
 | `guardrail_hub.hotspots` | S | 0 | 2 |
+| `guardrail_hub.measure` | S | 0 | 4 |
 | `guardrail_hub.review` | S | 0 | 5 |
 
 ## Public API
@@ -34,7 +35,9 @@ The time-series layer: metric history mined from committed metrics.json, plus th
 
 ### `guardrail_hub.history`
 - def `snapshot_path` — Repo-relative path of the metrics snapshot (subdir-aware for monorepos).
+- def `committed_snapshot` — ``(status, error, metrics)`` for the snapshot a repo committed at ``sha``.
 - def `mine_history` — One MetricPoint per first-parent commit of ``ref`` touching the snapshot.
+- def `mine_measured` — One MetricPoint per first-parent commit of ``ref``, from hub measurements.
 - def `extract` — Value at a dotted path; a list-valued path is summarized via ``.count``.
 - def `series` — Chart-ready shape: dates/shas plus one value list per requested key.
 - def `measurement_basis`
@@ -43,6 +46,12 @@ The time-series layer: metric history mined from committed metrics.json, plus th
 ### `guardrail_hub.hotspots`
 - def `decay_weight` — Recency weight: 1.0 for the newest commit, halving every 90 days.
 - def `mine_hotspots` — Hotspot rows on ``ref``'s first-parent history, hottest first.
+
+### `guardrail_hub.measure`
+- def `cache_file` — Where one commit's outcome is cached for the current kit version.
+- def `load` — The cached outcome for ``sha``, or None when it has not been measured.
+- def `measure` — Measure one commit and cache the outcome. Never raises for repo-side problems.
+- def `backfill` — Measure the newest ``limit`` mainline commits of ``ref`` not yet cached.
 
 ### `guardrail_hub.review`
 - def `engine` — Use the shipped canonical engine; never execute code from monitored repos.

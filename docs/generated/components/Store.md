@@ -11,7 +11,7 @@ In-process cache over the scanners, keyed on checkout state (HEAD sha + mtimes).
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
-| `guardrail_hub.store` | S | 1 | 0 |
+| `guardrail_hub.store` | M | 1 | 0 |
 
 ## Public API
 
@@ -21,6 +21,6 @@ In-process cache over the scanners, keyed on checkout state (HEAD sha + mtimes).
 ## Dependencies
 
 - Depends on: [Checkouts](Checkouts.md), [Config](Config.md), [DocsRender](DocsRender.md), [Errors](Errors.md), [Gitio](Gitio.md), [History](History.md), [Models](Models.md), [RepoScan](RepoScan.md)
-- Used by: [Web](Web.md)
+- Used by: [Cli](Cli.md), [Web](Web.md)
 
 [← all generated docs](../README.md)

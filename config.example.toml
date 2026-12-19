@@ -4,7 +4,8 @@
 # GUARDRAIL_HUB_CONFIG overrides everything.
 #
 # Env overrides: GUARDRAIL_HUB_HOST, GUARDRAIL_HUB_PORT, GUARDRAIL_HUB_LOG_LEVEL,
-# GUARDRAIL_HUB_CHECKOUTS, GUARDRAIL_HUB_CHECKOUTS_DIR.
+# GUARDRAIL_HUB_CHECKOUTS, GUARDRAIL_HUB_CHECKOUTS_DIR, GUARDRAIL_HUB_MEASURE,
+# GUARDRAIL_HUB_MEASURE_DIR.
 
 log_level = "info"
 
@@ -22,6 +23,17 @@ port = 8600
 [checkouts]
 enabled = true
 # dir = "~/.local/share/guardrail-hub/checkouts"   # default shown
+
+# Hub measurement: the hub runs the canonical analyzer over each mainline
+# commit (exported with `git archive`, so no worktree is touched) and caches
+# the snapshots, so repos need not commit one (kit >= 1.7). On by default; the
+# first pass over a large repo takes a while (a few seconds per commit) and
+# runs in the background, newest commits first. `guardrail-hub measure` runs
+# it in the foreground. Set enabled = false to read only committed snapshots.
+# [measure]
+# enabled = true
+# dir = "~/.local/share/guardrail-hub/metrics"      # default shown
+# max_commits = 300                                  # newest mainline commits charted per repo
 
 # Replace these fictional entries with your local repositories.
 [[repos]]

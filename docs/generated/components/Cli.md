@@ -21,7 +21,7 @@ The guardrail-hub console script: serve, apply, drift, version.
 
 ## Dependencies
 
-- Depends on: [Config](Config.md), [Drift](Drift.md), [Errors](Errors.md), [Installer](Installer.md), [Kit](Kit.md), [Web](Web.md)
+- Depends on: [Config](Config.md), [Drift](Drift.md), [Errors](Errors.md), [Installer](Installer.md), [Kit](Kit.md), [Store](Store.md), [Web](Web.md)
 - Used by: —
 
 [← all generated docs](../README.md)

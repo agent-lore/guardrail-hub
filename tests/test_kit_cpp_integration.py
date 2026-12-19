@@ -108,9 +108,10 @@ def test_component_diagram_shows_include_edges_and_virtual_seam(cpp_project: Pat
 
 
 def test_metrics_merge_pairs_and_language_sections(cpp_project: Path) -> None:
-    metrics = json.loads(
-        (cpp_project / "docs" / "generated" / "metrics.json").read_text(encoding="utf-8")
-    )
+    # the snapshot is a local, self-ignoring output — never under docs/generated/
+    assert not (cpp_project / "docs" / "generated" / "metrics.json").exists()
+    assert (cpp_project / ".guardrail" / ".gitignore").read_text(encoding="utf-8") == "*\n"
+    metrics = json.loads((cpp_project / ".guardrail" / "metrics.json").read_text(encoding="utf-8"))
 
     # engine.h + engine.cpp merge into one module; log.h and main.cpp are one each
     assert metrics["size"]["total_modules"] == 3
@@ -145,7 +146,7 @@ def test_generated_prose_uses_declared_tier_names(cpp_project: Path) -> None:
     """Index/metrics prose must speak the repo's own [tiers] vocabulary."""
     generated = cpp_project / "docs" / "generated"
     index = (generated / "README.md").read_text(encoding="utf-8")
-    metrics_md = (generated / "metrics.md").read_text(encoding="utf-8")
+    metrics_md = (cpp_project / ".guardrail" / "metrics.md").read_text(encoding="utf-8")
 
     assert "grouped by tier (App → Core → Foundation)" in index
     assert "Tier subgraphs (App / Core / Foundation)" in index

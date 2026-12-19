@@ -1,4 +1,4 @@
-"""The ``guardrail-hub`` console script: serve, apply, drift, version."""
+"""The ``guardrail-hub`` console script: serve, apply, drift, measure, version."""
 
 from __future__ import annotations
 
@@ -35,6 +35,19 @@ def _build_parser() -> argparse.ArgumentParser:
     drift.add_argument("--config", type=Path, default=None, help="explicit config path")
     drift.add_argument("--repo", default=None, help="limit to one registered repo")
     drift.add_argument("--format", choices=("text", "json"), default="text")
+
+    measure = sub.add_parser(
+        "measure", help="measure mainline commits the hub has not measured yet"
+    )
+    measure.add_argument("--config", type=Path, default=None, help="explicit config path")
+    measure.add_argument("--repo", default=None, help="limit to one registered repo")
+    measure.add_argument("--no-fetch", action="store_true", help="do not fetch managed clones")
+    measure.add_argument(
+        "--pre-adoption",
+        action="store_true",
+        help="also measure commits from before the kit, using today's architecture.toml",
+    )
+    measure.add_argument("--force", action="store_true", help="re-measure cached commits too")
 
     sub.add_parser("version", help="print hub and kit versions")
     return parser
@@ -80,6 +93,31 @@ def _cmd_drift(args: argparse.Namespace) -> int:
     return 1 if dirty else 0
 
 
+def _cmd_measure(args: argparse.Namespace) -> int:
+    from dataclasses import replace
+
+    from guardrail_hub.config import load_config
+    from guardrail_hub.store import RepoStore
+
+    config = load_config(args.config)
+    if args.repo is not None and config.repo(args.repo) is None:
+        raise GuardrailHubError(f"repo {args.repo!r} is not in the registry")
+    # Asking for a measurement is the opt-in, whatever the config file says.
+    store = RepoStore(replace(config, measure=replace(config.measure, enabled=True)))
+    if not args.no_fetch:
+        store.refresh(args.repo)
+
+    def report(repo: str, sha: str, outcome: str) -> None:
+        sys.stdout.write(f"{repo} {sha[:12]} {outcome}\n")
+        sys.stdout.flush()
+
+    count = store.backfill(
+        args.repo, pre_adoption=args.pre_adoption, force=args.force, on_result=report
+    )
+    sys.stdout.write(f"{count} commit(s) measured into {config.measure.dir}\n")
+    return 0
+
+
 def _cmd_version() -> int:
     from guardrail_hub import __version__
     from guardrail_hub.kit import kit_version
@@ -119,6 +157,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_serve(args)
         if args.command == "apply":
             return _cmd_apply(args)
+        if args.command == "measure":
+            return _cmd_measure(args)
     except GuardrailHubError as exc:
         sys.stderr.write(f"guardrail-hub: {exc}\n")
         return 1

@@ -143,7 +143,13 @@ def test_generator_records_all_functions_and_excludes_kit_test_volume() -> None:
         len(p.read_text().splitlines())
         for p in Path("tests").rglob("*.py")
         if "guardrail" not in p.parts
-        and p.name not in {"test_metrics_diff.py", "test_metrics_history.py", "test_quality.py"}
+        and p.name
+        not in {
+            "test_measure.py",
+            "test_metrics_diff.py",
+            "test_metrics_history.py",
+            "test_quality.py",
+        }
     )
     assert metrics["tests"]["test_lines"] == expected
 
@@ -217,4 +223,4 @@ def test_source_only_worktree_edit_invalidates_freshness_without_refresh(
     )
     assert "Snapshot matches" in client.get("/repos/fixture").text
     (repo / "src/fixture/core.py").write_text("value = 2\n")
-    assert "Source changed since" in client.get("/repos/fixture").text
+    assert "differs from the measured snapshot" in client.get("/repos/fixture").text

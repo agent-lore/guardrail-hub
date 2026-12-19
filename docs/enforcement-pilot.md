@@ -1,9 +1,13 @@
 # Hub changed-code enforcement pilot
 
-This repository enables `enforce_new` and `enforce_worsened` using the kit 1.6.0
-baseline already committed on main at
-`876fe38827964b4da4df98466cbcd4abd9f3725c`. This is a hub-only policy change;
-the canonical kit and other repositories retain their current policies.
+This repository enables `enforce_new`, `enforce_worsened`, and (from kit 1.7)
+`enforce_new_edges`. This is a hub-only policy change; the canonical kit ships
+all three off, and other repositories retain their current policies.
+
+There is no committed baseline. The pilot began against the kit 1.6.0 snapshot
+committed at `876fe38827964b4da4df98466cbcd4abd9f3725c`; since kit 1.7 the
+snapshot is not committed at all, and CI measures the pull request's base and
+head in the same job with the same analyzer.
 
 The purpose is to prompt useful design decisions while preventing unnoticed
 growth in existing problems. Passing the gate is not proof of code quality.
@@ -11,42 +15,53 @@ Existing findings need not all disappear before a useful change can merge.
 
 ## What blocks a PR
 
-The existing **Diagram drift** CI job regenerates the snapshot, checks committed
-artifacts, then compares against the immutable PR base SHA with
-`scripts/metrics_diff.py --markdown --check`. With these flags enabled:
+The existing **Diagram drift** CI job checks the committed diagrams, then
+measures the immutable PR base SHA and the head with `scripts/measure.py` and
+compares them with `scripts/metrics_diff.py --markdown --check`. With these
+flags enabled:
 
 - A newly identified function/module above its review threshold blocks.
 - An existing over-threshold entity whose measured value increases blocks,
   even if a different function improves or the repository maximum stays flat.
 - An exact, bounded exception accepts only its named metric and entity up to
   its limit. Growth within that bound is still reported as worsening.
+- A cross-component dependency the base did not have blocks until it is
+  removed or accepted by an exception naming it (`component_edge`,
+  `"Source -> Target"`). The total number of dependencies is not a budget.
 - Existing unchanged findings and improvements do not block.
-- Missing or incompatible measurement baselines block with a comparability
-  message. Do not weaken the flags to disguise an analyzer/scope change.
+- A base that cannot be compared (a language or measurement-scope change in the
+  same PR) blocks with a comparability message. Do not weaken the flags to
+  disguise a scope change.
 
-Aggregate review budgets remain reported, not hard gates. Dependency contracts,
+Aggregate counts are reported in the delta table, not budgeted: `[budgets]`
+keeps only the invariants and the 800-line module ceiling. Dependency contracts,
 zero-cycle budgets, and zero private-access budgets remain invariants. Renames
 appear as removal/addition: inspect those pairs rather than claiming an automatic
 improvement. Policy edits require a design rationale in the PR because the
 comparison applies the proposed policy to both snapshots.
 
-For a local comparison, first regenerate and then use the intended PR base:
+Accepted findings are one file each under `docs/architecture-exceptions/`, so
+two pull requests accepting different things never edit the same lines.
+
+For a local comparison against the intended PR base:
 
 ```bash
-make diagrams
-git show origin/main:docs/generated/metrics.json > /tmp/hub-base-metrics.json
-uv run python scripts/metrics_diff.py /tmp/hub-base-metrics.json docs/generated/metrics.json --markdown --check
+make metrics-diff CHECK=1                 # base = origin/main
+make metrics-diff CHECK=1 BASE=<commit>   # any other base
 ```
 
 `make check` validates the current tree but does not itself compare revisions;
-`make metrics-diff` displays a delta without enforcing it. Use the explicit
-`--check` command above to exercise the PR gate locally. See the
-[quality guide](quality-guide.md) for measurement and exception semantics.
+`make metrics-diff` without `CHECK=1` displays the delta without enforcing it.
+See the [quality guide](quality-guide.md) for measurement and exception
+semantics.
 
 ## Reviewed baseline
 
 These decisions accept the current design for the pilot; they are not measured
 improvements. No production source was moved or rewritten to hit a threshold.
+The aggregates below were pinned in `[budgets]` when the pilot began. They are
+no longer budgets (a pinned count had to be edited by every PR that moved it);
+the table stays as the record of why the starting point was accepted.
 
 | Aggregate | Previous reference | Pilot reference | Rationale |
 |---|---:|---:|---|
@@ -55,9 +70,9 @@ improvements. No production source was moved or rewritten to hit a threshold.
 | Tier-skipping edges | 5 | 6 | The additional Web → Errors dependency uses the shared error type directly. Open layering permits downward imports across tiers; a forwarding module would not improve the design. This count is contextual, not a goal of zero. |
 
 Keep the 800-line module threshold instead of ratcheting it down to the current
-395-line maximum. That headroom avoids forcing premature separation. Keep the
-maximum-complexity reference at 19; unchanged maximum is not a loophole in the
-individual regression gate.
+maximum. That headroom avoids forcing premature separation. The individual
+regression gate, not a repository-wide maximum, is what stops `cli._cmd_drift`
+(complexity 19) or any other listed function from growing.
 
 | Existing function | Complexity | Disposition |
 |---|---:|---|
@@ -109,7 +124,8 @@ zero findings or zero exceptions. Do not fabricate coverage, mutation, or outcom
 data to fill the dashboard.
 
 If the gate causes repeated unhelpful churn, make a reviewed policy PR to refine
-the relevant exception/threshold or set the two flags back to false. Regenerate
-the snapshot, preserve invariant enforcement and history, and record why the
-pilot changed. Analyzer upgrades need an explicit comparability migration plan;
-this pilot does not make incomparable measurements into a quality trend.
+the relevant exception/threshold or set the flags back to false. Preserve
+invariant enforcement and record why the pilot changed. An analyzer upgrade no
+longer breaks comparability inside a pull request (both sides are measured by
+the head's analyzer), and the hub re-measures the mainline history with the new
+analyzer, so trends stay on one set of rules.

@@ -23,22 +23,27 @@ test:
 run:
 	uv run guardrail-hub serve
 
-# Regenerate docs/generated/ (architecture + domain diagrams, metrics, index,
-# per-component pages). Note `make test` runs the same tests, so a test run
+# Regenerate docs/generated/ (architecture + domain diagrams, index,
+# per-component pages) and write the local metrics snapshot to .guardrail/
+# (never committed). Note `make test` runs the same tests, so a test run
 # rewrites docs/generated/ as a side effect — commit the result if it changed.
 diagrams:
 	uv run pytest tests/guardrail/ -q
 
-# Print the architecture-metrics trend mined from the git history of
-# docs/generated/metrics.json. FORMAT=csv|mermaid (default csv).
+# Print the architecture-metrics trend, measured over the newest LIMIT mainline
+# commits (default 50; 0 = all) and cached under .guardrail/history/.
+# FORMAT=csv|mermaid (default csv).
 metrics-history:
-	uv run python scripts/metrics_history.py --format $(or $(FORMAT),csv)
+	uv run python scripts/metrics_history.py --format $(or $(FORMAT),csv) --limit $(or $(LIMIT),50)
 
-# Show the metrics delta between BASE (default origin/main) and the working tree.
+# Measure BASE (default origin/main) and the working tree with the same
+# analyzer and show the delta. CHECK=1 enforces the [review] policy exactly as
+# PR CI does. A base that cannot be measured compares as empty.
 # `set -e` + `trap` so the recipe exits with metrics_diff.py's status, not rm's.
 metrics-diff:
-	@set -e; tmp=$$(mktemp); trap 'rm -f $$tmp' EXIT; \
-	git show $(or $(BASE),origin/main):docs/generated/metrics.json > $$tmp 2>/dev/null || echo '{}' > $$tmp; \
-	uv run python scripts/metrics_diff.py $$tmp docs/generated/metrics.json
+	@set -e; base=$$(mktemp); head=$$(mktemp); trap 'rm -f "$$base" "$$head"' EXIT; \
+	uv run python scripts/measure.py --rev $(or $(BASE),origin/main) --out "$$base" || echo '{}' > "$$base"; \
+	uv run python scripts/measure.py --out "$$head"; \
+	uv run python scripts/metrics_diff.py "$$base" "$$head" $(if $(CHECK),--check)
 
 check: lint typecheck test

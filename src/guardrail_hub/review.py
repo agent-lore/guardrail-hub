@@ -1,4 +1,10 @@
-"""Revision comparisons over committed snapshots and their accepted policies."""
+"""Revision comparisons over snapshots and their accepted policies.
+
+A revision's snapshot is the hub's own measurement of that commit when the
+caller supplies one (it already carries the policy read from the same commit,
+exception files included); otherwise it is the snapshot the repo committed,
+verified against the commit's source.
+"""
 
 from __future__ import annotations
 
@@ -7,6 +13,7 @@ import hashlib
 import importlib.util
 import json
 import tomllib
+from collections.abc import Callable
 from pathlib import PurePosixPath
 from types import ModuleType
 from typing import Any
@@ -16,7 +23,7 @@ from guardrail_hub.budgets import budget_statuses
 from guardrail_hub.errors import RepoAccessError
 from guardrail_hub.history import snapshot_path
 from guardrail_hub.kit import kit_root
-from guardrail_hub.models import RepoEntry
+from guardrail_hub.models import Measurement, RepoEntry
 
 
 @functools.lru_cache(maxsize=1)
@@ -54,10 +61,31 @@ def verify_source(entry: RepoEntry, sha: str, snapshot: dict) -> None:
         raise ValueError("metrics are stale for this revision; source hash does not match")
 
 
-def read_revision(entry: RepoEntry, revision: str) -> dict[str, Any]:
-    sha = gitio.resolve_commit(entry.path, revision)
+# The hub's own measurement of a commit (measured or failed); None when the
+# hub does not measure this repo.
+MeasuredAt = Callable[[str], Measurement | None]
+
+
+def _committed_text(entry: RepoEntry, sha: str, own: Measurement | None) -> str:
     try:
-        snapshot = json.loads(gitio.show_file(entry.path, sha, snapshot_path(entry)))
+        return gitio.show_file(entry.path, sha, snapshot_path(entry))
+    except RepoAccessError as exc:
+        if own is None:
+            raise
+        # Neither source has it: the reason the hub could not measure the
+        # commit says more than "no committed file".
+        raise RepoAccessError(f"cannot measure {sha[:12]}: {own.error}") from exc
+
+
+def read_revision(
+    entry: RepoEntry, revision: str, measured: MeasuredAt | None = None
+) -> dict[str, Any]:
+    sha = gitio.resolve_commit(entry.path, revision)
+    own = measured(sha) if measured is not None else None
+    if own is not None and own.status == "measured":
+        return {"sha": sha, "metrics": dict(own.metrics)}
+    try:
+        snapshot = json.loads(_committed_text(entry, sha, own))
         if not isinstance(snapshot, dict):
             raise ValueError("metrics snapshot is not an object")
         verify_source(entry, sha, snapshot)
@@ -73,9 +101,12 @@ def read_revision(entry: RepoEntry, revision: str) -> dict[str, Any]:
         raise RepoAccessError(f"unreadable measurement at {sha[:12]}: {exc}") from exc
 
 
-def compare(entry: RepoEntry, base: str, head: str) -> dict[str, Any]:
+def compare(
+    entry: RepoEntry, base: str, head: str, measured: MeasuredAt | None = None
+) -> dict[str, Any]:
     try:
-        before, after = read_revision(entry, base), read_revision(entry, head)
+        before = read_revision(entry, base, measured)
+        after = read_revision(entry, head, measured)
         errors = engine().policy_errors(after["metrics"].get("review", {}))
         if errors:
             raise ValueError("; ".join(errors))

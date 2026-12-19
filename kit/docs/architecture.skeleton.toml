@@ -37,7 +37,8 @@ language     = "{language}"
 {tiers_block}
 
 # Accepted architecture budgets, checked by tests/guardrail/test_metrics_budgets.py
-# against the metrics snapshot (docs/generated/metrics.md explains each one).
+# against freshly measured metrics (`make diagrams` writes .guardrail/metrics.md,
+# which explains each one; the snapshot is never committed).
 # Dependency restrictions and explicitly prohibited cycles are architectural
 # invariants: changing them requires an explicit architecture decision in the PR.
 # Size, complexity, and dependency counts are review thresholds unless the project
@@ -47,11 +48,14 @@ language     = "{language}"
 # design tradeoff in the same PR. Only invariant breaches block generation;
 # never automatically raise budgets. See tests/guardrail/AGENTS.md for the policy.
 #
-# Choose thresholds that flag meaningful design changes. Allow justified headroom
-# where appropriate and lower thresholds when that protects useful improvements.
+# Declare invariants (zero cycles) and ceilings with real headroom here. Do NOT
+# pin a count at today's measured value: every PR that moves it would have to
+# edit the same line, so parallel PRs conflict. The base-relative checks in
+# [review] do the ratcheting instead, and an accepted finding is recorded as
+# one file under docs/architecture-exceptions/ (see docs/quality-guide.md).
 #
 # TODO: run `make diagrams`, read the measured values from
-# docs/generated/metrics.md, then uncomment and pin:
+# .guardrail/metrics.md, then uncomment the budgets this project wants:
 [budgets]
 {budgets_block}
 
@@ -69,14 +73,17 @@ exclude_modules = [
 ]
 
 
-# See docs/quality-guide.md. Establish a comparable snapshot before enabling
-# changed-code enforcement in scripts/metrics_diff.py --check.
+# See docs/quality-guide.md. CI measures the PR's base and head in the same job,
+# so these checks need no committed baseline. They gate what a PR adds:
+# enforce_new / enforce_worsened for functions and modules over the thresholds,
+# enforce_new_edges for a cross-component dependency the base did not have.
 [review]
 function_complexity = 10
 function_length = 75
 module_lines = 800
 enforce_new = false
 enforce_worsened = false
+enforce_new_edges = false
 
 [policies]
 component_cycles = "invariant"

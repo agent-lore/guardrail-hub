@@ -1,0 +1,5 @@
+metric = "function_length"
+target = "guardrail_hub.web.create_app"
+limit = 320
+reason = "The 292-line span includes separately measured route closures sharing RepoStore and templates. Keeping this low-branching registration together is clearer; 28 lines of headroom permit small wiring changes, not new business logic."
+review = "docs/enforcement-pilot.md#app-factory-length; revisit on substantive handler orchestration, independently owned route groups, or span above 320."

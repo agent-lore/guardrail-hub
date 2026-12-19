@@ -6,7 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from guardrail_hub.config import DEFAULT_PORT, find_config_path, load_config
+from guardrail_hub.config import (
+    DEFAULT_PORT,
+    HubConfig,
+    ServerConfig,
+    find_config_path,
+    load_config,
+)
 from guardrail_hub.errors import ConfigError
 
 MINIMAL = """
@@ -238,3 +244,48 @@ def test_bad_checkouts_env_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
 
     with pytest.raises(ConfigError, match="GUARDRAIL_HUB_CHECKOUTS"):
         load_config(_write(tmp_path / "config.toml"))
+
+
+def test_measure_is_on_for_a_config_file_and_off_for_a_config_built_in_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+
+    loaded = load_config(_write(tmp_path / "config.toml"))
+
+    assert loaded.measure.enabled is True
+    assert loaded.measure.dir == tmp_path / "data" / "guardrail-hub" / "metrics"
+    assert loaded.measure.max_commits == 300
+    assert HubConfig(repos=(), server=ServerConfig()).measure.enabled is False
+
+
+def test_measure_table_and_env_overrides(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    content = MINIMAL + '\n[measure]\nenabled = false\ndir = "~/snapshots"\nmax_commits = 40\n'
+
+    config = load_config(_write(tmp_path / "config.toml", content))
+
+    assert config.measure.enabled is False
+    assert config.measure.dir == Path.home() / "snapshots"
+    assert config.measure.max_commits == 40
+
+    monkeypatch.setenv("GUARDRAIL_HUB_MEASURE", "1")
+    monkeypatch.setenv("GUARDRAIL_HUB_MEASURE_DIR", str(tmp_path / "elsewhere"))
+    overridden = load_config(tmp_path / "config.toml")
+
+    assert overridden.measure.enabled is True
+    assert overridden.measure.dir == tmp_path / "elsewhere"
+    assert overridden.measure.max_commits == 40
+
+
+@pytest.mark.parametrize(
+    "content, fragment",
+    [
+        ('measure = "yes"\n' + MINIMAL, r"\[measure\] must be a table"),
+        (MINIMAL + '\n[measure]\nenabled = "yes"\n', "boolean"),
+        (MINIMAL + "\n[measure]\ndir = 7\n", "'dir'"),
+        (MINIMAL + "\n[measure]\nmax_commits = 0\n", "at least 1"),
+    ],
+)
+def test_invalid_measure_raise(tmp_path: Path, content: str, fragment: str) -> None:
+    with pytest.raises(ConfigError, match=fragment):
+        load_config(_write(tmp_path / "config.toml", content))

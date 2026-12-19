@@ -70,19 +70,15 @@ def test_actuals_mirror_kit_budget_actuals() -> None:
     """The hub's BUDGET_ACTUALS must stay in lockstep with the applied kit's map.
 
     Key-set equality catches a new kit budget key the hub doesn't know (it
-    would silently classify grey); value equality over the hub's own committed
-    snapshot catches extractor-semantics drift between the two mirrors.
+    would silently classify grey); value equality over the hub's own freshly
+    measured snapshot catches extractor-semantics drift between the two mirrors.
     """
-    import json
-    from pathlib import Path
-
     from tests.guardrail import _metrics_toolkit as mt
 
     from guardrail_hub import budgets
 
     assert set(budgets.BUDGET_ACTUALS) == set(mt.BUDGET_ACTUALS)
 
-    snapshot = Path("docs/generated/metrics.json")
-    real = json.loads(snapshot.read_text(encoding="utf-8"))
+    real = mt.compute_metrics()
     for key in sorted(mt.BUDGET_ACTUALS):
         assert budgets.budget_actual(real, key) == mt.budget_actual(real, key), key

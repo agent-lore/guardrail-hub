@@ -59,8 +59,20 @@ class RepoStatus:
 
 
 @dataclass(frozen=True)
+class Measurement:
+    """One commit measured by the hub's canonical analyzer, or why it could not be."""
+
+    sha: str
+    status: str  # "measured" | "failed"
+    metrics: Mapping[str, Any] = field(default_factory=dict)
+    error: str = ""
+    # Commit whose architecture.toml was applied when this one predates the kit.
+    borrowed_config: str = ""
+
+
+@dataclass(frozen=True)
 class MetricPoint:
-    """One committed metrics.json snapshot from a repo's history."""
+    """One mainline commit's metrics snapshot: hub-measured, or as committed."""
 
     sha: str
     date: datetime.date
@@ -112,6 +124,9 @@ class RepoSnapshot:
     measurement_status: str = "legacy"
     measurement_note: str = ""
     architecture: Mapping[str, Any] = field(default_factory=dict)
+    # Where ``metrics`` came from: "hub" (measured by the hub at HEAD),
+    # "committed" (the repo's own docs/generated/metrics.json), or "".
+    source: str = ""
 
     @property
     def has_metrics(self) -> bool:

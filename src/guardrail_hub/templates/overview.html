@@ -28,7 +28,7 @@
         <span class="muted">{{ snapshot.docs | length }} docs</span>
       </div>
       {% else %}
-      <p class="muted">No metrics snapshot — kit not applied or diagrams never generated.</p>
+      <p class="muted">{{ snapshot.status.error or "No metrics snapshot — kit not applied or diagrams never generated." }}</p>
       {% endif %}
     </a>
     {% endfor %}
