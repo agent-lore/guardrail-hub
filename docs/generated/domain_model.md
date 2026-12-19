@@ -56,6 +56,13 @@ classDiagram
     +status DriftStatus
     +detail str
   }
+  class Measurement {
+    +sha str
+    +status str
+    +metrics Mapping[str, Any]
+    +error str
+    +borrowed_config str
+  }
   class MetricPoint {
     +sha str
     +date datetime.date
@@ -63,6 +70,7 @@ classDiagram
     +timestamp str
     +status str
     +error str
+    +borrowed_config str
   }
   class ModuleHotspot {
     +module str
@@ -88,6 +96,7 @@ classDiagram
     +measurement_status str
     +measurement_note str
     +architecture Mapping[str, Any]
+    +source str
   }
   class RepoStatus {
     +present bool

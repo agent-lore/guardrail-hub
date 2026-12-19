@@ -155,17 +155,14 @@ def build_architecture_skeleton(
         components.append("# TODO: merge single-module components into real ones where it helps.")
 
     budgets = [
-        "# cross_component_edges  = TODO  # measured <date>; direction: down",
-        "# component_cycles       = TODO",
-        "# module_cycles          = TODO",
-        "# modules_over_800_lines = TODO",
-        "# max_module_lines       = TODO  # stop-loss, a little above today's largest module",
-        "# cross_module_private_refs = TODO  # python-only seam ratchet; goal: 0",
-        "# tests_private_imports     = TODO  # python-only seam ratchet; goal: 0",
-        "# functions_over_10       = TODO  # cyclomatic-complexity count ratchet",
-        "# max_function_complexity = TODO  # stop-loss, at/just above today's worst function",
-        "# functions_over_75_lines = TODO  # long-function count ratchet",
-        "# tier_skipping_edges     = TODO  # edges jumping >=2 tiers; goal: 0",
+        "# component_cycles       = 0     # invariant",
+        "# module_cycles          = 0     # invariant",
+        "# max_module_lines       = 800   # ceiling with headroom, not today's largest module",
+        "# modules_over_800_lines = TODO  # 0 if there are none today",
+        "# cross_module_private_refs = TODO  # python-only seam; an invariant once it is 0",
+        "# tests_private_imports     = TODO  # python-only seam; an invariant once it is 0",
+        "# Counts of functions, edges, and the like are deliberately absent: [review]",
+        "# checks them against the PR's base instead of a number pinned here.",
     ]
     skeleton = template.format(
         kit_version=kit_version(),
@@ -185,22 +182,26 @@ def build_architecture_skeleton(
 # ── snippets & checklist (printed, never written) ──────────────────────
 
 _MAKEFILE_SNIPPET = """\
-# Regenerate docs/generated/ (architecture + domain diagrams, metrics, index,
-# per-component pages). Note `make test` runs the same tests, so a test run
+# Regenerate docs/generated/ (architecture + domain diagrams, index,
+# per-component pages) and write the local metrics snapshot to .guardrail/
+# (never committed). Note `make test` runs the same tests, so a test run
 # rewrites docs/generated/ as a side effect — commit the result if it changed.
 diagrams:
 \tuv run pytest tests/guardrail/ -q
 
-# Print the architecture-metrics trend mined from the git history of
-# docs/generated/metrics.json. FORMAT=csv|mermaid (default csv).
+# Print the architecture-metrics trend, measured over the newest LIMIT mainline
+# commits (default 50; 0 = all) and cached under .guardrail/history/.
+# FORMAT=csv|mermaid (default csv).
 metrics-history:
-\tuv run python scripts/metrics_history.py --format $(or $(FORMAT),csv)
+\tuv run python scripts/metrics_history.py --format $(or $(FORMAT),csv) --limit $(or $(LIMIT),50)
 
-# Show the metrics delta between BASE (default origin/main) and the working tree.
+# Measure BASE (default origin/main) and the working tree with the same
+# analyzer and show the delta. CHECK=1 enforces the [review] policy as PR CI does.
 metrics-diff:
-\t@set -e; tmp=$$(mktemp); trap 'rm -f $$tmp' EXIT; \\
-\tgit show $(or $(BASE),origin/main):docs/generated/metrics.json > $$tmp 2>/dev/null || echo '{}' > $$tmp; \\
-\tuv run python scripts/metrics_diff.py $$tmp docs/generated/metrics.json
+\t@set -e; base=$$(mktemp); head=$$(mktemp); trap 'rm -f "$$base" "$$head"' EXIT; \\
+\tuv run python scripts/measure.py --rev $(or $(BASE),origin/main) --out "$$base" || echo '{}' > "$$base"; \\
+\tuv run python scripts/measure.py --out "$$head"; \\
+\tuv run python scripts/metrics_diff.py "$$base" "$$head" $(if $(CHECK),--check)
 """
 
 _CI_SNIPPET = """\
@@ -228,9 +229,12 @@ _CI_SNIPPET = """\
       - name: Architecture quality review vs base
         if: github.event_name == 'pull_request'
         run: |
+          # Base and head are measured here, by the same analyzer, each with
+          # its own architecture.toml — nothing is read from a committed snapshot.
           git fetch --no-tags --depth=1 origin "${{ github.event.pull_request.base.sha }}"
-          git show "FETCH_HEAD:docs/generated/metrics.json" > /tmp/base-metrics.json 2>/dev/null || echo '{}' > /tmp/base-metrics.json
-          uv run python scripts/metrics_diff.py /tmp/base-metrics.json docs/generated/metrics.json --markdown --check >> "$GITHUB_STEP_SUMMARY"
+          uv run python scripts/measure.py --rev FETCH_HEAD --out /tmp/base-metrics.json || echo '{}' > /tmp/base-metrics.json
+          uv run python scripts/measure.py --out /tmp/head-metrics.json
+          uv run python scripts/metrics_diff.py /tmp/base-metrics.json /tmp/head-metrics.json --markdown --check >> "$GITHUB_STEP_SUMMARY"
 """
 
 _CHECKLIST = """\
@@ -248,9 +252,10 @@ _CHECKLIST = """\
    [domain] include/exclude until the completeness test passes.
 5. Run `make diagrams` (a single run regenerates everything, even from an
    empty docs/generated/ — conftest.py writes all artifacts up front).
-6. Read docs/generated/metrics.md and choose [budgets] using the policy in
-   tests/guardrail/AGENTS.md: distinguish architectural invariants from review
-   thresholds; allow justified headroom instead of splitting cohesive code.
+6. Read .guardrail/metrics.md (written by `make diagrams`; the snapshot is
+   never committed) and choose [budgets] using the policy in
+   tests/guardrail/AGENTS.md: declare invariants and ceilings with headroom,
+   do not pin counts at today's values.
 7. Run `make diagrams` again after the budget edit and commit docs/generated/.
 8. Add the Makefile targets and the CI 'Diagram drift' job (snippets above);
    update .PHONY. Add the guardrail policy to the repo-root agent instructions
@@ -263,8 +268,8 @@ _CHECKLIST = """\
 _CHECKLIST_CPP = """\
 1. Give the guardrail a Python runtime: any env with pytest + networkx +
    lizard works (a sibling Python project's venv is fine, e.g.
-   `uv run --project ../server`). Pin lizard (`lizard>=1.17,<2`) — the
-   committed metrics snapshot embeds its complexity-counting rules.
+   `uv run --project ../server`). Pin lizard (`lizard>=1.17,<2`) — a
+   metrics snapshot embeds its complexity-counting rules.
 2. Ensure pytest can import the kit as a package — add a minimal pytest.ini
    next to tests/:
      [pytest]
@@ -277,9 +282,10 @@ _CHECKLIST_CPP = """\
    one-liners, and map generated include prefixes via [cpp.virtual_includes].
 5. Run `pytest tests/guardrail -q` (a single run regenerates everything, even
    from an empty docs/generated/ — conftest.py writes all artifacts up front).
-6. Read docs/generated/metrics.md and choose [budgets] using the policy in
-   tests/guardrail/AGENTS.md: distinguish architectural invariants from review
-   thresholds; allow justified headroom instead of splitting cohesive code.
+6. Read .guardrail/metrics.md (written by the test run; the snapshot is
+   never committed) and choose [budgets] using the policy in
+   tests/guardrail/AGENTS.md: declare invariants and ceilings with headroom,
+   do not pin counts at today's values.
 7. Run the tests again after the budget edit and commit docs/generated/.
 8. Wire a `diagrams` target for this instance into the repo Makefile and add
    the drift gate (`git status --porcelain <root>/docs/generated`) to CI —

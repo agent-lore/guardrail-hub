@@ -8,7 +8,7 @@
 <form method="get">
   <label>Base <input name="base" list="commits" value="{{ comparison.base }}" required></label>
   <label>Head <input name="head" list="commits" value="{{ comparison.head }}" required></label>
-  <datalist id="commits">{% for point in points %}<option value="{{ point.sha }}">{{ point.timestamp or point.date }} · {{ point.status }}</option>{% endfor %}</datalist>
+  <datalist id="commits">{% for point in points %}<option value="{{ point.sha }}">{{ point.timestamp or point.date }} · {{ point.status }}{% if point.borrowed_config %} · config from {{ point.borrowed_config[:12] }}{% endif %}</option>{% endfor %}</datalist>
   <button type="submit">Compare</button>
 </form>
 </section>
@@ -31,6 +31,11 @@
 <section class="panel"><h2>Dependency changes</h2>
 <p>Green solid edges were added; red dashed edges were removed; amber edges have changed importing modules. The table includes module imports behind each component dependency.</p>
 {% if comparison.diagram %}<pre class="mermaid">{{ comparison.diagram }}</pre>{% else %}<p>Dependency comparison unavailable: one revision lacks detailed edge data.</p>{% endif %}
+{% if comparison.edges %}
+<table class="data-table"><thead><tr><th>Dependency</th><th>Change</th><th>Policy / exception</th></tr></thead>
+<tbody>{% for row in comparison.edges %}<tr><td><code>{{ row.target }}</code></td><td>{{ row.status }}</td>
+<td>{{ row.policy }}{% if row.status == "new" %}; {% if row.accepted %}accepted: {{ row.reason }} ({{ row.review }}){% else %}no exception recorded{% endif %}{% endif %}</td></tr>{% endfor %}</tbody></table>
+{% endif %}
 <table class="data-table"><thead><tr><th>Kind</th><th>Change</th><th>Identity / evidence</th><th>Before → after</th></tr></thead>
 <tbody>{% for row in comparison.structure %}<tr><td>{{ row.kind }}</td><td>{{ row.status }}</td><td><code>{{ row.item }}</code></td><td>{{ row.get("before", "") }} → {{ row.get("after", "") }}</td></tr>{% endfor %}</tbody></table>
 </section>

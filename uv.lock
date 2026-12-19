@@ -134,18 +134,18 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
+    { name = "grimp" },
     { name = "jinja2" },
+    { name = "lizard" },
     { name = "markdown-it-py" },
+    { name = "networkx" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
 [package.dev-dependencies]
 dev = [
-    { name = "grimp" },
     { name = "httpx" },
     { name = "import-linter" },
-    { name = "lizard" },
-    { name = "networkx" },
     { name = "pre-commit" },
     { name = "pyright" },
     { name = "pytest" },
@@ -156,18 +156,18 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
+    { name = "grimp", specifier = ">=3.14" },
     { name = "jinja2", specifier = ">=3.1" },
+    { name = "lizard", specifier = ">=1.17,<2" },
     { name = "markdown-it-py", specifier = ">=3.0" },
+    { name = "networkx", specifier = ">=3.4" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "grimp", specifier = ">=3.14" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "import-linter", specifier = ">=2.12" },
-    { name = "lizard", specifier = ">=1.17,<2" },
-    { name = "networkx", specifier = ">=3.4" },
     { name = "pre-commit", specifier = ">=3.7" },
     { name = "pyright", specifier = ">=1.1" },
     { name = "pytest", specifier = ">=8.0" },

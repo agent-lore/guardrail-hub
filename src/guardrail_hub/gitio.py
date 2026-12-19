@@ -9,7 +9,9 @@ on failure.
 
 from __future__ import annotations
 
+import io
 import subprocess
+import tarfile
 from pathlib import Path
 
 from guardrail_hub.errors import RepoAccessError
@@ -201,10 +203,54 @@ def first_parent_numstat(
     return commits
 
 
-def first_parent_commits(repo: Path, ref: str, path: str) -> list[tuple[str, str]]:
-    """Full commit identity and committer timestamp, in mainline order."""
-    out = _git(repo, "log", "--reverse", "--first-parent", "--format=%H %cI", ref, "--", path)
-    return [(line.split(" ", 1)[0], line.split(" ", 1)[1]) for line in out.splitlines()]
+def first_parent_commits(
+    repo: Path, ref: str, path: str, limit: int | None = None
+) -> list[tuple[str, str]]:
+    """Full commit identity and committer timestamp, in mainline order.
+
+    ``limit`` keeps the newest N commits touching ``path`` (still oldest first).
+    """
+    count = [f"-n{limit}"] if limit else []
+    out = _git(
+        repo,
+        "log",
+        "--first-parent",
+        "--format=%H %cI",
+        *count,
+        "--end-of-options",
+        ref,
+        "--",
+        path,
+    )
+    lines = reversed(out.splitlines())
+    return [(line.split(" ", 1)[0], line.split(" ", 1)[1]) for line in lines]
+
+
+def export_tree(repo: Path, sha: str, dest: Path, subdir: str = "") -> None:
+    """Extract a commit's tree (or one subdirectory of it) into ``dest``.
+
+    ``git archive`` reads the object database, so the checkout's worktree and
+    index are never touched. With ``subdir`` the extracted paths keep that
+    prefix. ``filter="data"`` refuses links and paths that leave ``dest``.
+    The archive honours the repo's ``.gitattributes``: a path marked
+    ``export-ignore`` is absent from the export.
+    """
+    command = ["git", "archive", "--format=tar", sha, *([subdir] if subdir else [])]
+    try:
+        archive = subprocess.run(
+            command, cwd=repo, capture_output=True, check=True, timeout=_FETCH_TIMEOUT_S
+        ).stdout
+        with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+            tar.extractall(dest, filter="data")
+    except FileNotFoundError as exc:
+        raise RepoAccessError("git executable not found") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise RepoAccessError(f"git archive {sha} timed out in {repo}") from exc
+    except subprocess.CalledProcessError as exc:
+        detail = exc.stderr.decode(errors="replace").strip()
+        raise RepoAccessError(f"git archive {sha} failed in {repo}: {detail}") from exc
+    except (tarfile.TarError, OSError) as exc:
+        raise RepoAccessError(f"cannot extract {sha} from {repo}: {exc}") from exc
 
 
 def resolve_commit(repo: Path, ref: str) -> str:

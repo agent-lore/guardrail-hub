@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -81,6 +82,27 @@ def test_revision_comparison_supports_monorepo_subdirs(tmp_path: Path) -> None:
     assert result["violations"][0]["status"] == "worsened"
 
 
+@pytest.mark.parametrize("subdir", ["", "server"])
+def test_default_base_survives_a_commit_that_leaves_the_snapshot_alone(
+    tmp_path: Path, subdir: str
+) -> None:
+    snapshots: list[dict[str, Any] | str] = [measured(11), measured(18)]
+    repo = make_monorepo(tmp_path, subdir, snapshots) if subdir else make_repo(tmp_path, snapshots)
+    commit_files(repo, {"README.md": "docs only\n"}, "docs only")
+    name = subdir or "fixture"
+    entry = RepoEntry(name=name, path=repo, subdir=subdir)
+    client = TestClient(create_app(HubConfig(repos=(entry,), server=ServerConfig())))
+
+    data = client.get(f"/repos/{name}/changes.json").json()
+
+    # the README commit carries the 18 snapshot; the base is the 11 before it
+    assert data["error"] == ""
+    assert data["base"] == git(repo, "rev-parse", "HEAD~2").strip()
+    assert [(row["target"], row["status"]) for row in data["violations"]] == [
+        ("fixture.core.work", "worsened")
+    ]
+
+
 def test_revision_rejects_stale_source_snapshot(tmp_path: Path) -> None:
     repo = make_repo(tmp_path)
     commit_files(repo, {"src/fixture/core.py": "x = 1\n"})
@@ -143,7 +165,13 @@ def test_generator_records_all_functions_and_excludes_kit_test_volume() -> None:
         len(p.read_text().splitlines())
         for p in Path("tests").rglob("*.py")
         if "guardrail" not in p.parts
-        and p.name not in {"test_metrics_diff.py", "test_metrics_history.py", "test_quality.py"}
+        and p.name
+        not in {
+            "test_measure.py",
+            "test_metrics_diff.py",
+            "test_metrics_history.py",
+            "test_quality.py",
+        }
     )
     assert metrics["tests"]["test_lines"] == expected
 
@@ -217,4 +245,4 @@ def test_source_only_worktree_edit_invalidates_freshness_without_refresh(
     )
     assert "Snapshot matches" in client.get("/repos/fixture").text
     (repo / "src/fixture/core.py").write_text("value = 2\n")
-    assert "Source changed since" in client.get("/repos/fixture").text
+    assert "differs from the measured snapshot" in client.get("/repos/fixture").text

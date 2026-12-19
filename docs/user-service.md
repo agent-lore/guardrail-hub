@@ -20,6 +20,7 @@ Keep the actual configuration outside this repository.
 | Active release symlink | `~/.local/share/guardrail-hub/current` |
 | Previous release path, after an upgrade | `~/.local/share/guardrail-hub/PREVIOUS_RELEASE` |
 | Managed repository clones | `~/.local/share/guardrail-hub/checkouts/` |
+| Measured snapshots (a cache; safe to delete, it is re-measured) | `~/.local/share/guardrail-hub/metrics/` |
 
 The service binds to `127.0.0.1:8600`, sends logs to the user journal, and restarts
 five seconds after an unexpected failure. Five starts within a minute trigger

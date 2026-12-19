@@ -86,6 +86,14 @@ path = "tests/test_metrics_history.py"
 role = "core"
 
 [[files]]
+path = "scripts/measure.py"
+role = "core"
+
+[[files]]
+path = "tests/test_measure.py"
+role = "core"
+
+[[files]]
 path = "scripts/metrics_diff.py"
 role = "core"
 

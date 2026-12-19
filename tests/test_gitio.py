@@ -133,3 +133,47 @@ def test_checkout_reset_creates_renamed_default_branch(fixture_repo: Path, tmp_p
 
     assert gitio.current_branch(dest) == "trunk"
     assert gitio.branch_tip(dest, "trunk") == gitio.head_sha(fixture_repo)
+
+
+def test_first_parent_commits_limit_keeps_the_newest_oldest_first(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path, snapshots=[make_metrics(schema=i) for i in (1, 2, 3)])
+    everything = gitio.first_parent_commits(repo, "main", ".")
+
+    newest_two = gitio.first_parent_commits(repo, "main", ".", limit=2)
+
+    assert len(everything) == 3
+    assert newest_two == everything[1:]
+
+
+def test_export_tree_extracts_a_commit_without_touching_the_worktree(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path, snapshots=[make_metrics(schema=1), make_metrics(schema=2)])
+    first = gitio.first_parent_commits(repo, "main", ".")[0][0]
+    (repo / "README.md").write_text("edited, uncommitted\n", encoding="utf-8")
+    dest = tmp_path / "export"
+    dest.mkdir()
+
+    gitio.export_tree(repo, first, dest)
+
+    assert (dest / "README.md").read_text(encoding="utf-8") == "fixture\n"
+    assert '"schema": 1' in (dest / "docs" / "generated" / "metrics.json").read_text(
+        encoding="utf-8"
+    )
+    assert not (dest / ".git").exists()
+    assert (repo / "README.md").read_text(encoding="utf-8") == "edited, uncommitted\n"
+
+
+def test_export_tree_of_a_subdir_keeps_its_prefix(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path)
+    sha = gitio.head_sha(repo)
+    dest = tmp_path / "export"
+    dest.mkdir()
+
+    gitio.export_tree(repo, sha, dest, "docs")
+
+    assert (dest / "docs" / "architecture.toml").is_file()
+    assert not (dest / "README.md").exists()
+
+
+def test_export_tree_unknown_commit_raises(fixture_repo: Path, tmp_path: Path) -> None:
+    with pytest.raises(RepoAccessError, match="git archive"):
+        gitio.export_tree(fixture_repo, "0" * 40, tmp_path)

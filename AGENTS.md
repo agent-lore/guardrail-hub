@@ -17,11 +17,11 @@ Two jobs, two surfaces:
    differences don't count). Monorepos register one entry per kit instance
    via the config's `subdir` field.
 2. **Dashboard** — `guardrail-hub serve` renders repo cards, budget
-   traffic-lights, metric trends (mined from each repo's committed
-   `metrics.json` git history), Mermaid diagrams, the drift panel, per-repo
-   hotspots (mainline churn x current complexity), and the fleet-wide budget
-   ledger (`/ledger` — every ratchet raise/lower mined from
-   `architecture.toml` history; frequent raises mark weak ratchets).
+   traffic-lights, metric trends (the hub measures every mainline commit of
+   each repo itself — see "Hub measurement" below), Mermaid diagrams, the
+   drift panel, per-repo hotspots (mainline churn x current complexity), and
+   the fleet-wide budget ledger (`/ledger` — every ratchet raise/lower mined
+   from `architecture.toml` history; frequent raises mark weak ratchets).
 
 ## Done Criteria (all must be green)
 
@@ -62,14 +62,32 @@ as badges (`fetch failed` / `fetched <ts>`), never 500s. CLI `drift` and
 question). Absent `[checkouts]`, behaviour is unchanged: worktrees are read
 directly.
 
+**Hub measurement**: a metrics snapshot is a pure function of a commit's tree
+and the analyzer version, so repos do not commit one (kit >= 1.7). With
+`[measure]` enabled (the default for a config file) the hub exports each
+mainline commit with `git archive`, runs the canonical kit's
+`scripts/measure.py` over the export in a child process, and caches the
+outcome under `$XDG_DATA_HOME/guardrail-hub/metrics/<repo>/<kit version>/` —
+so every commit is a point, the whole history is measured by one analyzer, and
+a kit upgrade re-measures it. The pass runs in the background on serve startup
+and after each refresh (newest commits first); `guardrail-hub measure` runs it
+in the foreground (`--pre-adoption` also measures commits from before the kit,
+using today's `architecture.toml` for the component split only — its policy
+and recorded outcomes are never attributed to the older commit, and views name
+the commit the config came from). A commit the hub has not measured falls
+back to the snapshot a kit < 1.7 repo committed there. `[measure] enabled =
+false` restores the old behaviour: only committed snapshots are read.
+
 ## Layout
 
 Strict src layout, flat modules in three layers (import-linter enforced):
 
 - **Foundation**: `errors`, `models` (frozen value types), `config` (XDG
   discovery + env overrides), `logging_setup`
-- **Core**: `gitio` (the ONE git subprocess seam), `repo_scan` (worktree →
-  RepoSnapshot), `budgets`, `history` (first-parent metrics.json mining), `hotspots` (churn x
+- **Core**: `gitio` (the ONE git subprocess seam), `measure` (the ONE analyzer
+  subprocess seam: canonical kit over an exported commit, cached), `repo_scan`
+  (worktree → RepoSnapshot), `budgets`, `history` (the per-commit series, from
+  hub measurements or committed snapshots), `hotspots` (churn x
   complexity over the mined series), `budget_ledger` ([budgets] change events),
   `checkouts` (hub-managed default-branch clones), `store` (cache keyed on
   HEAD sha + mtimes), `docs_render` (markdown-it + mermaid fences +
@@ -88,7 +106,9 @@ never patch the applied files.
 1. **Kit changes happen in `kit/`**, get a `kit/VERSION` bump, must keep
    `kit/manifest.toml` in closure (`tests/test_kit_manifest.py`), and are
    re-applied to `tests/guardrail/` so the dogfood byte-identity test passes.
-2. **All git access goes through `gitio`** — no `subprocess` elsewhere.
+2. **All git access goes through `gitio`, and the analyzer child process
+   through `measure`** — no `subprocess` elsewhere. The analyzer is always the
+   hub's own canonical kit and never imports a monitored repo's code.
 3. **The web layer never reads repos directly** — everything via `RepoStore`.
 4. **Repo-side problems are badges, not exceptions**: a missing/dirty/broken
    checkout must render, never 500. `RepoStatus.error` carries the story.
@@ -121,25 +141,38 @@ metrics alone is not evidence of a good change.
   responsibility, a clear interface, or independently testable behavior.
 
 If there is no clean seam and separation would scatter related logic, increase
-coupling, or reduce comprehensibility, keep the code together. Adjust the
-relevant threshold in `docs/architecture.toml` in the same PR, explaining the
-affected code and why the design is clearer. Keep the adjustment proportionate;
-lower thresholds after improvements where doing so protects useful gains.
+coupling, or reduce comprehensibility, keep the code together and accept the
+finding: add **one file** under `docs/architecture-exceptions/` (metric,
+target, reason, review, and a limit for numeric metrics) in the same PR,
+explaining the affected code and why the design is clearer. One file per
+exception means parallel PRs never edit the same lines. Keep the acceptance
+proportionate; remove or tighten exceptions after improvements.
 `[policies]` makes this distinction executable: only invariants block generation.
-The PR comparison can enforce new/worsened review findings when enabled in
-`[review]`; bounded `[[exceptions]]` record a reason and review reference.
+The PR comparison measures the base and the head in the same job and enforces
+what `[review]` enables: new or worsened over-threshold functions/modules, and
+new cross-component dependencies (`enforce_new_edges`).
+`[budgets]` holds invariants and ceilings with headroom only — **never pin a
+count at today's measured value** (every PR that moved it would edit the same
+line; the base-relative checks carry that ratchet).
 Never silently bypass checks or automatically raise budgets. See
 `docs/quality-guide.md` for configuration, comparison, and evidence contracts.
 
 ## Architecture guardrails & generated docs
 
 `docs/generated/` holds generated views of this repo's code — produced by
-`tests/guardrail/` (the dogfooded kit) and drift-checked in CI:
+`tests/guardrail/` (the dogfooded kit) and drift-checked in CI. Only views that
+change when the architecture changes are committed (diagrams, component pages,
+the index). The metrics snapshot is **not**: it is measured on demand
+(`scripts/measure.py`), written locally to the self-ignoring `.guardrail/`, and
+never added to `docs/generated/`.
 
 - `make diagrams` regenerates everything; `make test` runs the same tests, so a
   test run rewrites `docs/generated/` as a side effect — commit if changed.
 - The CI job `Diagram drift` fails when the committed files disagree with the
-  code. Fix: `make diagrams`, commit.
+  code. Fix: `make diagrams`, commit. The same job measures the PR's base and
+  head and runs the quality review; `make metrics-diff CHECK=1` is the local
+  equivalent.
 - `docs/architecture.toml` is the source of truth for components, tiers,
-  domain scanning, and the accepted metric budgets.
+  domain scanning, and the accepted metric budgets; accepted findings live one
+  per file in `docs/architecture-exceptions/`.
 - `tests/guardrail/AGENTS.md` has the generator contracts.

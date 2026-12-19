@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tests.conftest import make_metrics, make_monorepo, make_repo
+from tests.conftest import git, make_metrics, make_monorepo, make_repo
 
-from guardrail_hub.history import extract, mine_history, series
-from guardrail_hub.models import RepoEntry
+from guardrail_hub.history import extract, mine_history, mine_measured, series
+from guardrail_hub.models import Measurement, RepoEntry
 
 
 def _entry(repo: Path) -> RepoEntry:
@@ -144,3 +144,53 @@ def test_invalid_nested_snapshot_and_non_numeric_series_are_gaps(tmp_path: Path)
     assert payload["series"]["graph"] == [None, None]
     assert payload["value_statuses"]["graph"] == ["invalid", "invalid"]
     assert payload["series"]["graph.component_cycles.count"] == [None, 0]
+
+
+def _shas(repo: Path) -> list[str]:
+    return git(repo, "log", "--reverse", "--format=%H", "main").split()
+
+
+def test_mine_measured_gives_every_mainline_commit_a_point(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path, snapshots=[make_metrics(schema=i) for i in (1, 2, 3)])
+    a, b, c = _shas(repo)
+    known = {
+        a: Measurement(sha=a, status="measured", metrics={"size": {"total_sloc": 10}}),
+        b: Measurement(sha=b, status="failed", error="measure: cannot measure: SyntaxError"),
+    }
+
+    points = mine_measured(_entry(repo), "main", known.get, limit=10)
+
+    assert [(p.sha, p.status) for p in points] == [
+        (a, "measured"),
+        (b, "invalid"),  # a commit the analyzer could not measure is a gap
+        (c, "pending"),  # not reached yet
+    ]
+    assert points[1].error.startswith("measure: cannot measure")
+    assert series(points, ["size.total_sloc"])["series"]["size.total_sloc"] == [10, None, None]
+
+
+def test_mine_measured_drops_commits_before_the_first_measured_one(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path, snapshots=[make_metrics(schema=i) for i in (1, 2, 3)])
+    a, _, c = _shas(repo)
+    known = {
+        a: Measurement(sha=a, status="failed", error="the kit was not adopted at this commit"),
+        c: Measurement(sha=c, status="measured", metrics={"schema": 1}),
+    }
+
+    points = mine_measured(_entry(repo), "main", known.get, limit=10)
+
+    # pre-adoption and not-yet-backfilled commits are not gaps in the series
+    assert [p.sha for p in points] == [c]
+    assert mine_measured(_entry(repo), "main", lambda sha: None, limit=10) == ()
+
+
+def test_mine_measured_honours_the_commit_limit(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path, snapshots=[make_metrics(schema=i) for i in (1, 2, 3)])
+    shas = _shas(repo)
+
+    def lookup(sha: str) -> Measurement:
+        return Measurement(sha=sha, status="measured", metrics={"schema": 1})
+
+    points = mine_measured(_entry(repo), "main", lookup, limit=2)
+
+    assert [p.sha for p in points] == shas[1:]

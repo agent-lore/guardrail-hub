@@ -20,7 +20,9 @@
 <section class="panel">
   <h2>Quality review</h2>
   <p><a href="/repos/{{ snapshot.entry.name }}/changes">Compare revisions and review changes</a></p>
-  <p><strong>{{ snapshot.measurement_status }}</strong>: {{ snapshot.measurement_note }}</p>
+  <p><strong>{{ snapshot.measurement_status }}</strong>: {{ snapshot.measurement_note }}
+    {% if snapshot.source == "hub" %}<span class="muted">· measured by the hub at {{ snapshot.status.head_sha | short }}</span>
+    {% elif snapshot.source == "committed" %}<span class="muted">· snapshot committed by the repo</span>{% endif %}</p>
   {% if snapshot.has_metrics %}
   {% set metadata = snapshot.metrics.get("measurement", {}) %}
   <p>Analyzer {{ metadata.get("analyzer_version", "unknown") }} · {{ metadata.get("language", "unknown language") }}</p>
@@ -39,11 +41,20 @@
 
 {% if snapshot.has_metrics %}
 <section class="panel">
+  {% if measuring %}
+  <h2>Trends <span class="muted">({{ measured_count }} measured commits on {{ snapshot.entry.default_branch }}{% if failed_count %}, {{ failed_count }} could not be measured{% endif %}{% if pending_count %}, {{ pending_count }} still to measure{% endif %})</span></h2>
+  {% if history_count < 2 %}
+  <p class="muted">Not enough history for a chart yet — the hub measures
+    {{ snapshot.entry.default_branch }} commits in the background, newest first.
+    <code>guardrail-hub measure --repo {{ snapshot.entry.name }}</code> runs the same pass in the foreground.</p>
+  {% endif %}
+  {% else %}
   <h2>Trends <span class="muted">({{ history_count }} committed snapshots on {{ snapshot.entry.default_branch }})</span></h2>
   {% if history_count < 2 %}
   <p class="muted">Not enough history for a chart yet — trends appear once
     <code>docs/generated/metrics.json</code> has two or more commits on
     {{ snapshot.entry.default_branch }}.</p>
+  {% endif %}
   {% endif %}
   <p class="muted">Each point is one commit, including same-day commits. Spacing follows commit order; measurement boundaries and missing values break lines.</p>
   <div id="trend-charts" class="chart-grid"

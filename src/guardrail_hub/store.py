@@ -7,6 +7,13 @@ mtime(architecture.toml))`` — the mtimes catch a regenerated-but-uncommitted
 branch tip. Dirty worktrees bypass snapshot caching so source-only edits update
 the freshness badge even when generated files have not changed.
 
+With ``[measure]`` enabled the store also owns the hub's own measurements:
+``backfill`` runs the canonical analyzer over mainline commits (cached on disk
+by ``measure``), snapshots and histories prefer those measurements, and a
+per-repo generation counter — bumped whenever a measurement lands — joins the
+cache keys so views pick up new points. A commit the hub has not measured
+falls back to the snapshot the repo committed there, if any.
+
 With ``[checkouts]`` enabled, ``entries``/``entry()`` hand out entries whose
 ``path`` points at the hub-managed clone, so every reader downstream works on
 committed default-branch state; ``refresh()`` then fetches the clone before
@@ -18,10 +25,12 @@ to today's clear-only semantics and never touches the working copies.
 
 from __future__ import annotations
 
+import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 from guardrail_hub import (
     budget_ledger,
@@ -31,6 +40,7 @@ from guardrail_hub import (
     gitio,
     history,
     hotspots,
+    measure,
     repo_scan,
     review,
 )
@@ -39,13 +49,22 @@ from guardrail_hub.errors import RepoAccessError
 from guardrail_hub.models import (
     BudgetEvent,
     CouplingPair,
+    Measurement,
     MetricPoint,
     ModuleHotspot,
     RepoEntry,
     RepoSnapshot,
 )
 
-_SnapshotKey = tuple[str, float, float, bool]
+logger = logging.getLogger(__name__)
+
+_SnapshotKey = tuple[str, float, float, bool, int]
+_HistoryKey = tuple[str, int]
+
+# Per-entity detail a trend never charts. A history holds hundreds of
+# snapshots in memory, so its points drop these; the full snapshot stays on
+# disk for the views that need it (the current state, revision comparison).
+_HISTORY_OMITS = ("functions", "domain_models")
 
 
 def _mtime(entry: RepoEntry, rel: str) -> float:
@@ -55,7 +74,7 @@ def _mtime(entry: RepoEntry, rel: str) -> float:
         return 0.0
 
 
-def _snapshot_key(entry: RepoEntry) -> _SnapshotKey:
+def _snapshot_key(entry: RepoEntry, generation: int) -> _SnapshotKey:
     try:
         sha = gitio.head_sha(entry.path)
         dirty = gitio.is_dirty(entry.path)
@@ -66,7 +85,17 @@ def _snapshot_key(entry: RepoEntry) -> _SnapshotKey:
         _mtime(entry, "docs/generated/metrics.json"),
         _mtime(entry, repo_scan.ARCHITECTURE_TOML),
         dirty,
+        generation,
     )
+
+
+def _slim(metrics: Mapping[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in metrics.items() if k not in _HISTORY_OMITS}
+
+
+def _tip(entry: RepoEntry) -> str:
+    """Default-branch tip (HEAD fallback). Raises RepoAccessError."""
+    return gitio.branch_tip(entry.path, entry.default_branch) or gitio.head_sha(entry.path)
 
 
 class RepoStore:
@@ -84,7 +113,18 @@ class RepoStore:
         for e in config.repos:
             self._fetch_locks.setdefault(str(e.path), threading.Lock())
         self._snapshots: dict[str, tuple[_SnapshotKey, RepoSnapshot]] = {}
-        self._histories: dict[str, tuple[str, tuple[MetricPoint, ...]]] = {}
+        self._histories: dict[str, tuple[_HistoryKey, tuple[MetricPoint, ...]]] = {}
+        # Hub measurement state. One backfill runs at a time (it is CPU-bound
+        # analysis); `_generations` counts landed measurements per repo.
+        # `_points` and `_committed` memoize the slimmed per-commit snapshots
+        # histories chart — both are immutable per sha, so never invalidated
+        # (a forced re-measure replaces its `_points` entry).
+        self._backfill_lock = threading.Lock()
+        self._backfill_wanted = threading.Event()
+        self._stopping = threading.Event()
+        self._generations: dict[str, int] = {}
+        self._points: dict[tuple[str, str], Measurement] = {}
+        self._committed: dict[tuple[str, str], Measurement | None] = {}
         self._ledgers: dict[str, tuple[str, tuple[BudgetEvent, ...]]] = {}
         self._couplings: dict[str, tuple[str, tuple[CouplingPair, ...]]] = {}
         self._hotspots: dict[str, tuple[str, tuple[ModuleHotspot, ...]]] = {}
@@ -96,13 +136,26 @@ class RepoStore:
     def entry(self, name: str) -> RepoEntry | None:
         return self._resolved.get(name)
 
+    @property
+    def measuring(self) -> bool:
+        return self._config.measure.enabled
+
+    def _generation(self, name: str) -> int:
+        with self._lock:
+            return self._generations.get(name, 0)
+
     def snapshot(self, entry: RepoEntry) -> RepoSnapshot:
-        key = _snapshot_key(entry)
+        key = _snapshot_key(entry, self._generation(entry.name))
         with self._lock:
             cached = self._snapshots.get(entry.name)
             if cached is not None and cached[0] == key and not key[3]:
                 return cached[1]
-        snapshot = repo_scan.scan(entry)
+        measured = (
+            measure.load(self._config.measure.dir, entry, key[0])
+            if self.measuring and key[0]
+            else None
+        )
+        snapshot = repo_scan.scan(entry, measured, measuring=self.measuring)
         if self._config.checkouts.enabled:
             with self._lock:
                 fetch_error = self._fetch_errors.get(entry.name, "")
@@ -118,28 +171,165 @@ class RepoStore:
         return snapshot
 
     def history(self, entry: RepoEntry) -> tuple[MetricPoint, ...]:
-        """Metric series from the default branch (HEAD fallback), cached by tip sha."""
+        """Metric series from the default branch (HEAD fallback).
+
+        Cached by tip sha and, when the hub measures, by how many measurements
+        have landed — so a running backfill shows up without a refresh.
+        """
         try:
-            tip = gitio.branch_tip(entry.path, entry.default_branch) or gitio.head_sha(entry.path)
-            ref = tip
+            tip = _tip(entry)
         except RepoAccessError:
             return ()
+        key = (tip, self._generation(entry.name))
         with self._lock:
             cached = self._histories.get(entry.name)
-            if cached is not None and cached[0] == tip:
+            if cached is not None and cached[0] == key:
                 return cached[1]
         try:
-            points = history.mine_history(entry, ref)
+            if self.measuring:
+                points = history.mine_measured(
+                    entry,
+                    tip,
+                    lambda sha: self._history_snapshot(entry, sha),
+                    self._config.measure.max_commits,
+                )
+            else:
+                points = history.mine_history(entry, tip)
         except RepoAccessError:
             points = ()
         with self._lock:
-            self._histories[entry.name] = (tip, points)
+            self._histories[entry.name] = (key, points)
         return points
+
+    def _history_snapshot(self, entry: RepoEntry, sha: str) -> Measurement | None:
+        """What a history point shows for ``sha``: the hub's measurement, else
+        the snapshot committed there; None while neither exists yet."""
+        memo = (entry.name, sha)
+        with self._lock:
+            if memo in self._points:
+                return self._points[memo]
+        found = measure.load(self._config.measure.dir, entry, sha)
+        if found is not None and found.status == "measured":
+            found = replace(found, metrics=_slim(found.metrics))
+            with self._lock:
+                self._points[memo] = found
+            return found
+        with self._lock:
+            known, committed = memo in self._committed, self._committed.get(memo)
+        if not known:
+            status, _, metrics = history.committed_snapshot(entry, sha)
+            if status == "measured":
+                committed = Measurement(sha=sha, status="measured", metrics=_slim(metrics))
+            with self._lock:
+                self._committed[memo] = committed
+        return committed or found
+
+    def measurement(self, entry: RepoEntry, sha: str) -> Measurement | None:
+        """The hub's full measurement of ``sha``, measuring it now if need be.
+
+        A failed measurement is returned as such (it carries the reason);
+        None means the hub does not measure at all, so callers fall back to
+        the snapshot the repo committed.
+        """
+        if not self.measuring:
+            return None
+        found = measure.load(self._config.measure.dir, entry, sha)
+        if found is None:
+            found = measure.measure(self._config.measure.dir, entry, sha)
+            self._landed(entry.name, found)
+        return found
+
+    def _landed(self, name: str, result: Measurement) -> None:
+        with self._lock:
+            self._generations[name] = self._generations.get(name, 0) + 1
+            self._points.pop((name, result.sha), None)
+
+    def backfill(
+        self,
+        name: str | None = None,
+        *,
+        pre_adoption: bool = False,
+        force: bool = False,
+        on_result: Callable[[str, str, str], None] | None = None,
+    ) -> int:
+        """Measure every mainline commit not yet measured — one repo, or all.
+
+        Returns how many commits this call measured. One pass runs at a time:
+        a call that finds a pass already running returns 0 at once, and that
+        pass goes round again (all repos, plain options) before it ends — so
+        any number of refresh clicks costs one waiting thread, not one each.
+        Stops early after ``stop()``. Nothing a repo does can raise out of
+        here: an unmeasurable commit is a cached failure the views render as a
+        gap. ``on_result`` hears ``(repo, sha, outcome)`` per commit, where
+        outcome is ``"measured"`` or the failure reason.
+        """
+        if not self.measuring:
+            return 0
+        # Flag first, then try the lock: the running pass either sees the flag
+        # or has already let go of the lock, so a request is never lost.
+        self._backfill_wanted.set()
+        if not self._backfill_lock.acquire(blocking=False):
+            return 0
+        try:
+            names = [e.name for e in self._config.repos] if name is None else [name]
+            done = 0
+            while self._backfill_wanted.is_set() and not self._stopping.is_set():
+                self._backfill_wanted.clear()
+                for repo_name in names:
+                    done += self._backfill_repo(repo_name, pre_adoption, force, on_result)
+                names = [e.name for e in self._config.repos]
+                pre_adoption = force = False
+            return done
+        finally:
+            self._backfill_lock.release()
+
+    def _backfill_repo(
+        self,
+        name: str,
+        pre_adoption: bool,
+        force: bool,
+        on_result: Callable[[str, str, str], None] | None,
+    ) -> int:
+        entry = self._resolved.get(name)
+        if entry is None or self._stopping.is_set():
+            return 0
+
+        def landed(result: Measurement) -> None:
+            self._landed(name, result)
+            if on_result is not None:
+                on_result(name, result.sha, result.error or result.status)
+
+        cache = self._config.measure.dir
+        try:
+            done = measure.backfill(
+                cache,
+                entry,
+                _tip(entry),
+                limit=self._config.measure.max_commits,
+                pre_adoption=pre_adoption,
+                force=force,
+                on_result=landed,
+                should_stop=self._stopping.is_set,
+            )
+            # A worktree parked off the default branch: its HEAD is what the
+            # repo card shows, and the mainline walk never reaches it.
+            head = gitio.head_sha(entry.path)
+            if not self._stopping.is_set() and measure.load(cache, entry, head) is None:
+                landed(measure.measure(cache, entry, head, should_stop=self._stopping.is_set))
+                done += 1
+            return done
+        except Exception:  # a background pass must outlive any one repo's surprise
+            logger.exception("measuring %s failed", name)
+            return 0
+
+    def stop(self) -> None:
+        """Ask a running backfill to finish its current commit and return."""
+        self._stopping.set()
 
     def ledger(self, entry: RepoEntry) -> tuple[BudgetEvent, ...]:
         """Budget-change events from the default branch, cached by tip sha."""
         try:
-            tip = gitio.branch_tip(entry.path, entry.default_branch) or gitio.head_sha(entry.path)
+            tip = _tip(entry)
         except RepoAccessError:
             return ()
         with self._lock:
@@ -157,7 +347,7 @@ class RepoStore:
     def coupling(self, entry: RepoEntry) -> tuple[CouplingPair, ...]:
         """Cross-component co-change pairs from the default branch, cached by tip sha."""
         try:
-            tip = gitio.branch_tip(entry.path, entry.default_branch) or gitio.head_sha(entry.path)
+            tip = _tip(entry)
         except RepoAccessError:
             return ()
         with self._lock:
@@ -180,12 +370,14 @@ class RepoStore:
         next refresh — the churn side is pure committed history either way.
         """
         try:
-            tip = gitio.branch_tip(entry.path, entry.default_branch) or gitio.head_sha(entry.path)
+            tip = _tip(entry)
         except RepoAccessError:
             return ()
+        # The enrichment snapshot may be a hub measurement that lands later.
+        key = f"{tip}:{self._generation(entry.name)}"
         with self._lock:
             cached = self._hotspots.get(entry.name)
-            if cached is not None and cached[0] == tip:
+            if cached is not None and cached[0] == key:
                 return cached[1]
         metrics = self.snapshot(entry).metrics
         try:
@@ -193,7 +385,7 @@ class RepoStore:
         except RepoAccessError:
             rows = ()
         with self._lock:
-            self._hotspots[entry.name] = (tip, rows)
+            self._hotspots[entry.name] = (key, rows)
         return rows
 
     def revision_file(self, entry: RepoEntry, revision: str, path: str) -> str:
@@ -208,11 +400,28 @@ class RepoStore:
         return gitio.show_file(entry.path, sha, relative)
 
     def comparison(self, entry: RepoEntry, base: str, head: str) -> dict:
-        return review.compare(entry, base, head)
+        """Compare two revisions; an empty ``base`` means the one before ``head``.
+
+        With hub measurement any commit can be measured on demand, so that is
+        the previous mainline commit, whatever the backfill has reached. With
+        committed snapshots only, it is the commit before the last change to
+        the snapshot ``head`` carries (``head`` itself may not have changed it).
+        """
+        snapshot = history.snapshot_path(entry)
+        return review.compare(
+            entry,
+            base,
+            head,
+            lambda sha: self.measurement(entry, sha),
+            None if self.measuring else lambda sha: review.previous_revision(entry, sha, snapshot),
+        )
 
     def quality(self, entry: RepoEntry) -> dict:
         snapshot = self.snapshot(entry)
-        result = review.current_report(dict(snapshot.metrics or {}), dict(snapshot.architecture))
+        # A hub measurement already carries the policy read at that commit,
+        # exception files included; a committed snapshot may predate its toml.
+        architecture = None if snapshot.source == "hub" else dict(snapshot.architecture)
+        result = review.current_report(dict(snapshot.metrics or {}), architecture)
         if snapshot.measurement_status in {"stale", "invalid"}:
             evidence = dict(result.get("quality", {}))
             for key in ("branch_coverage", "mutation"):

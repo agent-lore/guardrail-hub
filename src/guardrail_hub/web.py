@@ -86,6 +86,20 @@ def _worst_level(snapshot: RepoSnapshot) -> str:
     return next((level for level in order if level in levels), "unknown")
 
 
+async def _measure_after(fetches: list[asyncio.Task[None]], store: RepoStore) -> None:
+    """The startup measuring pass: wait for the clones, then measure what is new."""
+    await asyncio.gather(*fetches, return_exceptions=True)
+    await asyncio.to_thread(store.backfill)
+
+
+def _measure_in_background(app: FastAPI, store: RepoStore, name: str | None = None) -> None:
+    """Measure newly fetched commits off the request path (a no-op when disabled)."""
+    if store.measuring:
+        task = asyncio.create_task(asyncio.to_thread(store.backfill, name))
+        app.state.measure_tasks.add(task)  # the set keeps the task alive
+        task.add_done_callback(app.state.measure_tasks.discard)
+
+
 def create_app(config: HubConfig, store_factory: StoreFactory | None = None) -> FastAPI:
     store = (store_factory or RepoStore)(config)
 
@@ -93,14 +107,19 @@ def create_app(config: HubConfig, store_factory: StoreFactory | None = None) -> 
     async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Kick off the initial clone/fetch of every managed checkout without
         # blocking startup; until a clone lands its card shows an error badge.
+        fetches: list[asyncio.Task[None]] = []
         if config.checkouts.enabled:
-            app.state.fetch_tasks = [
+            fetches = app.state.fetch_tasks = [
                 asyncio.create_task(asyncio.to_thread(store.refresh, entry.name))
                 for entry in config.repos
             ]
+        if store.measuring:
+            app.state.measure_tasks.add(asyncio.create_task(_measure_after(fetches, store)))
         yield
+        store.stop()  # a running measuring pass finishes its commit and returns
 
     app = FastAPI(title="Guardrail Hub", lifespan=_lifespan)
+    app.state.measure_tasks = set()  # background measuring passes, kept alive here
     templates = Jinja2Templates(directory=TEMPLATE_DIR)
     templates.env.filters["short"] = lambda sha: sha[:7]
     templates.env.globals["kit_version"] = kit_version()
@@ -170,6 +189,10 @@ def create_app(config: HubConfig, store_factory: StoreFactory | None = None) -> 
             {
                 "active_view": "overview",
                 "snapshot": snapshot,
+                "measuring": store.measuring,
+                "pending_count": sum(1 for p in points if p.status == "pending"),
+                "measured_count": sum(1 for p in points if p.status == "measured"),
+                "failed_count": sum(1 for p in points if p.status == "invalid"),
                 "history_count": len(points),
                 "drift": drift,
                 "trend_keys": TREND_KEYS,
@@ -269,6 +292,7 @@ def create_app(config: HubConfig, store_factory: StoreFactory | None = None) -> 
                 "shas": data["shas"],
                 "statuses": data["value_statuses"][key],
                 "values": data["series"][key],
+                "config_from": data["config_from"],
             }
         return JSONResponse({"key": key, "repos": payload})
 
@@ -296,8 +320,9 @@ def create_app(config: HubConfig, store_factory: StoreFactory | None = None) -> 
     async def _comparison(name: str, base: str, head: str) -> tuple[dict, tuple]:
         entry = _entry_or_404(name)
         points = await asyncio.to_thread(store.history, entry)
-        base = base or (points[-2].sha if len(points) > 1 else entry.default_branch)
         head = head or entry.default_branch
+        # No base named: the store compares with the commit before head —
+        # never head itself, which would report "no changes" about nothing.
         result = await asyncio.to_thread(store.comparison, entry, base, head)
         return result, points
 
@@ -368,12 +393,14 @@ def create_app(config: HubConfig, store_factory: StoreFactory | None = None) -> 
         await asyncio.gather(
             *(asyncio.to_thread(store.refresh, entry.name) for entry in store.entries)
         )
+        _measure_in_background(request.app, store)
         return RedirectResponse(request.headers.get("referer", "/"), status_code=303)
 
     @app.post("/repos/{name}/refresh")
     async def refresh_repo(request: Request, name: str) -> RedirectResponse:
         _entry_or_404(name)
         await asyncio.to_thread(store.refresh, name)
+        _measure_in_background(request.app, store, name)
         return RedirectResponse(request.headers.get("referer", f"/repos/{name}"), status_code=303)
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

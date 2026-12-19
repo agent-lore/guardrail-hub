@@ -1,0 +1,4 @@
+metric = "component_edge"
+target = "Cli -> Store"
+reason = "`guardrail-hub measure` runs the same measuring pass as the dashboard. RepoStore owns what that pass needs — managed-clone resolution, the one-pass-at-a-time lock, and cache invalidation — so the command drives the store instead of re-implementing them against the measure module."
+review = "Introduced with hub-side measurement (kit 1.7); revisit if the CLI grows a second reason to read repos, which would argue for a shared application-service seam."

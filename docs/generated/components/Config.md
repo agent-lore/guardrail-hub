@@ -11,13 +11,14 @@ XDG-discovered TOML registry of monitored checkouts + server settings, env-overr
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
-| `guardrail_hub.config` | S | 3 | 2 |
+| `guardrail_hub.config` | M | 4 | 2 |
 
 ## Public API
 
 ### `guardrail_hub.config`
 - class `ServerConfig`
 - class `CheckoutsConfig` — Hub-managed clones: read committed default-branch state, not worktrees.
+- class `MeasureConfig` — Hub-side measurement: the canonical analyzer over each mainline commit.
 - class `HubConfig`
 - def `find_config_path` — Locate the active config file via env var or the default candidates.
 - def `load_config` — Load, validate, and env-override the hub config.

@@ -12,7 +12,9 @@
       x.push(x.length);
       var status = (data.value_statuses[key] || [])[i];
       y.push(status === "measured" ? data.series[key][i] : null);
-      labels.push(data.timestamps[i] + " · " + sha.slice(0, 8) + " · " + status);
+      var borrowed = (data.config_from || [])[i];
+      labels.push(data.timestamps[i] + " · " + sha.slice(0, 8) + " · " + status +
+        (borrowed ? " · config from " + borrowed.slice(0, 8) : ""));
     });
     return { data: [x, y], labels: labels };
   }
@@ -22,7 +24,7 @@
     Object.keys(data.repos).forEach(function (name) {
       var repo = data.repos[name];
       repo.shas.forEach(function (sha, i) {
-        observations.push({ name: name, sha: sha, timestamp: repo.timestamps[i], value: repo.values[i], status: repo.statuses[i] });
+        observations.push({ name: name, sha: sha, timestamp: repo.timestamps[i], value: repo.values[i], status: repo.statuses[i], configFrom: (repo.config_from || [])[i] });
       });
     });
     observations.sort(function (a, b) {
@@ -31,7 +33,10 @@
     var names = Object.keys(data.repos);
     return {
       names: names,
-      labels: observations.map(function (o) { return o.timestamp + " · " + o.name + " · " + o.sha.slice(0, 8) + " · " + o.status; }),
+      labels: observations.map(function (o) {
+        return o.timestamp + " · " + o.name + " · " + o.sha.slice(0, 8) + " · " + o.status +
+          (o.configFrom ? " · config from " + o.configFrom.slice(0, 8) : "");
+      }),
       data: [observations.map(function (_, i) { return i; })].concat(names.map(function (name) {
         return observations.map(function (o) { return o.name === name && o.status === "measured" ? o.value : null; });
       })),

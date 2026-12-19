@@ -29,7 +29,7 @@ Cli        = "The guardrail-hub console script: serve, apply, drift, version."
 Web        = "FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel."
 Store      = "In-process cache over the scanners, keyed on checkout state (HEAD sha + mtimes)."
 RepoScan   = "Worktree scanner: one registered checkout -> RepoSnapshot with badges, never a crash."
-History    = "The time-series layer: metric history mined from committed metrics.json, plus the hotspot derivation, the budget-change ledger, and change-coupling mining."
+History    = "The time-series layer: the hub's own per-commit measurements (canonical analyzer, cached), the metric history built from them, plus the hotspot derivation, the budget-change ledger, and change-coupling mining."
 Budgets    = "[budgets] declarations vs measured metrics -> ok/tight/breach/unknown traffic lights."
 Drift      = "AST-normalized comparison of a repo's kit copy against the canonical kit."
 Installer  = "guardrail-hub apply: writes the kit + a prefilled architecture.toml, prints the wiring."
@@ -47,7 +47,7 @@ Cli        = ["guardrail_hub.cli", "guardrail_hub.__main__"]
 Web        = ["guardrail_hub.web"]
 Store      = ["guardrail_hub.store"]
 RepoScan   = ["guardrail_hub.repo_scan"]
-History    = ["guardrail_hub.history", "guardrail_hub.hotspots", "guardrail_hub.budget_ledger", "guardrail_hub.coupling", "guardrail_hub.archmap", "guardrail_hub.review"]
+History    = ["guardrail_hub.history", "guardrail_hub.measure", "guardrail_hub.hotspots", "guardrail_hub.budget_ledger", "guardrail_hub.coupling", "guardrail_hub.archmap", "guardrail_hub.review"]
 Budgets    = ["guardrail_hub.budgets"]
 Drift      = ["guardrail_hub.drift"]
 Installer  = ["guardrail_hub.installer"]
@@ -68,29 +68,25 @@ Core        = ["Store", "RepoScan", "History", "Budgets", "Drift", "Installer", 
 Foundation  = ["Config", "Models", "Logging", "Errors"]
 
 # Accepted architecture budgets, checked by tests/guardrail/test_metrics_budgets.py
-# against the metrics snapshot (docs/generated/metrics.md explains each one).
+# against freshly measured metrics (`make diagrams` writes .guardrail/metrics.md,
+# which explains each one; the snapshot is never committed).
 # Dependency direction and the zero-cycle budgets are architectural invariants.
-# Size, complexity, and dependency counts are review thresholds: do not split
-# cohesive code solely to satisfy a number. If there is no clean seam and keeping
-# the code together is clearer, adjust the relevant threshold here and explain
-# the affected code and design tradeoff in the same PR. Changing an invariant
-# requires an explicit architecture decision. CI enforces every declared
-# invariant budget; see AGENTS.md for the policy.
+# Changing an invariant requires an explicit architecture decision. CI enforces
+# every declared invariant budget; see AGENTS.md for the policy.
 #
-# Most budgets below are pinned at the measured value; max_module_lines has
-# headroom. Lower thresholds after improvements where that protects useful gains.
+# Only invariants and ceilings with real headroom live here. Counts are NOT
+# pinned at the measured value: every PR that moved one had to edit the same
+# line, so parallel PRs conflicted. The base-relative checks in [review] carry
+# the ratchet instead — a new or worsened over-threshold function/module, or a
+# new cross-component dependency, is a finding in the PR that introduces it —
+# and an accepted finding is one file under docs/architecture-exceptions/.
 [budgets]
-cross_component_edges  = 46   # reviewed revision-review dependencies; rationale in docs/enforcement-pilot.md
 component_cycles       = 0    # no component-level cycles today; keep it that way
 module_cycles          = 0    # no module-level cycles today; keep it that way
 modules_over_800_lines = 0    # no god modules today; keep it that way
 max_module_lines       = 800  # review threshold; retain useful headroom rather than pinning to today's maximum
 cross_module_private_refs = 0  # no cross-module private reaches today; keep it that way
 tests_private_imports     = 0  # tests use only the public surface; keep it that way
-functions_over_10       = 8   # reviewed baseline; individual worsening is gated, not offset by improvements elsewhere
-max_function_complexity = 19  # measured 2026-08 (cli._cmd_drift); stop-loss at today's worst; direction: down
-functions_over_75_lines = 1   # measured 2026-08 (web.create_app, a deliberate closure-style app factory); direction: down
-tier_skipping_edges     = 6   # context: direct Foundation use is allowed by the open layering policy
 
 # Domain class diagram: the shared value types. Settings models (config) and
 # the kit-manifest working type (kit.KitFile) are not domain entities, so
@@ -109,8 +105,10 @@ exclude_modules = [
 ]
 
 
-# Hub-only pilot against the committed 1.6 baseline. Existing findings remain
-# visible; new/worsened findings require improvement or a reviewed exception.
+# Hub-only pilot. CI measures the PR's base and head in the same job; existing
+# findings remain visible, and new/worsened findings — including a new
+# cross-component dependency — require improvement or a reviewed exception
+# (one file each under docs/architecture-exceptions/).
 # See docs/enforcement-pilot.md for decisions and evaluation criteria.
 [review]
 function_complexity = 10
@@ -118,26 +116,16 @@ function_length = 75
 module_lines = 800
 enforce_new = true
 enforce_worsened = true
+enforce_new_edges = true
 
 [policies]
 component_cycles = "invariant"
 module_cycles = "invariant"
 cross_module_private_refs = "invariant"
 tests_private_imports = "invariant"
-cross_component_edges = "review"
 modules_over_800_lines = "review"
 max_module_lines = "review"
-functions_over_10 = "review"
-max_function_complexity = "review"
-functions_over_75_lines = "review"
 function_complexity = "review"
 function_length = "review"
 module_lines = "review"
-tier_skipping_edges = "context"
-
-[[exceptions]]
-metric = "function_length"
-target = "guardrail_hub.web.create_app"
-limit = 320
-reason = "The 292-line span includes separately measured route closures sharing RepoStore and templates. Keeping this low-branching registration together is clearer; 28 lines of headroom permit small wiring changes, not new business logic."
-review = "docs/enforcement-pilot.md#app-factory-length; revisit on substantive handler orchestration, independently owned route groups, or span above 320."
+component_edge = "review"

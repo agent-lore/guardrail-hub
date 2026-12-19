@@ -53,6 +53,7 @@ graph TD
   Cli --> Errors
   Cli --> Installer
   Cli --> Kit
+  Cli --> Store
   Cli --> Web
   Config --> Errors
   Config --> Models
@@ -95,21 +96,21 @@ graph TD
   linkStyle 4 stroke:#bbb
   linkStyle 5 stroke:#999,stroke-dasharray:4
   linkStyle 7 stroke:#999,stroke-dasharray:4
-  linkStyle 11 stroke:#bbb
   linkStyle 12 stroke:#bbb
-  linkStyle 14 stroke:#bbb
+  linkStyle 13 stroke:#bbb
   linkStyle 15 stroke:#bbb
-  linkStyle 17 stroke:#bbb
-  linkStyle 20 stroke:#bbb
+  linkStyle 16 stroke:#bbb
+  linkStyle 18 stroke:#bbb
   linkStyle 21 stroke:#bbb
-  linkStyle 24 stroke:#bbb
-  linkStyle 26 stroke:#bbb
-  linkStyle 28 stroke:#bbb
-  linkStyle 30 stroke:#bbb
-  linkStyle 32 stroke:#bbb
-  linkStyle 35 stroke:#bbb
-  linkStyle 37 stroke:#999,stroke-dasharray:4
-  linkStyle 40 stroke:#999,stroke-dasharray:4
-  linkStyle 43 stroke:#999,stroke-dasharray:4
+  linkStyle 22 stroke:#bbb
+  linkStyle 25 stroke:#bbb
+  linkStyle 27 stroke:#bbb
+  linkStyle 29 stroke:#bbb
+  linkStyle 31 stroke:#bbb
+  linkStyle 33 stroke:#bbb
+  linkStyle 36 stroke:#bbb
+  linkStyle 38 stroke:#999,stroke-dasharray:4
+  linkStyle 41 stroke:#999,stroke-dasharray:4
   linkStyle 44 stroke:#999,stroke-dasharray:4
+  linkStyle 45 stroke:#999,stroke-dasharray:4
 ```

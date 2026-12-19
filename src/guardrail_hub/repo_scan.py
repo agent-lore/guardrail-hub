@@ -1,10 +1,11 @@
 """Worktree scanner: what a registered repo looks like right now.
 
-Reads the checkout as-is (committed or not): ``docs/generated/metrics.json``
-for the current snapshot, ``docs/architecture.toml`` for budgets and tiers, and
-the ``docs/generated/`` listing for the doc viewer. Any per-repo problem lands
-in ``RepoStatus.error`` — a broken or missing repo renders as a badge, never a
-crash.
+Reads the checkout as-is (committed or not): ``docs/architecture.toml`` for
+budgets and tiers, and the ``docs/generated/`` listing for the doc viewer. The
+current metrics snapshot is the hub's own measurement of HEAD when the caller
+has one, else the ``docs/generated/metrics.json`` a kit < 1.7 repo commits.
+Any per-repo problem lands in ``RepoStatus.error`` — a broken or missing repo
+renders as a badge, never a crash.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from typing import Any
 from guardrail_hub import gitio
 from guardrail_hub.budgets import budget_statuses
 from guardrail_hub.errors import RepoAccessError
-from guardrail_hub.models import ComponentRow, RepoEntry, RepoSnapshot, RepoStatus
+from guardrail_hub.models import ComponentRow, Measurement, RepoEntry, RepoSnapshot, RepoStatus
 
 GENERATED_DIR = "docs/generated"
 ARCHITECTURE_TOML = "docs/architecture.toml"
@@ -144,19 +145,42 @@ def measurement_status(entry: RepoEntry, metrics: Mapping[str, Any] | None) -> t
                 ).hexdigest()
         current = hashlib.sha256(json.dumps(sources, sort_keys=True).encode()).hexdigest()
         if current != meta["source_hash"]:
-            return "stale", "Source changed since this snapshot; regenerate metrics"
+            return "stale", "Source in this checkout differs from the measured snapshot"
         return "measured", "Snapshot matches the measured source files"
     except (KeyError, TypeError, OSError, AttributeError, ValueError) as exc:
         return "invalid", f"Invalid measurement provenance: {exc}"
 
 
-def scan(entry: RepoEntry) -> RepoSnapshot:
-    """Read one registered checkout into a RepoSnapshot (never raises)."""
+def _current_metrics(
+    entry: RepoEntry, measured: Measurement | None, measuring: bool
+) -> tuple[Mapping[str, Any] | None, str, str]:
+    """``(metrics, error, source)``: the hub's measurement of HEAD, else the committed file."""
+    if measured is not None and measured.status == "measured":
+        return measured.metrics, "", "hub"
+    metrics, error = _load_metrics(entry.root)
+    if metrics is not None:
+        return metrics, "", "committed"
+    if measured is not None:
+        return None, f"cannot measure HEAD: {measured.error}", ""
+    if measuring and not (entry.root / GENERATED_DIR / "metrics.json").is_file():
+        return None, "HEAD not measured yet — the measuring pass has not reached it", ""
+    return None, error, ""
+
+
+def scan(
+    entry: RepoEntry, measured: Measurement | None = None, measuring: bool = False
+) -> RepoSnapshot:
+    """Read one registered checkout into a RepoSnapshot (never raises).
+
+    ``measured`` is the hub's measurement of HEAD, when it has one;
+    ``measuring`` says the hub measures this repo at all (so a missing
+    snapshot means "not yet", not "kit not applied").
+    """
     status = _status(entry)
     if not status.present or not status.is_git or status.error:
         return RepoSnapshot(entry=entry, status=status)
 
-    metrics, metrics_error = _load_metrics(entry.root)
+    metrics, metrics_error, source = _current_metrics(entry, measured, measuring)
     if metrics_error:
         status = RepoStatus(
             present=True,
@@ -190,4 +214,5 @@ def scan(entry: RepoEntry) -> RepoSnapshot:
         measurement_status=freshness,
         measurement_note=note,
         architecture=architecture,
+        source=source,
     )

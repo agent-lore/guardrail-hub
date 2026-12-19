@@ -31,6 +31,7 @@ __all__ = [
     "DEFAULT_PORT",
     "CheckoutsConfig",
     "HubConfig",
+    "MeasureConfig",
     "ServerConfig",
     "find_config_path",
     "load_config",
@@ -46,11 +47,21 @@ _CONFIG_FILENAME = "config.toml"
 # ── Dataclasses ────────────────────────────────────────────────────────
 
 
-def _default_checkouts_dir() -> Path:
-    """XDG data home for the hub's managed clones (``~/.local/share`` fallback)."""
+def _data_dir() -> Path:
+    """The hub's XDG data home (``~/.local/share`` fallback)."""
     xdg = os.environ.get("XDG_DATA_HOME")
     base = Path(xdg) if xdg else Path.home() / ".local" / "share"
-    return base / "guardrail-hub" / "checkouts"
+    return base / "guardrail-hub"
+
+
+def _default_checkouts_dir() -> Path:
+    """Where the hub keeps its managed clones."""
+    return _data_dir() / "checkouts"
+
+
+def _default_measure_dir() -> Path:
+    """Where the hub caches the snapshots it measures."""
+    return _data_dir() / "metrics"
 
 
 @dataclass(frozen=True)
@@ -72,11 +83,28 @@ class CheckoutsConfig:
 
 
 @dataclass(frozen=True)
+class MeasureConfig:
+    """Hub-side measurement: the canonical analyzer over each mainline commit.
+
+    Enabled, the hub measures commits itself and caches the snapshots under
+    ``dir``, so repos need not commit a metrics snapshot. Disabled, it reads
+    only the snapshots repos have committed (kit < 1.7). A config file enables
+    it unless ``[measure] enabled = false``; a ``HubConfig`` built in code
+    leaves it off.
+    """
+
+    enabled: bool = False
+    dir: Path = field(default_factory=_default_measure_dir)
+    max_commits: int = 300
+
+
+@dataclass(frozen=True)
 class HubConfig:
     repos: tuple[RepoEntry, ...]
     server: ServerConfig
     log_level: str = DEFAULT_LOG_LEVEL
     checkouts: CheckoutsConfig = field(default_factory=CheckoutsConfig)
+    measure: MeasureConfig = field(default_factory=MeasureConfig)
 
     def repo(self, name: str) -> RepoEntry | None:
         for entry in self.repos:
@@ -220,6 +248,27 @@ def _parse_checkouts(raw: Any) -> CheckoutsConfig:
     return CheckoutsConfig(enabled=enabled, dir=Path(raw_dir.strip()).expanduser())
 
 
+def _parse_measure(raw: Any) -> MeasureConfig:
+    """Absent table = enabled with defaults: the dashboard needs measurements."""
+    if raw is None:
+        return MeasureConfig(enabled=True)
+    if not isinstance(raw, dict):
+        raise ConfigError("[measure] must be a table")
+    where = "[measure]"
+    config = MeasureConfig(
+        enabled=_optional_bool(raw, "enabled", True, where),
+        max_commits=_optional_int(raw, "max_commits", MeasureConfig.max_commits, where),
+    )
+    if config.max_commits < 1:
+        raise ConfigError(f"{where}: 'max_commits' must be at least 1")
+    raw_dir = raw.get("dir")
+    if raw_dir is None:
+        return config
+    if not isinstance(raw_dir, str) or not raw_dir.strip():
+        raise ConfigError(f"{where}: 'dir' must be a non-empty string")
+    return replace(config, dir=Path(raw_dir.strip()).expanduser())
+
+
 def _parse_bool_env(name: str, value: str) -> bool:
     lowered = value.strip().lower()
     if lowered in ("1", "true", "yes", "on"):
@@ -255,7 +304,18 @@ def _apply_env_overrides(config: HubConfig) -> HubConfig:
         checkouts = replace(checkouts, dir=Path(checkouts_dir).expanduser())
     if checkouts is not result.checkouts:
         result = replace(result, checkouts=checkouts)
-    return result
+    return _apply_measure_env(result)
+
+
+def _apply_measure_env(config: HubConfig) -> HubConfig:
+    enabled = os.environ.get("GUARDRAIL_HUB_MEASURE")
+    directory = os.environ.get("GUARDRAIL_HUB_MEASURE_DIR")
+    measure = config.measure
+    if enabled:
+        measure = replace(measure, enabled=_parse_bool_env("GUARDRAIL_HUB_MEASURE", enabled))
+    if directory:
+        measure = replace(measure, dir=Path(directory).expanduser())
+    return config if measure is config.measure else replace(config, measure=measure)
 
 
 def load_config(path: Path | None = None) -> HubConfig:
@@ -272,5 +332,6 @@ def load_config(path: Path | None = None) -> HubConfig:
         server=_parse_server(raw.get("server")),
         log_level=_optional_str(raw, "log_level", DEFAULT_LOG_LEVEL, "config"),
         checkouts=_parse_checkouts(raw.get("checkouts")),
+        measure=_parse_measure(raw.get("measure")),
     )
     return _apply_env_overrides(config)
