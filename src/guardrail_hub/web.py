@@ -292,6 +292,7 @@ def create_app(config: HubConfig, store_factory: StoreFactory | None = None) -> 
                 "shas": data["shas"],
                 "statuses": data["value_statuses"][key],
                 "values": data["series"][key],
+                "config_from": data["config_from"],
             }
         return JSONResponse({"key": key, "repos": payload})
 

@@ -210,6 +210,8 @@ def test_comparison_with_a_pre_adoption_revision_names_the_borrowed_config(
     assert (points[0].sha, points[0].borrowed_config) == (pre_kit, tip)
     borrowed_from = history_series(points, [])["config_from"]
     assert (borrowed_from[0], borrowed_from[-1]) == (tip, "")
+    across = TestClient(create_app(config, lambda config: store)).get("/compare/history.json")
+    assert across.json()["repos"]["mini"]["config_from"] == borrowed_from
 
 
 def test_trend_heading_counts_failed_measurements_apart_from_measured(tmp_path: Path) -> None:

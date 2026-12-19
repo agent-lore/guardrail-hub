@@ -22,6 +22,12 @@ test('a point measured with a borrowed config says where the config came from', 
   assert.doesNotMatch(labels[1], /config from/);
 });
 
+test('a cross-repo point measured with a borrowed config says where the config came from', () => {
+  const result = compareData({ repos: { demo: { shas: ['aaaaaaaa1', 'bbbbbbbb2'], timestamps: ['2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z'], statuses: ['measured', 'measured'], values: [1, 2], config_from: ['cccccccc3', ''] } } });
+  assert.match(result.labels[0], /config from cccccccc$/);
+  assert.doesNotMatch(result.labels[1], /config from/);
+});
+
 test('cross-repo stale evidence is not plotted as a measured zero', () => {
   const result = compareData({ repos: { one: { shas: ['a'], timestamps: ['2026-01-01T00:00:00Z'], statuses: ['stale'], values: [0] }, two: { shas: ['b'], timestamps: ['2026-01-01T00:00:00Z'], statuses: ['measured'], values: [0] } } });
   assert.deepEqual(result.data, [[0, 1], [null, null], [null, 0]]);

@@ -108,17 +108,18 @@ def read_revision(
         raise RepoAccessError(f"unreadable measurement at {sha[:12]}: {exc}") from exc
 
 
-def previous_revision(entry: RepoEntry, sha: str) -> str:
+def previous_revision(entry: RepoEntry, sha: str, path: str = "") -> str:
     """The mainline commit ``sha`` is naturally compared with ("" = none).
 
-    The last change to the project before the one ``sha`` holds: of the two
-    newest first-parent commits at or before ``sha`` that touched the project,
-    the older. (In a monorepo ``sha`` itself may not have touched this
-    project; its tree then equals the newer of the two.) Found from git, so it
+    The last change before the one ``sha`` holds: of the two newest
+    first-parent commits at or before ``sha`` that touched ``path`` (default:
+    the project), the older. ``sha`` itself need not have touched it — a
+    docs-only commit, or another project's commit in a monorepo — and then
+    carries the same content as the newer of the two. Found from git, so it
     does not depend on which commits have been measured so far. ``sha`` must
     already be resolved — it is passed to git as a revision.
     """
-    commits = gitio.first_parent_commits(entry.path, sha, entry.subdir or ".", 2)
+    commits = gitio.first_parent_commits(entry.path, sha, path or entry.subdir or ".", 2)
     return commits[0][0] if len(commits) == 2 else ""
 
 
