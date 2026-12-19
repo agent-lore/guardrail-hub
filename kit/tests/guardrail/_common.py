@@ -12,6 +12,7 @@ from __future__ import annotations
 import functools
 import importlib.abc
 import importlib.machinery
+import importlib.util
 import os
 import pathlib
 import sys
@@ -118,6 +119,7 @@ def build_import_graph():
         # resolve THIS one name to the foreign tree, and skip grimp's on-disk
         # cache, which belongs to the kit's own project.
         sys.meta_path.insert(0, _ForeignRootFinder())
+        _require_package_in_foreign_tree()
         return grimp.build_graph(ROOT_PACKAGE, cache_dir=None)
     return grimp.build_graph(ROOT_PACKAGE)
 
@@ -130,12 +132,35 @@ class _ForeignRootFinder(importlib.abc.MetaPathFinder):
     let any module in that tree shadow the standard library or this kit on a
     later lazy import — running the measured project's code. The package is
     located here, never imported.
+
+    A tree that does not hold the package makes this finder answer nothing,
+    and the normal lookup would then find a copy installed in this
+    environment — ``_require_package_in_foreign_tree`` is what refuses that.
     """
 
     def find_spec(self, fullname, path=None, target=None):  # type: ignore[no-untyped-def]
         if fullname != ROOT_PACKAGE.partition(".")[0]:
             return None
         return importlib.machinery.PathFinder.find_spec(fullname, [str(_SRC_BASE)])
+
+
+def _require_package_in_foreign_tree() -> None:
+    """Fail unless the root package resolves to files inside the measured tree.
+
+    Two ways it can resolve elsewhere, both of which would report another
+    copy's dependencies as this tree's: the tree does not hold the package (an
+    older layout, a borrowed config) while this environment has it installed;
+    or the analyzer has already imported a package of the same name.
+    """
+    top = ROOT_PACKAGE.partition(".")[0]
+    try:
+        spec = importlib.util.find_spec(top)
+    except ValueError:  # already imported, and without a spec to inspect
+        spec = None
+    places = list((spec.submodule_search_locations if spec else None) or [])
+    base = _SRC_BASE.resolve()
+    if not places or not all(pathlib.Path(p).resolve().is_relative_to(base) for p in places):
+        raise ModuleNotFoundError(f"root package {top!r} is not in the measured tree", name=top)
 
 
 def source_files() -> list[pathlib.Path]:

@@ -399,8 +399,26 @@ class RepoStore:
             raise RepoAccessError("file exceeds display limit")
         return gitio.show_file(entry.path, sha, relative)
 
+    def _previous_snapshot(self, entry: RepoEntry, sha: str) -> str:
+        """The commit before ``sha`` among those that carry a committed snapshot."""
+        shas = [point.sha for point in self.history(entry)]
+        index = shas.index(sha) if sha in shas else 0
+        return shas[index - 1] if index > 0 else ""
+
     def comparison(self, entry: RepoEntry, base: str, head: str) -> dict:
-        return review.compare(entry, base, head, lambda sha: self.measurement(entry, sha))
+        """Compare two revisions; an empty ``base`` means the one before ``head``.
+
+        With hub measurement any commit can be measured on demand, so that is
+        the previous mainline commit, whatever the backfill has reached. With
+        committed snapshots only, it is the previous commit that carries one.
+        """
+        return review.compare(
+            entry,
+            base,
+            head,
+            lambda sha: self.measurement(entry, sha),
+            None if self.measuring else lambda sha: self._previous_snapshot(entry, sha),
+        )
 
     def quality(self, entry: RepoEntry) -> dict:
         snapshot = self.snapshot(entry)

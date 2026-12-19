@@ -12,7 +12,9 @@
       x.push(x.length);
       var status = (data.value_statuses[key] || [])[i];
       y.push(status === "measured" ? data.series[key][i] : null);
-      labels.push(data.timestamps[i] + " · " + sha.slice(0, 8) + " · " + status);
+      var borrowed = (data.config_from || [])[i];
+      labels.push(data.timestamps[i] + " · " + sha.slice(0, 8) + " · " + status +
+        (borrowed ? " · config from " + borrowed.slice(0, 8) : ""));
     });
     return { data: [x, y], labels: labels };
   }

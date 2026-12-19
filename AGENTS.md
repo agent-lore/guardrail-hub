@@ -72,7 +72,9 @@ so every commit is a point, the whole history is measured by one analyzer, and
 a kit upgrade re-measures it. The pass runs in the background on serve startup
 and after each refresh (newest commits first); `guardrail-hub measure` runs it
 in the foreground (`--pre-adoption` also measures commits from before the kit,
-using today's `architecture.toml`). A commit the hub has not measured falls
+using today's `architecture.toml` for the component split only — its policy
+and recorded outcomes are never attributed to the older commit, and views name
+the commit the config came from). A commit the hub has not measured falls
 back to the snapshot a kit < 1.7 repo committed there. `[measure] enabled =
 false` restores the old behaviour: only committed snapshots are read.
 

@@ -14,10 +14,10 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 | `guardrail_hub.archmap` | XS | 1 | 1 |
 | `guardrail_hub.budget_ledger` | XS | 0 | 3 |
 | `guardrail_hub.coupling` | XS | 0 | 1 |
-| `guardrail_hub.history` | S | 0 | 8 |
+| `guardrail_hub.history` | S | 0 | 9 |
 | `guardrail_hub.hotspots` | S | 0 | 2 |
-| `guardrail_hub.measure` | S | 0 | 4 |
-| `guardrail_hub.review` | S | 0 | 5 |
+| `guardrail_hub.measure` | M | 0 | 4 |
+| `guardrail_hub.review` | S | 0 | 6 |
 
 ## Public API
 
@@ -40,6 +40,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 - def `mine_measured` — One MetricPoint per first-parent commit of ``ref``, from hub measurements.
 - def `extract` — Value at a dotted path; a list-valued path is summarized via ``.count``.
 - def `series` — Chart-ready shape: dates/shas plus one value list per requested key.
+- def `measurement_boundaries` — Indexes of points measured on a different basis from the one before.
 - def `measurement_basis`
 - def `value_status`
 
@@ -57,7 +58,8 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 - def `engine` — Use the shipped canonical engine; never execute code from monitored repos.
 - def `verify_source`
 - def `read_revision`
-- def `compare`
+- def `previous_revision` — The mainline commit ``sha`` is naturally compared with ("" = none).
+- def `compare` — Compare two revisions; an empty ``base`` means "the one before ``head``".
 - def `current_report` — Current violations/evidence without claiming a historical improvement.
 
 ## Dependencies

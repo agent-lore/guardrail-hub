@@ -13,11 +13,20 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from tests.conftest import commit_snapshot, git, make_measurable_repo, make_metrics
+from tests.conftest import (
+    MINI_POLICY,
+    commit_files,
+    commit_snapshot,
+    git,
+    make_measurable_repo,
+    make_metrics,
+    mini_architecture,
+)
 
 from guardrail_hub import measure, repo_scan, review
 from guardrail_hub.cli import main
 from guardrail_hub.config import HubConfig, MeasureConfig, ServerConfig
+from guardrail_hub.history import series as history_series
 from guardrail_hub.models import Measurement, RepoEntry
 from guardrail_hub.store import RepoStore
 from guardrail_hub.web import create_app
@@ -119,6 +128,103 @@ def test_changes_page_lists_the_dependency_finding(world: World) -> None:
     assert page.status_code == 200
     assert "Api -&gt; Store" in page.text
     assert "no exception recorded" in page.text
+
+
+def test_default_comparison_is_the_previous_commit_before_anything_is_measured(
+    tmp_path: Path,
+) -> None:
+    repo, (_, adopted, grown) = make_measurable_repo(tmp_path)
+    config = _config(repo, tmp_path / "cache")
+    store = RepoStore(config)
+    client = TestClient(create_app(config, lambda config: store))  # no lifespan: no backfill
+
+    result = client.get("/repos/mini/changes.json").json()
+
+    # a cold start has no chart points to pick a base from; git still knows
+    assert result["error"] == ""
+    assert (result["base"], result["head"]) == (adopted, grown)
+    assert [(e["target"], e["status"]) for e in result["edges"]] == [("Api -> Store", "new")]
+
+
+def test_default_comparison_of_a_first_commit_says_there_is_no_baseline(world: World) -> None:
+    client = TestClient(create_app(world.config, lambda config: world.store))
+
+    result = client.get(f"/repos/mini/changes.json?head={world.pre_kit}").json()
+    page = client.get(f"/repos/mini/changes?head={world.pre_kit}")
+
+    assert result["base"] == ""
+    assert "no baseline" in result["error"]
+    assert page.status_code == 200 and "no baseline" in page.text
+
+
+def test_default_comparison_never_passes_the_head_parameter_to_git_as_an_option(
+    world: World, tmp_path: Path
+) -> None:
+    client = TestClient(create_app(world.config, lambda config: world.store))
+    planted = tmp_path / "planted"
+
+    result = client.get("/repos/mini/changes.json", params={"head": f"--output={planted}"}).json()
+    missing = client.get("/repos/mini/changes.json", params={"head": "no-such-branch"}).json()
+
+    assert result["error"] == "invalid revision"
+    assert not planted.exists()
+    # a revision git cannot resolve is its own error, not "no baseline"
+    assert missing["error"] and "no baseline" not in missing["error"]
+
+
+def test_default_base_without_hub_measurement_is_the_snapshot_before_head(
+    tmp_path: Path,
+) -> None:
+    repo, shas = make_measurable_repo(tmp_path)
+    config = HubConfig(
+        repos=(RepoEntry(name="mini", path=repo, family="test"),), server=ServerConfig()
+    )
+    store, entry = RepoStore(config), config.repos[0]
+
+    result = store.comparison(entry, "", shas[0])
+
+    assert result["base"] == "" and "no baseline" in result["error"]
+
+
+def test_comparison_with_a_pre_adoption_revision_names_the_borrowed_config(
+    tmp_path: Path,
+) -> None:
+    repo, (pre_kit, _, _) = make_measurable_repo(tmp_path)
+    commit_files(
+        repo, {"docs/architecture.toml": mini_architecture(with_store=True) + MINI_POLICY}, "policy"
+    )
+    tip = git(repo, "rev-parse", "HEAD").strip()
+    config = _config(repo, tmp_path / "cache")
+    store, entry = RepoStore(config), config.repos[0]
+    store.backfill(pre_adoption=True)
+
+    result = store.comparison(entry, pre_kit, tip)
+    points = store.history(entry)
+
+    assert result["error"] == ""
+    assert result["config_from"] == {"base": tip, "head": ""}
+    assert any(f"architecture.toml of {tip[:12]}" in w for w in result["warnings"])
+    # what the tip decided shows up as a change, not as something always there
+    assert {"budgets", "enforce_new_edges"} <= {row["key"] for row in result["configuration"]}
+    assert [row["status"] for row in result["evidence_changes"]] == ["added"]
+    assert (points[0].sha, points[0].borrowed_config) == (pre_kit, tip)
+    borrowed_from = history_series(points, [])["config_from"]
+    assert (borrowed_from[0], borrowed_from[-1]) == (tip, "")
+
+
+def test_trend_heading_counts_failed_measurements_apart_from_measured(tmp_path: Path) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    commit_files(repo, {"src/mini/core.py": "def broken(:\n"}, "break the parser")
+    commit_files(
+        repo, {"src/mini/core.py": "def double(x: int) -> int:\n    return 2 * x\n"}, "fix"
+    )
+    config = _config(repo, tmp_path / "cache")
+    store = RepoStore(config)
+    store.backfill()
+
+    page = TestClient(create_app(config, lambda config: store)).get("/repos/mini")
+
+    assert "3 measured commits on main, 1 could not be measured" in page.text
 
 
 def test_unmeasured_repo_renders_a_not_yet_badge_then_fills_in(tmp_path: Path) -> None:
@@ -251,7 +357,7 @@ def test_read_revision_prefers_the_callers_measurement(tmp_path: Path) -> None:
         entry, "main", lambda sha: Measurement(sha=sha, status="measured", metrics={"schema": 1})
     )
 
-    assert result == {"sha": grown, "metrics": {"schema": 1}}
+    assert result == {"sha": grown, "metrics": {"schema": 1}, "config_from": ""}
 
 
 def test_startup_and_refresh_measure_in_the_background(tmp_path: Path) -> None:

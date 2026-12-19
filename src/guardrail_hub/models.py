@@ -80,6 +80,8 @@ class MetricPoint:
     timestamp: str = ""
     status: str = "measured"
     error: str = ""
+    # Commit whose architecture.toml the hub applied (a pre-adoption commit).
+    borrowed_config: str = ""
 
 
 @dataclass(frozen=True)

@@ -42,7 +42,7 @@
 {% if snapshot.has_metrics %}
 <section class="panel">
   {% if measuring %}
-  <h2>Trends <span class="muted">({{ history_count - pending_count }} measured commits on {{ snapshot.entry.default_branch }}{% if pending_count %}, {{ pending_count }} still to measure{% endif %})</span></h2>
+  <h2>Trends <span class="muted">({{ measured_count }} measured commits on {{ snapshot.entry.default_branch }}{% if failed_count %}, {{ failed_count }} could not be measured{% endif %}{% if pending_count %}, {{ pending_count }} still to measure{% endif %})</span></h2>
   {% if history_count < 2 %}
   <p class="muted">Not enough history for a chart yet — the hub measures
     {{ snapshot.entry.default_branch }} commits in the background, newest first.

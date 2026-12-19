@@ -211,7 +211,17 @@ def first_parent_commits(
     ``limit`` keeps the newest N commits touching ``path`` (still oldest first).
     """
     count = [f"-n{limit}"] if limit else []
-    out = _git(repo, "log", "--first-parent", "--format=%H %cI", *count, ref, "--", path)
+    out = _git(
+        repo,
+        "log",
+        "--first-parent",
+        "--format=%H %cI",
+        *count,
+        "--end-of-options",
+        ref,
+        "--",
+        path,
+    )
     lines = reversed(out.splitlines())
     return [(line.split(" ", 1)[0], line.split(" ", 1)[1]) for line in lines]
 

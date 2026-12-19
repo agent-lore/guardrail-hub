@@ -15,6 +15,13 @@ test('missing measurements and provenance changes break trend lines', () => {
   assert.deepEqual(trendData(data, 'k').data, [[0, 1, 2, 3], [0, null, null, 5]]);
 });
 
+test('a point measured with a borrowed config says where the config came from', () => {
+  const data = { shas: ['aaaaaaaa1', 'bbbbbbbb2'], timestamps: ['t1', 't2'], config_from: ['cccccccc3', ''], series: { k: [1, 2] }, value_statuses: { k: ['measured', 'measured'] } };
+  const labels = trendData(data, 'k').labels;
+  assert.match(labels[0], /config from cccccccc$/);
+  assert.doesNotMatch(labels[1], /config from/);
+});
+
 test('cross-repo stale evidence is not plotted as a measured zero', () => {
   const result = compareData({ repos: { one: { shas: ['a'], timestamps: ['2026-01-01T00:00:00Z'], statuses: ['stale'], values: [0] }, two: { shas: ['b'], timestamps: ['2026-01-01T00:00:00Z'], statuses: ['measured'], values: [0] } } });
   assert.deepEqual(result.data, [[0, 1], [null, null], [null, 0]]);

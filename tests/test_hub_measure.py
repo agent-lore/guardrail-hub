@@ -12,7 +12,13 @@ import threading
 from pathlib import Path
 
 import pytest
-from tests.conftest import commit_files, git, make_measurable_repo
+from tests.conftest import (
+    MINI_POLICY,
+    commit_files,
+    git,
+    make_measurable_repo,
+    mini_architecture,
+)
 
 from guardrail_hub import measure
 from guardrail_hub.errors import RepoAccessError
@@ -254,6 +260,62 @@ def test_stopping_kills_a_running_analysis_and_caches_nothing(
 
     assert result.status == "failed" and "stopped" in result.error
     assert measure.load(cache, entry, grown) is None
+
+
+def test_analyzer_timeout_is_not_a_verdict_so_the_next_pass_tries_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, (_, _, grown) = make_measurable_repo(tmp_path)
+    cache, entry = tmp_path / "cache", _entry(repo)
+    _fake_kit(tmp_path, monkeypatch, "import time\ntime.sleep(600)\n")
+    monkeypatch.setattr(measure, "ANALYZER_TIMEOUT_S", 0)
+    monkeypatch.setattr(measure, "_POLL_S", 0.05)
+    outcomes: list[Measurement] = []
+
+    first = measure.backfill(cache, entry, grown, limit=1, on_result=outcomes.append)
+    second = measure.backfill(cache, entry, grown, limit=1, on_result=outcomes.append)
+
+    # a slow machine must not leave a permanent gap: nothing cached, tried again
+    assert (first, second) == (1, 1)
+    assert [o.error for o in outcomes] == ["analyzer timed out"] * 2
+    assert measure.load(cache, entry, grown) is None
+
+
+def test_borrowed_config_measures_the_code_but_claims_no_policy_or_outcomes(
+    tmp_path: Path,
+) -> None:
+    repo, (pre_kit, _, _) = make_measurable_repo(tmp_path)
+    cache, entry = tmp_path / "cache", _entry(repo)
+    commit_files(
+        repo, {"docs/architecture.toml": mini_architecture(with_store=True) + MINI_POLICY}, "policy"
+    )
+    tip = git(repo, "rev-parse", "HEAD").strip()
+
+    own = measure.measure(cache, entry, tip)
+    borrowed = measure.measure(cache, entry, pre_kit, config_from=tip)
+
+    assert own.metrics["review"]["enforce_new_edges"] is True
+    assert len(own.metrics["quality"]["outcomes"]) == 1
+    assert borrowed.status == "measured", borrowed.error
+    assert borrowed.metrics["size"]["total_modules"] == 3  # the code is still measured
+    # the policy and the outcome were decided at `tip`, not at this commit
+    assert "review" not in borrowed.metrics
+    assert borrowed.metrics["quality"]["outcomes"] == []
+    assert measure.load(cache, entry, pre_kit) == borrowed
+
+
+def test_borrowed_config_naming_a_layout_the_commit_lacks_is_a_gap_not_zero_modules(
+    tmp_path: Path,
+) -> None:
+    repo, (pre_kit, _, _) = make_measurable_repo(tmp_path)
+    moved = mini_architecture().replace('src_layout = "src"', 'src_layout = "lib"')
+    commit_files(repo, {"docs/architecture.toml": moved, "lib/mini/__init__.py": ""}, "move")
+    tip = git(repo, "rev-parse", "HEAD").strip()
+
+    result = measure.measure(tmp_path / "cache", _entry(repo), pre_kit, config_from=tip)
+
+    assert result.status == "failed"
+    assert "source root lib/mini/ is not in the measured tree" in result.error
 
 
 def test_src_layout_outside_the_project_is_refused(

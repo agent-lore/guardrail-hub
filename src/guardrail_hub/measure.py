@@ -10,8 +10,15 @@ an analyzer upgrade re-measures the whole history with one set of rules.
 
 Only outcomes that are facts about the commit are cached: a measurement, or a
 reason the commit cannot be measured (no kit yet, source the analyzer rejects).
-A failure of the environment — git unavailable, the analyzer killed, the disk
-full — is returned but not cached, so the next pass tries again.
+A failure of the environment — git unavailable, the analyzer killed or timed
+out, the disk full — is returned but not cached, so the next pass tries again.
+
+A commit from before the kit can be measured with a later commit's
+architecture.toml (``config_from``). What that file says about the *code* —
+component boundaries, scan lists — is then laid over the older source, but
+what it says about *policy* (budgets, thresholds, exceptions, recorded
+outcomes) was decided later and is dropped: the cached snapshot never claims
+the older commit had it.
 
 This module is the one analyzer-subprocess seam, as ``gitio`` is for git. The
 analyzer is always the hub's own canonical kit, and its analysis is static:
@@ -171,14 +178,25 @@ def _run_analyzer(command: list[str], work: Path, should_stop: Stop) -> str:
         killed = _supervise(child, should_stop)
         errors.seek(0)
         lines = errors.read().decode(errors="replace").strip().splitlines()
-    if killed == _STOPPED:
+    if killed:
+        # Stopped, or too slow: the analysis is deterministic and normally
+        # takes seconds, so a timeout is about this machine, not the commit.
         raise _TryAgain(killed)
-    if killed or child.returncode == 0:
-        return killed
+    if child.returncode == 0:
+        return ""
     reason = lines[-1] if lines else f"analyzer exited {child.returncode}"
     if child.returncode != _UNMEASURABLE_EXIT:
         raise _TryAgain(reason)
     return reason
+
+
+def _own_facts(metrics: dict) -> dict:
+    """A snapshot measured with a borrowed config, minus what only that config claims."""
+    kept = {key: value for key, value in metrics.items() if key != "review"}
+    quality = kept.get("quality")
+    if isinstance(quality, dict):
+        kept["quality"] = {k: v for k, v in quality.items() if k != "error"} | {"outcomes": []}
+    return kept
 
 
 def _analyze(entry: RepoEntry, sha: str, config_from: str, should_stop: Stop) -> Measurement:
@@ -210,6 +228,8 @@ def _analyze(entry: RepoEntry, sha: str, config_from: str, should_stop: Stop) ->
         metrics = json.loads(out.read_text(encoding="utf-8"))
     if not isinstance(metrics, dict):
         return Measurement(sha=sha, status="failed", error="analyzer output is not an object")
+    if config_from:
+        metrics = _own_facts(metrics)
     return Measurement(sha=sha, status="measured", metrics=metrics, borrowed_config=config_from)
 
 
@@ -240,8 +260,9 @@ def measure(
     ``config_from`` names a commit whose architecture.toml is applied when
     ``sha`` predates the kit — the only way to chart history from before
     adoption. Sizes and complexity are then exact; component boundaries are
-    today's, laid over yesterday's code. ``should_stop`` abandons a running
-    analysis. A failure of the environment is returned uncached.
+    today's, laid over yesterday's code; the borrowed policy and outcomes are
+    left out. ``should_stop`` abandons a running analysis. A failure of the
+    environment is returned uncached.
     """
     try:
         result = _outcome(entry, sha, config_from, should_stop)

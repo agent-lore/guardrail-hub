@@ -68,6 +68,11 @@ def snapshot_json() -> str:
     wanted = pathlib.Path(os.environ.get("GUARDRAIL_ROOT") or KIT_HOME).resolve()
     if wanted != _common.REPO_ROOT:
         raise RuntimeError("the analyzer is already bound to another tree in this process")
+    if not _common.SRC_ROOT.is_dir():
+        # Zero modules would read as a measurement; the layout moved, or the
+        # config belongs to another revision. Either way it is a gap.
+        where = _common.SRC_ROOT.relative_to(_common.REPO_ROOT).as_posix()
+        raise RuntimeError(f"the source root {where}/ is not in the measured tree")
     return _metrics_render.render_metrics_json(_metrics_toolkit.compute_metrics())
 
 

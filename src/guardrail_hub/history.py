@@ -47,7 +47,12 @@ def committed_snapshot(entry: RepoEntry, sha: str) -> tuple[str, str, dict]:
 
 
 def _point(
-    sha: str, timestamp: str, status: str, error: str, metrics: Mapping[str, Any]
+    sha: str,
+    timestamp: str,
+    status: str,
+    error: str,
+    metrics: Mapping[str, Any],
+    borrowed_config: str = "",
 ) -> MetricPoint:
     return MetricPoint(
         sha=sha,
@@ -56,6 +61,7 @@ def _point(
         timestamp=timestamp,
         status=status,
         error=error,
+        borrowed_config=borrowed_config,
     )
 
 
@@ -90,7 +96,9 @@ def mine_measured(
         if found is None:
             points.append(_point(sha, timestamp, "pending", "not measured yet", {}))
         elif found.status == "measured":
-            points.append(_point(sha, timestamp, "measured", "", found.metrics))
+            points.append(
+                _point(sha, timestamp, "measured", "", found.metrics, found.borrowed_config)
+            )
         else:
             points.append(_point(sha, timestamp, "invalid", found.error, {}))
     first = next((i for i, p in enumerate(points) if p.status == "measured"), len(points))
@@ -138,6 +146,9 @@ def series(points: tuple[MetricPoint, ...], keys: list[str]) -> dict[str, Any]:
         "timestamps": [p.timestamp or p.date.isoformat() + "T00:00:00+00:00" for p in points],
         "statuses": [p.status for p in points],
         "errors": [p.error for p in points],
+        # Non-empty where a pre-adoption commit was measured with a later
+        # commit's architecture.toml: its component split is that commit's.
+        "config_from": [p.borrowed_config for p in points],
         "measurements": [p.metrics.get("measurement", {}) for p in points],
         "shas": [p.sha for p in points],
         "series": {
@@ -148,14 +159,21 @@ def series(points: tuple[MetricPoint, ...], keys: list[str]) -> dict[str, Any]:
             for key in keys
         },
         "value_statuses": {key: [value_status(p, key) for p in points] for key in keys},
-        "boundaries": [
-            i
-            for i in range(1, len(points))
-            if points[i - 1].metrics.get("measurement", {})
-            != points[i].metrics.get("measurement", {})
-            and measurement_basis(points[i - 1]) != measurement_basis(points[i])
-        ],
+        "boundaries": measurement_boundaries(points),
     }
+
+
+def measurement_boundaries(points: tuple[MetricPoint, ...]) -> list[int]:
+    """Indexes of points measured on a different basis from the one before.
+
+    A trend line must break there: the two values are not comparable.
+    """
+    return [
+        i
+        for i in range(1, len(points))
+        if points[i - 1].metrics.get("measurement", {}) != points[i].metrics.get("measurement", {})
+        and measurement_basis(points[i - 1]) != measurement_basis(points[i])
+    ]
 
 
 def measurement_basis(point: MetricPoint) -> dict:

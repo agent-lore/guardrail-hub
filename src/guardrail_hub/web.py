@@ -191,6 +191,8 @@ def create_app(config: HubConfig, store_factory: StoreFactory | None = None) -> 
                 "snapshot": snapshot,
                 "measuring": store.measuring,
                 "pending_count": sum(1 for p in points if p.status == "pending"),
+                "measured_count": sum(1 for p in points if p.status == "measured"),
+                "failed_count": sum(1 for p in points if p.status == "invalid"),
                 "history_count": len(points),
                 "drift": drift,
                 "trend_keys": TREND_KEYS,
@@ -317,8 +319,9 @@ def create_app(config: HubConfig, store_factory: StoreFactory | None = None) -> 
     async def _comparison(name: str, base: str, head: str) -> tuple[dict, tuple]:
         entry = _entry_or_404(name)
         points = await asyncio.to_thread(store.history, entry)
-        base = base or (points[-2].sha if len(points) > 1 else entry.default_branch)
         head = head or entry.default_branch
+        # No base named: the store compares with the commit before head —
+        # never head itself, which would report "no changes" about nothing.
         result = await asyncio.to_thread(store.comparison, entry, base, head)
         return result, points
 

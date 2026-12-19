@@ -8,6 +8,7 @@ makes for a pull request's base revision and the hub makes for every commit.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -136,6 +137,47 @@ def test_measured_tree_is_located_never_imported_and_cannot_shadow_the_kit(
     snapshot = json.loads(result.stdout)
     assert snapshot["size"]["total_modules"] == 3
     assert [(e["source"], e["target"]) for e in snapshot["graph"]["edges"]] == [("Api", "Core")]
+
+
+def test_tree_without_the_source_root_is_a_failure_not_an_empty_measurement(
+    tmp_path: Path,
+) -> None:
+    project = _write_project(tmp_path / "project")
+    (project / "src").rename(project / "lib")  # the layout the config names is gone
+
+    result = _measure("--root", str(project), cwd=tmp_path)
+
+    assert result.returncode == 2
+    assert "source root src/mini/ is not in the measured tree" in result.stderr
+
+
+def test_package_missing_from_the_tree_never_resolves_to_an_installed_copy(
+    tmp_path: Path,
+) -> None:
+    pytest.importorskip("grimp")
+    # `json` is importable in every analyzer environment and absent from this
+    # tree: the graph builder must refuse, not describe the standard library.
+    project = tmp_path / "project"
+    (project / "docs").mkdir(parents=True)
+    (project / "docs" / "architecture.toml").write_text(
+        ARCHITECTURE.replace("mini", "json"), encoding="utf-8"
+    )
+    code = (
+        "import sys; sys.path.insert(0, sys.argv[1]); "
+        + "from tests.guardrail import _common; _common.build_import_graph()"
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-c", code, str(SCRIPTS.parent)],
+        cwd=tmp_path,
+        env={**os.environ, "GUARDRAIL_ROOT": str(project)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode != 0
+    assert "root package 'json' is not in the measured tree" in result.stderr
 
 
 def test_config_option_supplies_a_missing_architecture(tmp_path: Path) -> None:

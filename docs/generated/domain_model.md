@@ -70,6 +70,7 @@ classDiagram
     +timestamp str
     +status str
     +error str
+    +borrowed_config str
   }
   class ModuleHotspot {
     +module str

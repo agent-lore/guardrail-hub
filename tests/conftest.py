@@ -246,6 +246,23 @@ def mini_architecture(with_store: bool = False) -> str:
     )
 
 
+# A policy decision and a recorded outcome: things an architecture.toml says
+# about the commit that holds it, not about the code it is laid over.
+MINI_POLICY = """
+[review]
+enforce_new_edges = true
+
+[[quality.outcomes]]
+intervention = "split the api"
+measure = "review time"
+baseline = "2026-01"
+followup = "2026-02"
+reference = "docs/outcomes.md"
+before = 4
+after = 2
+"""
+
+
 def make_measurable_repo(root: Path, subdir: str = "") -> tuple[Path, list[str]]:
     """A git repo holding a tiny real Python project, in three mainline commits.
 
