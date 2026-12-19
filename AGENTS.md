@@ -26,7 +26,7 @@ Two jobs, two surfaces:
 ## Done Criteria (all must be green)
 
 ```bash
-make lint        # ruff check + format check (src/, tests/)
+make lint        # ruff check + format check (src/, tests/, scripts/)
 make typecheck   # pyright standard mode (src/ + tests/)
 make test        # unit tests (fixture git repos, never the real checkouts)
 make check       # lint + typecheck + test — the definition of done
