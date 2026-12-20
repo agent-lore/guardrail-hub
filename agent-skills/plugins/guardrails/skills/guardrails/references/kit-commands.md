@@ -1,0 +1,91 @@
+# The vendored kit
+
+Every participating repo carries the same kit. It needs no hub and no network, and it is exactly what CI runs.
+
+In a monorepo the kit lives in a project subdirectory (the hub lists such a repo once per project, for example `robot-companion-server`): run everything below from that subdirectory, and check the repo's own `AGENTS.md` for its target names.
+
+## Files
+
+| Path | What it is | Edit it? |
+|---|---|---|
+| `docs/architecture.toml` | components, tiers, domain scan, `[review]` thresholds and gates, `[policies]`, `[budgets]` | Components and domain lists when the structure changes. Thresholds, gates and budgets: never to pass a check |
+| `docs/architecture-exceptions/*.toml` | one accepted finding per file | Yes: this is where an "accept" goes (`exceptions.md`) |
+| `docs/generated/` | diagrams, component pages, index, generated from the code | Never by hand. Regenerate and commit |
+| `.guardrail/` | the local metrics snapshot (`metrics.md`, `metrics.json`) | Never committed; it ignores itself |
+| `tests/guardrail/`, `scripts/measure.py`, `scripts/metrics_diff.py`, `scripts/metrics_history.py`, `scripts/quality.py` | the kit itself | Never. A difference from the canonical kit is drift |
+| `docs/quality-guide.md` | the kit's own guide to policies, exceptions and evidence | Read it for detail this file leaves out |
+
+## Commands
+
+```bash
+make check                        # the repo's definition of done: lint, types, tests
+make diagrams                     # regenerate docs/generated/ and .guardrail/metrics.md
+make metrics-diff                 # what this working tree changes against origin/main
+make metrics-diff CHECK=1         # the same, enforcing the gates as CI does
+make metrics-diff CHECK=1 BASE=<commit>   # against another base
+make metrics-history              # the metric trend over recent mainline commits
+```
+
+`make test` runs the guardrail tests too, so any test run can rewrite `docs/generated/`. If `git status` shows changes there afterwards, commit them: the **Diagram drift** CI job fails when the committed files disagree with the code.
+
+The scripts behind the targets, for when you need a different comparison:
+
+```bash
+python scripts/measure.py --rev <commit> --out base.json   # measure a revision
+python scripts/measure.py --out head.json                  # measure the working tree
+python scripts/metrics_diff.py base.json head.json --check # compare, enforcing the gates
+python scripts/metrics_diff.py base.json head.json --json  # the same review as JSON
+```
+
+## What blocks, and what only reports
+
+`docs/architecture.toml` decides (the hub shows the same under `repo_policy` → `gates`):
+
+| Setting | Effect on a pull request |
+|---|---|
+| `[policies] <key> = "invariant"` | Always blocks: cycles, layering, private-access budgets. No exception can accept it |
+| `[review] enforce_new = true` | A function or module newly over its threshold blocks |
+| `[review] enforce_worsened = true` | A function or module already over that grew blocks, even by one line |
+| `[review] enforce_new_edges = true` | A cross-component dependency the base did not have blocks |
+| a `review` finding with none of the above | Reported, never blocks |
+| `"context"` policy | Reported for awareness; needs no exception |
+
+Findings that were already there and did not grow never block. You are not required to fix what you did not touch.
+
+## Reading the comparison
+
+`make metrics-diff` prints a table of findings with a status each:
+
+| Status | Meaning |
+|---|---|
+| `new` | over its threshold now, not at the base |
+| `worsened` | over at both, larger now |
+| `unchanged` | over at both, same value |
+| `improved` | over at both, smaller now |
+| `resolved` | over at the base, not now |
+| `unverified` | the two sides cannot be compared (see below) |
+
+Below it: dependencies added and removed, modules and models added, and suggestions (an exception with unused headroom, a retired exception). With `CHECK=1`, a blocked run ends with **Why this change is blocked**, naming each finding and the two ways out: refactor along a real seam, or add an exception file with the `metric`, `target` and minimum `limit` it prints.
+
+Things that surprise people:
+
+- **A moved or renamed function counts as new**, and the old name as resolved. If an exception covered the old name, change that file's `target`; do not add a second file.
+- **Extracting a function creates a new function.** If the extracted piece is itself over a threshold, it blocks under `enforce_new`.
+- **An exception does not hide growth.** Growth inside an exception's limit is still listed as `worsened`; it just does not block.
+- **A base that cannot be compared blocks** with a comparability message when the language or measurement scope changed in the same pull request. Do not turn the gates off to get past it; split the scope change into its own pull request.
+
+## When the guardrail tests fail
+
+| Failure | Fix |
+|---|---|
+| Diagram drift (`docs/generated/` differs) | `make diagrams`, commit the result |
+| A public model's module is neither included nor excluded in `[domain]` | Add the module to `include_modules` (it is a domain type) or `exclude_modules` (it is not), with a comment saying which type and why |
+| A component has no `[component_docs]` line | Add one line describing the component |
+| A layering or cycle contract fails | Fix the import. This is an invariant, not a review finding |
+| A budget fails | The code crossed a ceiling. Fix the code, or stop and ask: raising a budget is a person's decision |
+
+A new module belongs to a component: add it to `[components]` in `docs/architecture.toml`, and to the import-linter lists in `pyproject.toml` if the repo keeps them.
+
+## Kit versions
+
+From kit 1.7 the metrics snapshot is not committed. `repo_policy(repo)` on the hub shows the repo's installed kit version and any `drifted_files`. If the kit itself looks wrong (a comparison that cannot be right, a generator that crashes), report it against the guardrail hub, which holds the canonical copy; a local patch would be overwritten and shows up as drift.

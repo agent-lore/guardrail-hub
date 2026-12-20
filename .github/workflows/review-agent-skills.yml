@@ -1,0 +1,26 @@
+name: Review Agent Skills
+
+on:
+  pull_request:
+    paths:
+      - 'agent-skills/**'
+      - '.github/workflows/review-agent-skills.yml'
+
+# `tessl review run` needs a workspace when run non-interactively. The
+# threshold is a sanity floor, not a target.
+env:
+  TESSL_WORKSPACE: agent-lore
+  TESSL_REVIEW_THRESHOLD: 70
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: tesslio/setup-tessl@v2
+        with:
+          token: ${{ secrets.TESSL_TOKEN }}
+      - name: Review guardrails skill
+        run: >
+          tessl review run agent-skills/plugins/guardrails/skills/guardrails
+          --workspace "$TESSL_WORKSPACE" --threshold "$TESSL_REVIEW_THRESHOLD"

@@ -1,0 +1,9 @@
+{
+  "name": "agent-lore/guardrails",
+  "mode": "managed",
+  "dependencies": {
+    "agent-lore/guardrails": {
+      "source": "file:plugins/guardrails"
+    }
+  }
+}
