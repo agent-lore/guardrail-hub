@@ -429,3 +429,52 @@ def test_questions_only_offer_exceptions_the_kit_accepts() -> None:
 
     assert "no exception can accept" in invariant and "architecture-exceptions" not in invariant
     assert "remove `gone.toml`" in removal
+
+
+def _finding(**changes: object) -> Finding:
+    base = Finding(
+        repo="r", metric="function_complexity", target="pkg.run", path="", module="pkg",
+        value=14, threshold=10, policy="review", status="new", before=None,
+        since_sha="a" * 40, since_date=datetime.date(2026, 12, 1), accepted=False,
+        exception_limit=None, trend=(14,), churn=0.0, score=1.0,
+    )  # fmt: skip
+    return dataclasses.replace(base, **changes)  # type: ignore[arg-type]
+
+
+ENTRY = RepoEntry(name="r", path=Path("/r"), lithos_project="r")
+
+
+def test_the_filed_task_links_back_to_its_window() -> None:
+    text = draft(ENTRY, _finding(), None, "http://hub/", 90).description
+
+    assert "http://hub/attention?repo=r&days=90" in text
+
+
+def test_a_context_finding_is_informational_not_an_invariant() -> None:
+    text = draft(ENTRY, _finding(policy="context"), None, "http://hub/").description
+
+    assert "context finding" in text and "blocks nothing" in text
+    assert "invariant" not in text and "architecture-exceptions" not in text
+
+
+def test_an_accepted_dependency_asks_whether_the_decision_holds_not_for_a_second_exception() -> (
+    None
+):
+    edge = _finding(metric="component_edge", target="Web -> Store", value=None, accepted=True)
+
+    text = draft(ENTRY, edge, None, "http://hub/").description
+
+    assert "already accepts this finding" in text and "never add a second" in text
+    assert "accept it with one file" not in text
+
+
+def test_unused_headroom_asks_to_lower_the_limit() -> None:
+    roomy = ExceptionReview(
+        "r", "function_length", "pkg.run", 200, 90, "unused_headroom", "run.toml", ""
+    )
+
+    text = draft(
+        ENTRY, _finding(accepted=True, exception_limit=200), roomy, "http://hub/"
+    ).description
+
+    assert "lower the limit in `run.toml`" in text

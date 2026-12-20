@@ -143,36 +143,67 @@ def _facts(finding: Finding | None, review: ExceptionReview | None) -> list[str]
     return lines
 
 
-def _question(finding: Finding | None, review: ExceptionReview | None) -> str:
-    """What the task asks, in terms the kit's exception rules accept."""
-    if review is not None and review.state == "retired":
+_FULL_EXCEPTION = (
+    "**Question:** is it cleaner to refactor along a real seam, or to accept the finding "
+    + "with one file in `docs/architecture-exceptions/` (metric, target, reason, review, "
+    + "limit)? Do not split code only to meet a number; record the decision and its reasoning."
+)
+
+
+def _review_question(review: ExceptionReview) -> str:
+    """What to decide about an existing exception, by its state."""
+    where = f"`{review.file or 'the inline exception'}`"
+    if review.state == "retired":
         return (
-            f"**Question:** remove `{review.file or 'the inline exception'}`? Its target no longer "
-            + "needs it (the code is gone or back under its threshold)."
+            f"**Question:** remove {where}? Its target no longer needs it (the code is gone "
+            + "or back under its threshold)."
         )
-    if finding is not None and finding.policy != "review":
+    if review.state == "unused_headroom":
+        return (
+            f"**Question:** lower the limit in {where} towards today's value, to lock in the "
+            + "gain? Keep headroom only where the code is expected to grow for a reason."
+        )
+    return (
+        "**Question:** is it cleaner to refactor along a real seam, or to change the limit "
+        + f"in {where} with its reasoning? Do not split code only to meet a number."
+    )
+
+
+def _finding_question(finding: Finding) -> str:
+    """What to decide about a finding with no exception decision pending."""
+    if finding.policy == "invariant":
         return (
             f"**Question:** this is an invariant ({finding.metric}), which no exception can "
             + "accept. Change the code to keep the rule, or revise the architecture explicitly "
             + "in `docs/architecture.toml` and record why."
         )
-    if finding is not None and finding.metric == "component_edge":
+    if finding.policy == "context":
+        return (
+            f"**Question:** this is a context finding ({finding.metric}): it is reported for "
+            + "awareness and blocks nothing, and needs no exception. Is it worth acting on? "
+            + "Record the decision either way."
+        )
+    if finding.accepted:
+        return (
+            "**Question:** an exception already accepts this finding. Does that decision still "
+            + "hold? If not, change the code and remove the exception file; the kit allows one "
+            + "exception per target, so never add a second."
+        )
+    if finding.metric == "component_edge":
         return (
             "**Question:** is this dependency right? Remove it, or accept it with one file in "
             + "`docs/architecture-exceptions/` (metric `component_edge`, target, reason, review; "
             + "a dependency exception has no limit)."
         )
+    return _FULL_EXCEPTION
+
+
+def _question(finding: Finding | None, review: ExceptionReview | None) -> str:
+    """What the task asks, in terms the kit's exception rules accept: an exception
+    that needs a decision first, otherwise the finding by its policy."""
     if review is not None:
-        return (
-            "**Question:** is it cleaner to refactor along a real seam, or to change the limit "
-            + f"in `{review.file or 'the exception'}` with its reasoning? Do not split code only "
-            + "to meet a number."
-        )
-    return (
-        "**Question:** is it cleaner to refactor along a real seam, or to accept the finding "
-        + "with one file in `docs/architecture-exceptions/` (metric, target, reason, review, "
-        + "limit)? Do not split code only to meet a number; record the decision and its reasoning."
-    )
+        return _review_question(review)
+    return _finding_question(finding) if finding is not None else _FULL_EXCEPTION
 
 
 def draft(
@@ -180,8 +211,9 @@ def draft(
     finding: Finding | None,
     review: ExceptionReview | None,
     hub_url: str,
+    days: int = findings.DEFAULT_WINDOW,
 ) -> TaskDraft:
-    """A task for one finding, as the confirm form pre-fills it."""
+    """A task for one finding, as the confirm form pre-fills it; its links keep ``days``."""
     subject = finding or review
     if subject is None:
         raise ValueError("a task needs a finding or an exception to be about")
@@ -195,7 +227,7 @@ def draft(
             _question(finding, review),
             "",
             f"- Repo page: {repo_page}",
-            f"- Attention page: {hub_url}attention?repo={quote(entry.name)}",
+            f"- Attention page: {hub_url}attention?{urlencode({'repo': entry.name, 'days': days})}",
         ]
     )
     return TaskDraft(
@@ -359,7 +391,7 @@ async def task_form(
     entry, lithos = _task_target(deps, repo)
     finding, review = await _subject(deps.store, entry, metric, target, window(days))
     tasks, lithos_error = await _open_tasks(lithos)
-    proposal = draft(entry, finding, review, str(request.base_url))
+    proposal = draft(entry, finding, review, str(request.base_url), window(days))
     form = {"repo": repo, "metric": metric, "target": target, "days": str(window(days))}
     return _task_page(request, proposal, tasks.get(proposal.finding_key), lithos_error, form)
 
@@ -401,7 +433,7 @@ async def task_create(request: Request) -> Response:
     finding, review = await _subject(
         deps.store, entry, form.get("metric", ""), form.get("target", ""), days
     )
-    proposal = _confirmed(draft(entry, finding, review, str(request.base_url)), form)
+    proposal = _confirmed(draft(entry, finding, review, str(request.base_url), days), form)
     try:
         made = await _create_once(deps, lithos, proposal)
     except LithosError as exc:
