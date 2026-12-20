@@ -1,8 +1,9 @@
 # Hub changed-code enforcement pilot
 
 This repository enables `enforce_new`, `enforce_worsened`, and (from kit 1.7)
-`enforce_new_edges`. This is a hub-only policy change; the canonical kit ships
-all three off, and other repositories retain their current policies.
+`enforce_new_edges`. The canonical kit ships all three off. Since 2026-12-20
+every fleet repository enables `enforce_new`; `enforce_worsened` and
+`enforce_new_edges` remain hub-only (see [Evaluation](#evaluation-2026-12-20)).
 
 There is no committed baseline. The pilot began against the kit 1.6.0 snapshot
 committed at `876fe38827964b4da4df98466cbcd4abd9f3725c`; since kit 1.7 the
@@ -107,6 +108,8 @@ because there is remaining length headroom.
 
 ## Evaluate before extending the pilot
 
+This was the plan; its outcome is under [Evaluation](#evaluation-2026-12-20).
+
 Review the first ten merged hub PRs that touch measured source after this policy
 lands. If fewer have landed after four weeks, review the available cases and
 report the limited sample rather than claiming success. For each applicable PR,
@@ -131,3 +134,61 @@ invariant enforcement and record why the pilot changed. An analyzer upgrade no
 longer breaks comparability inside a pull request (both sides are measured by
 the head's analyzer), and the hub re-measures the mainline history with the new
 analyzer, so trends stay on one set of rules.
+
+## Evaluation (2026-12-20)
+
+No hub pull request merged in the four-week window after the pilot landed
+(2026-11-03 to 2026-12-01), so the review covers the eight that merged after
+it: #6 to #13 (2026-12-19 and 2026-12-20). Six touch measured source. All
+eight had one author, an agent that ran the gate locally before pushing, and
+each was reviewed by a person. This sample is small and one-sided: it shows the gate
+can prompt good decisions, and it says nothing yet about other contributors.
+
+Findings come from each merge commit compared with its first parent by the
+hub, the CI runs on every pull-request commit, and the gate's own output from
+the local runs.
+
+- **CI never blocked a pushed commit.** All 21 runs passed; the gate's
+  pressure was applied before pushing (`make metrics-diff CHECK=1`).
+- **Eight local blocks.** Five led to design improvements whose seams later
+  changes reused:
+  - `_Scan.limits_at` (complexity 18) split into reading, parsing and limits;
+  - `lithos_tasks._payload` (12) split into decoding and the error envelope, where #13
+    later added refusal handling;
+  - `web_attention._title` (13) split by subject, which #12 followed for task questions;
+  - `findings.attention_board` (11) gained `_gather`;
+  - `cli._cmd_findings` (15, with a new `Cli -> History` dependency) moved its collection
+    into `RepoStore.fleet_findings`, keeping entrypoints on the store.
+
+  One is unclear: `measure.backfill` stops at exactly the threshold. The other is
+  `measure._run_analyzer`, which shares that split. One further block, a gate
+  comparability failure after classifying modules in `[domain]`, was a kit bug,
+  fixed in kit 1.7.3 (#9).
+- **Exceptions.**
+  - `Cli -> Store` and `Web -> Lithos` record real decisions.
+  - `Lithos -> Config` and `Lithos -> Errors` are Core-to-Foundation imports the tiers
+    already permit, so their files were ceremony.
+  - `create_app` grew from 292 to 316 lines within its 320-line exception; the Attention
+    routes went to `web_attention` instead of the factory.
+- **Regeneration and conflicts:** time not measured. No generated-file conflict
+  was observed after kit 1.7 stopped committing the snapshot, including three
+  stacked pull requests.
+- **Regressions:** none linked to a gate-driven change. Review found defects of
+  other kinds (logic and presentation) that the gate does not measure.
+- **Artificial splits:** no repeated pressure observed; `measure.backfill` is
+  the one borderline case.
+
+Decisions:
+
+1. The hub keeps `enforce_new`, `enforce_worsened` and `enforce_new_edges` on.
+   The pilot is closed.
+2. `enforce_worsened` and `enforce_new_edges` are not extended to the fleet
+   until a multi-author sample (the next ten fleet pull requests, agent-written
+   ones included) has been reviewed the same way.
+
+3. `create_app` keeps its routes together: its exception is raised to 360
+   lines (#15), and a route group that brings its own dependencies gets its
+   own module, as the Attention routes did.
+
+Still open: whether a new dependency into a Foundation-tier component should
+need an exception file. This would be a kit change.
