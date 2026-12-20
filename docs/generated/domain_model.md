@@ -59,6 +59,8 @@ classDiagram
     +worsened int
     +lapsed int
     +near_limit int
+    +current bool
+    +error str
   }
   class ModuleHotspot
   <<Models>> ModuleHotspot

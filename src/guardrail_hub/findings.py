@@ -464,10 +464,14 @@ class RepoSummary:
     worsened: int
     lapsed: int
     near_limit: int
+    current: bool = True  # False: the newest commit is not measured yet
+    error: str = ""  # the policy cannot be applied, so nothing is counted
 
 
 def summarize(history: FindingHistory, today: datetime.date) -> RepoSummary:
     """Unaccepted findings new or worse in the default window, and exceptions at risk."""
+    if history.error:
+        return RepoSummary(0, 0, 0, 0, current=history.current, error=history.error)
     rows = [f for f in repo_findings(history, DEFAULT_WINDOW, today, {}) if not f.accepted]
     states = [r.state for r in exception_reviews(history)]
     return RepoSummary(
@@ -475,6 +479,7 @@ def summarize(history: FindingHistory, today: datetime.date) -> RepoSummary:
         worsened=sum(f.status == "worsened" for f in rows),
         lapsed=states.count("lapsed"),
         near_limit=states.count("near_limit"),
+        current=history.current,
     )
 
 

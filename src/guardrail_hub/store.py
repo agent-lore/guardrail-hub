@@ -420,8 +420,8 @@ class RepoStore:
     def repo_findings(self, entry: RepoEntry) -> list[findings.Finding] | None:
         """Every finding at the tip, ranked, in the default window (None: not measured)."""
         history = self.findings_history(entry)
-        if history is None:
-            return None
+        if history is None or history.error:
+            return None  # the page falls back to the plain table and its policy error
         churn = {h.module: h.churn for h in self.hotspots(entry)}
         rows = findings.repo_findings(
             history, findings.DEFAULT_WINDOW, datetime.date.today(), churn

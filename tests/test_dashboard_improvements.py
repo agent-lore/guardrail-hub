@@ -144,3 +144,20 @@ def test_cli_rejects_a_bad_window_and_an_unknown_repo(
         main(_cli(world, tmp_path, "--since", "a month"))
     assert main(_cli(world, tmp_path, "--repo", "nope")) == 1
     assert "not in the registry" in capsys.readouterr().err
+
+
+def test_summary_flags_an_invalid_policy_and_an_unmeasured_newest_commit() -> None:
+    from guardrail_hub.findings import build_history, summarize
+    from guardrail_hub.review import engine
+
+    review = engine().policy_config({"review": {}})
+    review["limits"] = {**review["limits"], "function_length": "75"}
+    bad = {"functions": {}, "modules": {}, "graph": {"edges": []}, "review": review}
+    today = datetime.date(2026, 12, 20)
+    shas = [("a" * 40, today), ("b" * 40, today)]
+
+    history = build_history("r", shas, {"a" * 40: bad}.get)
+
+    assert history is not None
+    summary = summarize(history, today)
+    assert "Invalid threshold" in summary.error and not summary.current

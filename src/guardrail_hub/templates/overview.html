@@ -26,13 +26,15 @@
       {% set summary = summaries.get(snapshot.entry.name) %}
       {% if summary is not none %}
       <p class="card-findings">
-        {% if summary.new or summary.worsened %}
+        {% if summary.error %}<span class="state state-lapsed" title="{{ summary.error }}">policy invalid</span>
+        {% elif summary.new or summary.worsened %}
           <span class="state state-new">{{ summary.new }} new</span>
           <span class="state state-worsened">{{ summary.worsened }} worse</span>
           <span class="muted">in 30 days</span>
         {% else %}<span class="muted">nothing new or worse in 30 days</span>{% endif %}
         {% if summary.lapsed %}<span class="state state-lapsed">{{ summary.lapsed }} lapsed</span>{% endif %}
         {% if summary.near_limit %}<span class="state state-near_limit">{{ summary.near_limit }} near limit</span>{% endif %}
+        {% if not summary.current %}<span class="muted">· newest commit not measured yet</span>{% endif %}
       </p>
       {% endif %}
       {% set review = snapshot.metrics.get("review", {}) %}
