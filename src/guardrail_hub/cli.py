@@ -1,13 +1,18 @@
-"""The ``guardrail-hub`` console script: serve, apply, drift, measure, version."""
+"""The ``guardrail-hub`` console script: serve, apply, drift, measure, findings, version."""
 
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 from guardrail_hub.errors import GuardrailHubError
+
+# `findings` answered, but not for every repo's newest commit (2 is argparse's usage error).
+_INCOMPLETE = 3
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -49,8 +54,36 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     measure.add_argument("--force", action="store_true", help="re-measure cached commits too")
 
+    found = sub.add_parser(
+        "findings",
+        help="findings at each tip, ranked, from hub measurements",
+        epilog=f"Exit status {_INCOMPLETE} when any repo's findings are incomplete: not measured, "
+        + "behind its newest commit, or its policy cannot be applied (each is named on stderr).",
+    )
+    found.add_argument("--config", type=Path, default=None, help="explicit config path")
+    found.add_argument("--repo", default=None, help="limit to one registered repo")
+    found.add_argument(
+        "--since",
+        type=_days,
+        default=30,
+        metavar="DAYS",
+        help="window, e.g. 30 or 30d (default 30)",
+    )
+    found.add_argument(
+        "--new", action="store_true", help="only findings new or worse in the window"
+    )
+    found.add_argument("--json", action="store_true", help="print JSON instead of text")
+
     sub.add_parser("version", help="print hub and kit versions")
     return parser
+
+
+def _days(value: str) -> int:
+    """A window length: ``30`` or ``30d``."""
+    digits = value.removesuffix("d")
+    if not digits.isdigit() or int(digits) < 1:
+        raise argparse.ArgumentTypeError(f"expected a number of days like 30 or 30d, got {value!r}")
+    return int(digits)
 
 
 def _cmd_drift(args: argparse.Namespace) -> int:
@@ -118,6 +151,47 @@ def _cmd_measure(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_findings(args: argparse.Namespace) -> int:
+    from guardrail_hub.config import load_config
+    from guardrail_hub.store import RepoStore
+
+    config = load_config(args.config)
+    if args.repo is not None and config.repo(args.repo) is None:
+        raise GuardrailHubError(f"repo {args.repo!r} is not in the registry")
+    if not config.measure.enabled:
+        raise GuardrailHubError("findings need hub measurement ([measure] is disabled)")
+    rows, covered = RepoStore(config).fleet_findings(args.repo, args.since, new_only=args.new)
+    incomplete = [c for c in covered if not c.complete]
+    if args.json:
+        sys.stdout.write(_findings_json(rows, covered))
+    else:
+        sys.stdout.write(_findings_text(rows))
+    for c in incomplete:
+        sys.stderr.write(f"guardrail-hub: {c.repo}: {c.describe()}\n")
+    return _INCOMPLETE if incomplete else 0
+
+
+def _findings_json(rows: list[Any], covered: list[Any]) -> str:
+    document = {
+        "complete": all(c.complete for c in covered),
+        "repos": [{**dataclasses.asdict(c), "note": c.describe()} for c in covered],
+        "findings": [dataclasses.asdict(f) for f in rows],
+    }
+    return json.dumps(document, default=str, indent=2) + "\n"
+
+
+def _findings_text(rows: list[Any]) -> str:
+    """One ranked line per finding: score, status, repo, metric, value, since, target."""
+    lines = []
+    for f in rows:
+        value = "edge" if f.value is None else f"{f.value}/{f.threshold}"
+        lines.append(
+            f"{f.score:7.2f}  {f.status:<9} {f.repo:<24} {f.metric:<20} {value:>9}  "
+            + f"{f.since_date} {f.since_sha[:7]}  {f.target}\n"
+        )
+    return "".join(lines)
+
+
 def _cmd_version() -> int:
     from guardrail_hub import __version__
     from guardrail_hub.kit import kit_version
@@ -159,6 +233,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_apply(args)
         if args.command == "measure":
             return _cmd_measure(args)
+        if args.command == "findings":
+            return _cmd_findings(args)
     except GuardrailHubError as exc:
         sys.stderr.write(f"guardrail-hub: {exc}\n")
         return 1

@@ -1,0 +1,55 @@
+{% set sort = request.query_params.get("sort", "rank") %}
+{% set group = request.query_params.get("group", "") %}
+{% if sort == "over" %}{% set rows = findings | sort(attribute="over", reverse=true) %}
+{% elif sort == "name" %}{% set rows = findings | sort(attribute="target") %}
+{% else %}{% set rows = findings %}{% endif %}
+{% macro query(new_sort, new_group) -%}?{{ {"sort": new_sort, "group": new_group} | urlencode }}#findings{%- endmacro %}
+
+{% macro finding_row(f) -%}
+<tr>
+  <td>{% if f.path %}<a href="/repos/{{ f.repo | urlencode }}/file/{{ f.path | urlencode }}"><code>{{ f.target }}</code></a>{% else %}<code>{{ f.target }}</code>{% endif %}</td>
+  <td>{{ finding_labels.get(f.metric, f.metric) }}</td>
+  <td class="num">{% if f.value is none %}new edge{% else %}<strong>{{ f.value }}</strong> <span class="muted">/ {{ f.threshold }}</span>{% endif %}</td>
+  <td><span class="state state-{{ f.status }}">{{ f.status }}</span></td>
+  <td class="nowrap">{{ f.since_date.isoformat() }}<br><a class="muted" href="/repos/{{ f.repo | urlencode }}/changes?{{ {'head': f.since_sha} | urlencode }}">{{ f.since_sha | short }}</a></td>
+  <td><svg class="spark" viewBox="0 0 96 20" width="96" height="20" aria-label="trend over 30 days"><polyline points="{{ sparkline(f.trend) }}"/></svg></td>
+  <td class="num">{{ '%.2f' | format(f.score) }}</td>
+  <td>{{ f.policy }}</td>
+  <td>{% if f.accepted or f.reason %}<details class="decision"><summary>{% if f.accepted %}<span class="state state-accepted">accepted{% if f.exception_limit is not none %} to {{ f.exception_limit }}{% endif %}</span>{% else %}<span class="state state-lapsed">exceeds {{ f.exception_limit }}</span>{% endif %}</summary>
+    <p>{{ f.reason or "No reason recorded." }}</p>{% if f.review %}<p class="muted">Review: {{ f.review }}</p>{% endif %}</details>{% else %}<span class="muted">—</span>{% endif %}</td>
+</tr>
+{%- endmacro %}
+
+<h3 id="findings">{% if findings_scope is defined %}Ranked findings on {{ findings_scope[0] }}{% else %}Findings{% endif %} <span class="muted">({{ findings | length }}; status over the last 30 days)</span></h3>
+{% if findings_scope is defined %}<p class="muted">This checkout is at <code>{{ snapshot.status.head_sha[:12] }}</code>, not the tip of {{ findings_scope[0] }}: the table above is its own, and this ranking is {{ findings_scope[0] }}'s history at <code>{{ findings_scope[1][:12] }}</code>.</p>{% endif %}
+<p class="table-controls">
+  <span class="muted">Sort</span>
+  {% for key, label in [("rank", "rank"), ("over", "how far over"), ("name", "name")] %}
+    <a class="{{ 'active' if sort == key else '' }}" href="{{ query(key, group) }}">{{ label }}</a>
+  {% endfor %}
+  <span class="muted">Group</span>
+  <a class="{{ 'active' if not group else '' }}" href="{{ query(sort, '') }}">none</a>
+  <a class="{{ 'active' if group == 'module' else '' }}" href="{{ query(sort, 'module') }}">by module</a>
+</p>
+{% if coverage is defined and coverage.state == "behind" %}
+<p class="banner banner-warning">These findings describe <a href="/repos/{{ coverage.repo | urlencode }}/changes?{{ {'head': coverage.measured} | urlencode }}"><code>{{ coverage.measured[:12] }}</code></a> ({{ coverage.measured_date }}), the newest measured commit. The newest commit, <code>{{ coverage.head[:12] }}</code>, is not measured yet.</p>
+{% endif %}
+{% if not findings %}
+<p class="muted">No findings at {{ "the tip" if coverage is not defined or coverage.complete else coverage.measured[:12] }}.</p>
+{% else %}
+<div class="table-scroll">
+<table class="data-table attention-table">
+  <thead><tr><th>Target</th><th>Metric</th><th class="num">Value</th><th>Status</th><th>Since</th><th>Trend</th><th class="num">Rank score</th><th>Policy</th><th>Exception</th></tr></thead>
+  <tbody>
+  {% if group == "module" %}
+    {% for module, items in rows | groupby("module") %}
+      <tr class="group-row"><th colspan="9"><code>{{ module or "(dependencies)" }}</code> <span class="muted">{{ items | length }}</span></th></tr>
+      {% for f in items %}{{ finding_row(f) }}{% endfor %}
+    {% endfor %}
+  {% else %}
+    {% for f in rows %}{{ finding_row(f) }}{% endfor %}
+  {% endif %}
+  </tbody>
+</table>
+</div>
+{% endif %}

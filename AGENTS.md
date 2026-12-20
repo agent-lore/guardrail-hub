@@ -25,7 +25,11 @@ Two jobs, two surfaces:
    the Attention page (`/attention`): findings new or worse in a 7/30/90/180-day
    window, exceptions needing a decision, fleet hotspots and long-standing
    offenders, ranked, each with a "Create task" action that files a Lithos
-   task (see "Lithos tasks" below).
+   task (see "Lithos tasks" below). `guardrail-hub findings [--repo R]
+   [--new] [--since 30d] [--json]` lists the same ranked findings in a
+   terminal; it exits 3, naming each repo on stderr, when a repo is
+   unmeasured, behind its newest commit, or has a policy that cannot be
+   applied, so an incomplete answer never reads as a clean one.
 
 ## Done Criteria (all must be green)
 

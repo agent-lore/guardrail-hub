@@ -9,7 +9,7 @@ cache and runs in worker threads so one slow ``git`` never blocks the loop.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -23,6 +23,7 @@ from guardrail_hub.budget_ledger import raise_counts
 from guardrail_hub.config import HubConfig, LithosConfig, load_config
 from guardrail_hub.drift import compare_repo
 from guardrail_hub.errors import RepoAccessError
+from guardrail_hub.findings import RepoSummary
 from guardrail_hub.history import extract, series
 from guardrail_hub.kit import kit_version
 from guardrail_hub.lithos_tasks import LithosTasks, McpLithosTasks
@@ -87,16 +88,46 @@ def _worst_level(snapshot: RepoSnapshot) -> str:
     return next((level for level in order if level in levels), "unknown")
 
 
+_GATES = (("enforce_new", "new"), ("enforce_worsened", "worse"), ("enforce_new_edges", "edges"))
+
+
+def _gates(snapshot: RepoSnapshot) -> list[tuple[str, bool]]:
+    """Each changed-code gate and whether it blocks. A hub measurement carries the
+    policy read at its commit; a committed snapshot may predate today's toml,
+    so that is read instead (as ``RepoStore.quality`` does)."""
+    if snapshot.source == "hub":
+        review = (snapshot.metrics or {}).get("review", {})
+    else:
+        review = snapshot.architecture.get("review", {})
+    if not isinstance(review, Mapping):
+        review = {}
+    return [(label, bool(review.get(key))) for key, label in _GATES]
+
+
+def _measure_and_warm(store: RepoStore, name: str | None = None) -> None:
+    """Measure what is new, then build the findings the pages read, off the request path."""
+    store.backfill(name)
+    store.warm_findings()
+
+
 async def _measure_after(fetches: list[asyncio.Task[None]], store: RepoStore) -> None:
     """The startup measuring pass: wait for the clones, then measure what is new."""
     await asyncio.gather(*fetches, return_exceptions=True)
-    await asyncio.to_thread(store.backfill)
+    await asyncio.to_thread(_measure_and_warm, store)
+
+
+async def _summaries(store: RepoStore) -> dict[str, RepoSummary | None]:
+    """Each repo's findings summary for its overview card (cached in the store)."""
+    found = await asyncio.gather(
+        *(asyncio.to_thread(store.attention_summary, e) for e in store.entries)
+    )
+    return {entry.name: summary for entry, summary in zip(store.entries, found, strict=True)}
 
 
 def _measure_in_background(app: FastAPI, store: RepoStore, name: str | None = None) -> None:
     """Measure newly fetched commits off the request path (a no-op when disabled)."""
     if store.measuring:
-        task = asyncio.create_task(asyncio.to_thread(store.backfill, name))
+        task = asyncio.create_task(asyncio.to_thread(_measure_and_warm, store, name))
         app.state.measure_tasks.add(task)  # the set keeps the task alive
         task.add_done_callback(app.state.measure_tasks.discard)
 
@@ -179,6 +210,8 @@ def create_app(
                 "families": families,
                 "extract": extract,
                 "worst_level": _worst_level,
+                "gates": _gates,
+                "summaries": await _summaries(store),
             },
         )
 
@@ -208,6 +241,8 @@ def create_app(
                 "extract": extract,
                 "hotspots": hotspots[:10],
                 "quality": quality,
+                "findings": await asyncio.to_thread(store.repo_findings, entry),
+                "coverage": await asyncio.to_thread(store.findings_coverage, entry),
                 "history_points": points,
                 "coupling": coupling,
                 "ledger": list(reversed(ledger))[:10],
@@ -329,9 +364,8 @@ def create_app(
     async def _comparison(name: str, base: str, head: str) -> tuple[dict, tuple]:
         entry = _entry_or_404(name)
         points = await asyncio.to_thread(store.history, entry)
-        head = head or entry.default_branch
-        # No base named: the store compares with the commit before head —
-        # never head itself, which would report "no changes" about nothing.
+        # No head named: the default branch. No base named: the store picks
+        # the revision before head, never head itself.
         result = await asyncio.to_thread(store.comparison, entry, base, head)
         return result, points
 
@@ -347,7 +381,9 @@ def create_app(
                 "active_view": "overview",
                 "repo_name": name,
                 "comparison": result,
+                "chosen": {"base": base, "head": head},
                 "points": points,
+                "commits": await asyncio.to_thread(store.mainline_commits, _entry_or_404(name)),
             },
         )
 

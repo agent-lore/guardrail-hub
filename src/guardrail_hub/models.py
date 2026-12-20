@@ -7,6 +7,7 @@ so every tier can import them without dragging in git or the web stack.
 from __future__ import annotations
 
 import datetime
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -14,6 +15,11 @@ from typing import Any, Literal
 
 BudgetLevel = Literal["ok", "tight", "breach", "unknown"]
 DriftStatus = Literal["same", "differs", "missing", "extra", "error"]
+
+
+# "Title (#123)" (GitHub squash: the trailing suffix only, so a title that cites
+# another PR still names its own) or "Merge pull request #123 from ..." (merge commit).
+_PR_REFERENCE = re.compile(r"^Merge pull request #(?P<merge>\d+)\b|\(#(?P<squash>\d+)\)\s*$")
 
 
 @dataclass(frozen=True)
@@ -70,6 +76,21 @@ class Measurement:
     error: str = ""
     # Commit whose architecture.toml was applied when this one predates the kit.
     borrowed_config: str = ""
+
+
+@dataclass(frozen=True)
+class MainlineCommit:
+    """One first-parent commit of the default branch, as the revision picker lists it."""
+
+    sha: str
+    date: str
+    subject: str
+
+    @property
+    def pr(self) -> str:
+        """The pull request a squash or merge commit names (``#123``), or ""."""
+        match = _PR_REFERENCE.search(self.subject)
+        return f"#{match['merge'] or match['squash']}" if match else ""
 
 
 @dataclass(frozen=True)

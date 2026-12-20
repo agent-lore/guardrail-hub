@@ -25,6 +25,7 @@ to today's clear-only semantics and never touches the working copies.
 
 from __future__ import annotations
 
+import datetime
 import logging
 import threading
 from collections.abc import Callable, Mapping
@@ -50,6 +51,7 @@ from guardrail_hub.errors import RepoAccessError
 from guardrail_hub.models import (
     BudgetEvent,
     CouplingPair,
+    MainlineCommit,
     Measurement,
     MetricPoint,
     ModuleHotspot,
@@ -130,6 +132,7 @@ class RepoStore:
         self._couplings: dict[str, tuple[str, tuple[CouplingPair, ...]]] = {}
         self._hotspots: dict[str, tuple[str, tuple[ModuleHotspot, ...]]] = {}
         self._findings: dict[str, tuple[str, findings.FindingHistory | None]] = {}
+        self._commits: dict[str, tuple[str, tuple[MainlineCommit, ...]]] = {}
 
     @property
     def entries(self) -> tuple[RepoEntry, ...]:
@@ -414,6 +417,83 @@ class RepoStore:
             self._findings[entry.name] = (key, result)
         return result
 
+    def repo_findings(self, entry: RepoEntry) -> list[findings.Finding] | None:
+        """Every finding at the tip, ranked, in the default window (None: not measured)."""
+        history = self.findings_history(entry)
+        if history is None or history.error:
+            return None  # the page falls back to the plain table and its policy error
+        churn = {h.module: h.churn for h in self.hotspots(entry)}
+        rows = findings.repo_findings(
+            history, findings.DEFAULT_WINDOW, datetime.date.today(), churn
+        )
+        return sorted(rows, key=lambda f: -f.score)
+
+    def findings_coverage(self, entry: RepoEntry) -> findings.Coverage:
+        return findings.coverage(entry.name, self.findings_history(entry))
+
+    def fleet_findings(
+        self, repo: str | None, days: int, *, new_only: bool = False
+    ) -> tuple[list[findings.Finding], list[findings.Coverage]]:
+        """Findings at each tip (one repo, or all), ranked, and which commit each
+        repo's findings describe; ``new_only`` keeps the ones new or worse in the window."""
+        rows: list[findings.Finding] = []
+        covered: list[findings.Coverage] = []
+        for entry in (e for e in self.entries if repo in (None, e.name)):
+            history = self.findings_history(entry)
+            covered.append(findings.coverage(entry.name, history))
+            if history is None:
+                continue
+            churn = {h.module: h.churn for h in self.hotspots(entry)}
+            rows += findings.repo_findings(history, days, datetime.date.today(), churn)
+        kept = (f for f in rows if not new_only or f.status != "standing")
+        return sorted(kept, key=lambda f: -f.score), covered
+
+    def attention_summary(self, entry: RepoEntry) -> findings.RepoSummary | None:
+        history = self.findings_history(entry)
+        return None if history is None else findings.summarize(history, datetime.date.today())
+
+    def warm_findings(self) -> None:
+        """Build every repo's findings history now, so pages never pay for it."""
+        for entry in self.entries:
+            self.findings_history(entry)
+
+    def mainline_commits(self, entry: RepoEntry, limit: int = 200) -> tuple[MainlineCommit, ...]:
+        """The newest default-branch commits with their subjects, cached by tip."""
+        try:
+            tip = _tip(entry)
+        except RepoAccessError:
+            return ()
+        with self._lock:
+            cached = self._commits.get(entry.name)
+            if cached is not None and cached[0] == tip:
+                return cached[1]
+        try:
+            rows = tuple(
+                MainlineCommit(*row) for row in gitio.mainline_subjects(entry.path, tip, limit)
+            )
+        except RepoAccessError:
+            rows = ()
+        with self._lock:
+            self._commits[entry.name] = (tip, rows)
+        return rows
+
+    def resolve_ref(self, entry: RepoEntry, ref: str) -> str:
+        """``#123`` names the mainline commit of that pull request; anything else is as given.
+
+        The picker's recent commits answer first; an older pull request is
+        looked up in the whole first-parent history.
+        """
+        if not (ref.startswith("#") and ref[1:].isdigit()):
+            return ref
+        found = next((c.sha for c in self.mainline_commits(entry) if c.pr == ref), None)
+        if found is not None:
+            return found
+        try:
+            rows = gitio.mainline_subjects(entry.path, _tip(entry), mentions=ref)
+        except RepoAccessError:
+            return ref
+        return next((sha for sha, *rest in rows if MainlineCommit(sha, *rest).pr == ref), ref)
+
     def _full(self, entry: RepoEntry, sha: str) -> Mapping[str, Any] | None:
         found = measure.load(self._config.measure.dir, entry, sha)
         return found.metrics if found is not None and found.status == "measured" else None
@@ -430,21 +510,41 @@ class RepoStore:
         return gitio.show_file(entry.path, sha, relative)
 
     def comparison(self, entry: RepoEntry, base: str, head: str) -> dict:
-        """Compare two revisions; an empty ``base`` means the one before ``head``.
+        """Compare two revisions; an empty ``head`` is the default branch, and an
+        empty ``base`` the revision ``head`` is naturally compared with.
 
-        With hub measurement any commit can be measured on demand, so that is
-        the previous mainline commit, whatever the backfill has reached. With
-        committed snapshots only, it is the commit before the last change to
-        the snapshot ``head`` carries (``head`` itself may not have changed it).
+        A chosen head is compared with its first parent: what that commit
+        changed, even when another project's commit sits before it in a
+        monorepo (a commit that skipped the project compares equal, and says
+        so). The default head opens on the project's last change: with hub
+        measurement the commit before it; with committed snapshots only, the
+        commit before the last change to the snapshot ``head`` carries.
         """
-        snapshot = history.snapshot_path(entry)
-        return review.compare(
+        result = review.compare(
             entry,
-            base,
-            head,
+            self.resolve_ref(entry, base),
+            self.resolve_ref(entry, head or entry.default_branch),
             lambda sha: self.measurement(entry, sha),
-            None if self.measuring else lambda sha: review.previous_revision(entry, sha, snapshot),
+            self._baseline(entry, explicit_head=bool(head)),
         )
+        if head and not base and result["error"] and result.get("base"):
+            result["error"] = (
+                f"the commit before {head}, {result['base'][:12]}, cannot be compared "
+                + f"({result['error']}); choose a base to compare with"
+            )
+        elif head and not base and not result["error"]:
+            note = review.untouched_warning(entry, result["head"])
+            result["warnings"] = [*result["warnings"], *([note] if note else [])]
+        return result
+
+    def _baseline(self, entry: RepoEntry, *, explicit_head: bool) -> Callable[[str], str] | None:
+        """How an empty base is chosen (None: the previous change to the project)."""
+        if explicit_head:
+            return lambda sha: review.first_parent(entry, sha)
+        if not self.measuring:
+            snapshot = history.snapshot_path(entry)
+            return lambda sha: review.previous_revision(entry, sha, snapshot)
+        return None
 
     def quality(self, entry: RepoEntry) -> dict:
         snapshot = self.snapshot(entry)
@@ -480,6 +580,7 @@ class RepoStore:
                 self._couplings.pop(repo_name, None)
                 self._hotspots.pop(repo_name, None)
                 self._findings.pop(repo_name, None)
+                self._commits.pop(repo_name, None)
 
     def _fetch_one(self, name: str) -> None:
         original = self._config.repo(name)

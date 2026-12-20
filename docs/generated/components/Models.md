@@ -11,7 +11,7 @@ Frozen value types shared across tiers: snapshots, metric points, budgets, drift
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
-| `guardrail_hub.models` | S | 12 | 0 |
+| `guardrail_hub.models` | S | 13 | 0 |
 
 ## Public API
 
@@ -19,6 +19,7 @@ Frozen value types shared across tiers: snapshots, metric points, budgets, drift
 - class `RepoEntry` — One registered repo from the hub config.
 - class `RepoStatus` — Where a repo checkout is right now (badges, not gates).
 - class `Measurement` — One commit measured by the hub's canonical analyzer, or why it could not be.
+- class `MainlineCommit` — One first-parent commit of the default branch, as the revision picker lists it.
 - class `MetricPoint` — One mainline commit's metrics snapshot: hub-measured, or as committed.
 - class `BudgetStatus` — A single [budgets] entry compared against the measured metrics.
 - class `ComponentRow` — Per-component stats merged from the metrics snapshot's three sections.
