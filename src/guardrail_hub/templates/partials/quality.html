@@ -18,7 +18,10 @@
 {% else %}
 <p class="muted">No branch-coverage or mutation evidence is recorded for this repo.</p>
 {% endif %}
-{% if findings is defined and findings is not none %}
+{% set ranked = findings is defined and findings is not none %}
+{# The ranking is the default branch's history; a checkout parked elsewhere keeps its own table. #}
+{% set on_mainline = ranked and coverage is defined and snapshot is defined and coverage.head == snapshot.status.head_sha %}
+{% if on_mainline %}
   {% include "partials/findings_table.html" %}
 {% elif quality.get("violations") %}
 <table class="data-table">
@@ -28,6 +31,10 @@
       <td>{{ row.policy }}</td><td>{% if row.accepted %}Accepted through {{ row.exception_limit }}: {{ row.reason }} ({{ row.review }}){% elif row.reason %}Exception exceeded: {{ row.reason }} ({{ row.review }}){% else %}—{% endif %}</td></tr>
   {% endfor %}</tbody>
 </table>
+{% endif %}
+{% if ranked and not on_mainline %}
+  {% set findings_scope = (snapshot.entry.default_branch, coverage.measured) %}
+  {% include "partials/findings_table.html" %}
 {% endif %}
 {% if quality.get("suggestions") %}
 <ul>{% for suggestion in quality.suggestions %}<li>{{ suggestion }}</li>{% endfor %}</ul>

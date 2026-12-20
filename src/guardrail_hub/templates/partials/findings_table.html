@@ -20,7 +20,8 @@
 </tr>
 {%- endmacro %}
 
-<h3 id="findings">Findings <span class="muted">({{ findings | length }}; status over the last 30 days)</span></h3>
+<h3 id="findings">{% if findings_scope is defined %}Ranked findings on {{ findings_scope[0] }}{% else %}Findings{% endif %} <span class="muted">({{ findings | length }}; status over the last 30 days)</span></h3>
+{% if findings_scope is defined %}<p class="muted">This checkout is at <code>{{ snapshot.status.head_sha[:12] }}</code>, not the tip of {{ findings_scope[0] }}: the table above is its own, and this ranking is {{ findings_scope[0] }}'s history at <code>{{ findings_scope[1][:12] }}</code>.</p>{% endif %}
 <p class="table-controls">
   <span class="muted">Sort</span>
   {% for key, label in [("rank", "rank"), ("over", "how far over"), ("name", "name")] %}

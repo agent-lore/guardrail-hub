@@ -513,11 +513,11 @@ class RepoStore:
         """Compare two revisions; an empty ``head`` is the default branch, and an
         empty ``base`` the revision ``head`` is naturally compared with.
 
-        With hub measurement any commit can be measured on demand: a chosen
-        head is compared with its first parent (what that commit changed, even
-        when another project's commit sits before it in a monorepo), and the
-        default head with the commit before the project's last change, so the
-        page opens on that change. With committed snapshots only, it is the
+        A chosen head is compared with its first parent: what that commit
+        changed, even when another project's commit sits before it in a
+        monorepo (a commit that skipped the project compares equal, and says
+        so). The default head opens on the project's last change: with hub
+        measurement the commit before it; with committed snapshots only, the
         commit before the last change to the snapshot ``head`` carries.
         """
         result = review.compare(
@@ -527,17 +527,24 @@ class RepoStore:
             lambda sha: self.measurement(entry, sha),
             self._baseline(entry, explicit_head=bool(head)),
         )
-        if self.measuring and head and not base and not result["error"]:
+        if head and not base and result["error"] and result.get("base"):
+            result["error"] = (
+                f"the commit before {head}, {result['base'][:12]}, cannot be compared "
+                + f"({result['error']}); choose a base to compare with"
+            )
+        elif head and not base and not result["error"]:
             note = review.untouched_warning(entry, result["head"])
             result["warnings"] = [*result["warnings"], *([note] if note else [])]
         return result
 
     def _baseline(self, entry: RepoEntry, *, explicit_head: bool) -> Callable[[str], str] | None:
         """How an empty base is chosen (None: the previous change to the project)."""
+        if explicit_head:
+            return lambda sha: review.first_parent(entry, sha)
         if not self.measuring:
             snapshot = history.snapshot_path(entry)
             return lambda sha: review.previous_revision(entry, sha, snapshot)
-        return (lambda sha: review.first_parent(entry, sha)) if explicit_head else None
+        return None
 
     def quality(self, entry: RepoEntry) -> dict:
         snapshot = self.snapshot(entry)

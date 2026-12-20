@@ -10,7 +10,14 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from tests.conftest import commit_files, git, make_measurable_repo, make_repo
+from tests.conftest import (
+    commit_files,
+    git,
+    make_measurable_repo,
+    make_metrics,
+    make_monorepo,
+    make_repo,
+)
 
 from guardrail_hub import gitio
 from guardrail_hub.cli import main
@@ -344,3 +351,54 @@ def test_findings_table_keeps_the_policy_and_the_exceptions_reason(tmp_path: Pat
     )
     assert "One flat dispatch table reads best." in page
     assert "Review: revisit when a case grows logic" in page
+
+
+def test_a_feature_branch_checkout_keeps_its_own_violations(tmp_path: Path) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    git(repo, "checkout", "-q", "-b", "feature")
+    commit_files(repo, {"src/mini/core.py": BRANCHY}, "Add a router")
+    feature = git(repo, "rev-parse", "HEAD").strip()
+    main_tip = git(repo, "rev-parse", "main").strip()
+    config = HubConfig(
+        repos=(RepoEntry(name="mini", path=repo, family="test"),),
+        server=ServerConfig(),
+        measure=MeasureConfig(enabled=True, dir=tmp_path / "cache"),
+    )
+    store = RepoStore(config)
+    store.backfill()
+
+    page = TestClient(create_app(config, lambda config: store)).get("/repos/mini").text
+
+    # the checkout's own table, from its own measurement, holds the branch-only violation
+    assert "<tr><td><code>mini.core.route</code></td><td>function_complexity</td>" in page
+    # the default branch's ranking follows, labelled with its branch and commit
+    assert "Ranked findings on main" in page
+    assert f"This checkout is at <code>{feature[:12]}</code>, not the tip of main" in page
+    assert f"main's history at <code>{main_tip[:12]}</code>" in page
+
+
+def test_a_chosen_head_compares_with_its_parent_from_committed_snapshots(tmp_path: Path) -> None:
+    repo = make_monorepo(
+        tmp_path, "server", [make_metrics(), make_metrics(graph={"cross_component_edges": 9})]
+    )
+    commit_files(repo, {"ui/app.js": "export const x = 1;\n"}, "Restyle the client (#8)")
+    entry = RepoEntry(name="mono-server", path=repo, family="test", subdir="server")
+    store = RepoStore(HubConfig(repos=(entry,), server=ServerConfig()))
+    parent = git(repo, "rev-parse", "HEAD^").strip()
+
+    chosen = store.comparison(entry, "", "#8")
+    assert (chosen["error"], chosen["base"]) == ("", parent)
+    assert any("did not change server/" in w for w in chosen["warnings"])
+
+    # the default view still opens on the project's last snapshot change
+    assert store.comparison(entry, "", "")["base"] == git(repo, "rev-parse", "HEAD~2").strip()
+
+
+def test_an_unreadable_parent_says_to_choose_a_base(tmp_path: Path) -> None:
+    repo, (_, adopted, _) = make_measurable_repo(tmp_path)  # no committed snapshots at all
+    entry = RepoEntry(name="mini", path=repo, family="test")
+    store = RepoStore(HubConfig(repos=(entry,), server=ServerConfig()))
+
+    error = store.comparison(entry, "", adopted)["error"]
+
+    assert f"the commit before {adopted}" in error and "choose a base" in error
