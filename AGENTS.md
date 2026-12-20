@@ -91,6 +91,10 @@ slug) the Attention page can create a Lithos task for a finding, over the
 Lithos MCP endpoint. It is the hub's only write to an outside service: a
 confirm form, a same-origin POST, one open task per finding (recognised by
 `metadata.guardrail_finding`), and a badge, never a 500, when Lithos is down.
+Lithos refuses writes by unregistered agent ids, so the hub registers its
+`[lithos] agent` id (name "Guardrail Hub", type `guardrail-hub`) in the
+session of its first write, and again if Lithos reports it unknown; the id is
+validated against Lithos's rule when the config loads.
 
 ## Layout
 

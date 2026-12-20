@@ -11,7 +11,7 @@ GuardrailHubError hierarchy (ConfigError, RepoAccessError, KitError).
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
-| `guardrail_hub.errors` | XS | 5 | 0 |
+| `guardrail_hub.errors` | XS | 6 | 0 |
 
 ## Public API
 
@@ -21,6 +21,7 @@ GuardrailHubError hierarchy (ConfigError, RepoAccessError, KitError).
 - class `RepoAccessError` — A registered repo could not be read (missing dir, not a git repo, git failure).
 - class `KitError` — The canonical kit is malformed or an installer operation cannot proceed.
 - class `LithosError` — Lithos could not be reached, or refused a request (rendered as a badge).
+- class `LithosRefusal` — Lithos answered, and refused: ``code`` is its error code (``agent_not_registered``...).
 
 ## Dependencies
 

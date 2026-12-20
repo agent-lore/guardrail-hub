@@ -310,6 +310,23 @@ def test_lithos_is_off_without_its_table_and_on_with_it(tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "agent", ["Guardrail-Hub", "guardrail_hub", "-hub", "hub-", "guardrail hub", "", "a" * 65]
+)
+def test_lithos_agent_must_be_a_lithos_agent_id(tmp_path: Path, agent: str) -> None:
+    path = _write(tmp_path / "c.toml", MINIMAL + f'\n[lithos]\nagent = "{agent}"\n')
+
+    with pytest.raises(ConfigError, match=r"must be a (Lithos agent id|non-empty string)"):
+        load_config(path)
+
+
+def test_a_64_character_agent_id_is_accepted(tmp_path: Path) -> None:
+    agent = "a" * 62 + "-b"
+    path = _write(tmp_path / "c.toml", MINIMAL + f'\n[lithos]\nagent = "{agent}"\n')
+
+    assert load_config(path).lithos.agent == agent
+
+
 def test_repo_lithos_project_is_an_optional_slug(tmp_path: Path) -> None:
     config = load_config(
         _write(

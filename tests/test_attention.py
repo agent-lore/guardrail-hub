@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from tests.conftest import commit_files, git, make_measurable_repo, mini_architecture
 
 from guardrail_hub.config import HubConfig, LithosConfig, MeasureConfig, ServerConfig
-from guardrail_hub.errors import LithosError
+from guardrail_hub.errors import LithosError, LithosRefusal
 from guardrail_hub.findings import ExceptionReview, ExceptionState, Finding
 from guardrail_hub.lithos_tasks import (
     TaskDraft,
@@ -50,6 +50,7 @@ class FakeLithos:
     existing: dict[str, TaskRef] = field(default_factory=dict)
     fail: bool = False
     fail_create: bool = False
+    refuse_create: str = ""  # a Lithos error code create answers with
     create_delay: float = 0.0
 
     async def open_tasks(self) -> dict[str, TaskRef]:
@@ -59,7 +60,9 @@ class FakeLithos:
 
     async def create(self, draft: TaskDraft) -> TaskRef:
         if self.fail_create:
-            raise LithosError("Lithos refused the call")
+            raise LithosError("Lithos at http://lithos is unavailable")
+        if self.refuse_create:
+            raise LithosRefusal(f"refused with {self.refuse_create}", self.refuse_create)
         await asyncio.sleep(self.create_delay)  # a slow MCP call
         self.created.append(draft)
         ref = TaskRef(id="0123456789abcdef", title=draft.title)
@@ -305,8 +308,19 @@ def test_a_failed_create_keeps_the_operators_edits_on_the_form(hub: Hub) -> None
     )
 
     assert page.status_code == 502
-    assert "Lithos is unavailable: Lithos refused the call" in page.text
+    assert "Lithos is unavailable: Lithos at http://lithos is unavailable" in page.text
     assert 'value="Split the router"' in page.text and ">Kept</textarea>" in page.text
+    assert '<button type="submit" disabled>' in page.text
+
+
+def test_a_refused_create_shows_lithos_reason_and_can_be_retried(hub: Hub) -> None:
+    hub.lithos.refuse_create = "agent_not_registered"
+
+    page = hub.client.post("/attention/task", data=FORM, headers=ORIGIN)
+
+    assert page.status_code == 502
+    assert "Lithos refused the task: refused with agent_not_registered" in page.text
+    assert '<button type="submit">Create Lithos task</button>' in page.text
 
 
 def test_malformed_task_lists_from_lithos_are_skipped_not_fatal() -> None:

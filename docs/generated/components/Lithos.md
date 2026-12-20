@@ -11,7 +11,7 @@ The one Lithos seam: list the hub's open finding tasks and create one, over MCP 
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
-| `guardrail_hub.lithos_tasks` | S | 4 | 3 |
+| `guardrail_hub.lithos_tasks` | S | 5 | 4 |
 
 ## Public API
 
@@ -20,8 +20,10 @@ The one Lithos seam: list the hub's open finding tasks and create one, over MCP 
 - class `TaskDraft` — A task as the operator confirmed it on the hub's form.
 - class `LithosTasks` — What the views need from Lithos (the tests supply a fake).
 - def `tool_payload` — A tool result as a dict, or a LithosError for any refusal or oddity.
+- def `refusal` — Lithos's error envelope as an error; an agent-id refusal points at the hub config.
 - def `finding_tasks` — Open tasks by finding key; malformed entries (Lithos data is untrusted) are skipped.
 - def `task_arguments` — ``lithos_task_create`` arguments: both project conventions, plus the finding key.
+- class `ToolSession` — The part of an MCP client session the hub uses.
 - class `McpLithosTasks` — ``LithosTasks`` over the Lithos MCP endpoint.
 
 ## Dependencies
