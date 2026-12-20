@@ -84,6 +84,16 @@ def test_drift_exits_one_in_either_format(
     assert capsys.readouterr().out
 
 
+def test_a_kit_file_that_does_not_parse_is_drift(
+    config: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clean = config.parent / "clean" / "repo"
+    (clean / GUARDRAIL / "_index.py").write_text("def broken(:\n")
+
+    assert _drift(config, "--repo", "clean") == 1
+    assert f"  error    {GUARDRAIL}/_index.py [core]" in capsys.readouterr().out
+
+
 def test_json_carries_every_file_of_every_selected_repo(
     config: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
