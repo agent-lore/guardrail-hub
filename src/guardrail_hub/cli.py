@@ -96,34 +96,41 @@ def _cmd_drift(args: argparse.Namespace) -> int:
         raise GuardrailHubError(f"repo {args.repo!r} is not in the registry")
 
     reports = [compare_repo(entry) for entry in entries]
-    dirty = any(f.status in ("differs", "missing", "error") for r in reports for f in r.files)
+    sys.stdout.write(_drift_json(reports) if args.format == "json" else _drift_text(reports))
+    return 0 if all(report.clean for report in reports) else 1
 
-    if args.format == "json":
-        payload = [
-            {
-                "repo": r.repo,
-                "kit_version": r.kit_version,
-                "installed_version": r.installed_version,
-                "files": [
-                    {"path": f.path, "role": f.role, "status": f.status, "detail": f.detail}
-                    for f in r.files
-                ],
-            }
-            for r in reports
-        ]
-        sys.stdout.write(json.dumps(payload, indent=2) + "\n")
-    else:
-        for report in reports:
-            noteworthy = [f for f in report.files if f.status != "same"]
-            summary = "clean" if not noteworthy else f"{len(noteworthy)} finding(s)"
-            sys.stdout.write(
-                f"{report.repo}: kit {report.installed_version} "
-                f"(canonical {report.kit_version}) — {summary}\n"
-            )
-            for f in noteworthy:
-                detail = f" — {f.detail}" if f.detail else ""
-                sys.stdout.write(f"  {f.status:<8} {f.path} [{f.role}]{detail}\n")
-    return 1 if dirty else 0
+
+def _drift_json(reports: list[Any]) -> str:
+    """Every file of every report, whatever its status."""
+    payload = [
+        {
+            "repo": r.repo,
+            "kit_version": r.kit_version,
+            "installed_version": r.installed_version,
+            "files": [
+                {"path": f.path, "role": f.role, "status": f.status, "detail": f.detail}
+                for f in r.files
+            ],
+        }
+        for r in reports
+    ]
+    return json.dumps(payload, indent=2) + "\n"
+
+
+def _drift_text(reports: list[Any]) -> str:
+    """One line per repo, then one per file that is not the same as the canon."""
+    lines = []
+    for report in reports:
+        noteworthy = [f for f in report.files if f.status != "same"]
+        summary = "clean" if not noteworthy else f"{len(noteworthy)} finding(s)"
+        lines.append(
+            f"{report.repo}: kit {report.installed_version} "
+            + f"(canonical {report.kit_version}) — {summary}\n"
+        )
+        for f in noteworthy:
+            detail = f" — {f.detail}" if f.detail else ""
+            lines.append(f"  {f.status:<8} {f.path} [{f.role}]{detail}\n")
+    return "".join(lines)
 
 
 def _cmd_measure(args: argparse.Namespace) -> int:
