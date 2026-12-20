@@ -79,11 +79,16 @@ queue: they need neither a refactor nor an exception file. Every answer says
 which commit it describes, and task fields are `null` (with `lithos.state`
 saying why) when Lithos cannot be asked.
 
+Add `--scope user` to register it for every project, not only the current one.
+
 The endpoint has no authentication, like the dashboard. To reach it from other
-machines set `[server] host = "0.0.0.0"` (or one interface's address) and use
-the machine's name in the URL; do that only on a network you trust, since it
-serves the registered repos' source. Bound to loopback, it refuses requests
-addressed to any other host name.
+machines, serve on `0.0.0.0` (or one interface's address) and use the machine's
+name in the URL: `serve --host 0.0.0.0`, or `[server] host` in the registry.
+Under the systemd unit, change `--host` in its `ExecStart`, which overrides the
+registry; [Serve the local network](docs/user-service.md#serve-the-local-network)
+has the steps and what they expose. Do it only on a network you trust, since
+the hub serves the registered repos' source. Bound to loopback, the endpoint
+refuses requests addressed to any other host name.
 
 The `guardrails` agent skill (`agent-skills/`) teaches an agent to use these
 tools together with the kit vendored in each repo.

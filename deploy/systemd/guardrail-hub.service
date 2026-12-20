@@ -6,6 +6,8 @@ StartLimitBurst=5
 [Service]
 Type=exec
 WorkingDirectory=%h/.local/share/guardrail-hub
+# --host 127.0.0.1 serves this machine only (dashboard and /mcp). To serve the
+# local network, see "Serve the local network" in docs/user-service.md first.
 ExecStart=%h/.local/share/guardrail-hub/current/.venv/bin/guardrail-hub serve --config %h/.config/guardrail-hub/config.toml --host 127.0.0.1 --port 8600
 Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
 Environment=PYTHONUNBUFFERED=1
