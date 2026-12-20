@@ -1,8 +1,9 @@
 """The one Lithos seam: find and create tasks for guardrail findings.
 
 This is the hub's only write to an outside service, so it stays narrow: list
-the open tasks the hub filed (to show a link instead of a duplicate button)
-and create one task. Every call opens a short MCP session over streamable
+the open tasks about findings (to show a link instead of a duplicate button),
+list the completed ones (what was decided, so nobody decides it twice) and
+create one task. Every call opens a short MCP session over streamable
 HTTP with a deadline; any transport or protocol failure becomes a
 ``LithosError`` the views render as a badge, never a 500.
 
@@ -19,7 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -35,6 +36,7 @@ FINDING_KEY = "guardrail_finding"
 # How the hub appears in Lithos's agent registry.
 AGENT_NAME = "Guardrail Hub"
 AGENT_TYPE = "guardrail-hub"
+MAX_OUTCOME = 1000  # a decision's outcome, as much of it as the hub passes on
 _AGENT_ID_CODES = frozenset({"agent_not_registered", "agent_id_case_mismatch", "invalid_agent_id"})
 
 
@@ -56,10 +58,22 @@ class TaskDraft:
     metadata: Mapping[str, Any] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class Decision:
+    """A completed task about a finding: what was decided, in the completer's words."""
+
+    id: str
+    title: str
+    outcome: str
+    resolved_at: str
+
+
 class LithosTasks(Protocol):
     """What the views need from Lithos (the tests supply a fake)."""
 
     async def open_tasks(self) -> dict[str, TaskRef]: ...
+
+    async def decisions(self) -> dict[str, Decision]: ...
 
     async def create(self, draft: TaskDraft) -> TaskRef: ...
 
@@ -104,15 +118,37 @@ def refusal(envelope: Mapping[str, Any]) -> LithosRefusal:
     return LithosRefusal(message, code)
 
 
-def finding_tasks(payload: Mapping[str, Any]) -> dict[str, TaskRef]:
-    """Open tasks by finding key; malformed entries (Lithos data is untrusted) are skipped."""
+def _finding_tasks(payload: Mapping[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:
+    """Each listed task that names a finding, by key; malformed entries (Lithos
+    data is untrusted) are skipped."""
     tasks = payload.get("tasks")
-    found: dict[str, TaskRef] = {}
     for task in tasks if isinstance(tasks, list) else []:
         metadata = task.get("metadata") if isinstance(task, dict) else None
         key = metadata.get(FINDING_KEY) if isinstance(metadata, dict) else None
         if isinstance(key, str) and isinstance(task.get("id"), str) and task["id"]:
-            found[key] = TaskRef(id=task["id"], title=str(task.get("title", "")))
+            yield key, task
+
+
+def finding_tasks(payload: Mapping[str, Any]) -> dict[str, TaskRef]:
+    """Open tasks by finding key."""
+    return {
+        key: TaskRef(id=task["id"], title=str(task.get("title", "")))
+        for key, task in _finding_tasks(payload)
+    }
+
+
+def finding_decisions(payload: Mapping[str, Any]) -> dict[str, Decision]:
+    """The newest completed task per finding key."""
+    found: dict[str, Decision] = {}
+    for key, task in _finding_tasks(payload):
+        decision = Decision(
+            id=task["id"],
+            title=str(task.get("title", "")),
+            outcome=str(task.get("outcome") or "")[:MAX_OUTCOME],
+            resolved_at=str(task.get("resolved_at") or ""),
+        )
+        if key not in found or decision.resolved_at > found[key].resolved_at:
+            found[key] = decision
     return found
 
 
@@ -227,6 +263,11 @@ class McpLithosTasks:
         """The hub's open finding tasks, by finding key."""
         payload = await self._call("lithos_task_list", {"status": "open", "tags": [FINDING_TAG]})
         return finding_tasks(payload)
+
+    async def decisions(self) -> dict[str, Decision]:
+        """What was decided about each finding: its newest completed task."""
+        arguments = {"status": "completed", "tags": [FINDING_TAG]}
+        return finding_decisions(await self._call("lithos_task_list", arguments))
 
     async def create(self, draft: TaskDraft) -> TaskRef:
         arguments = task_arguments(draft, self._config.agent)

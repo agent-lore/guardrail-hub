@@ -27,6 +27,7 @@ from guardrail_hub.config import HubConfig, LithosConfig, MeasureConfig, ServerC
 from guardrail_hub.errors import LithosError, LithosRefusal
 from guardrail_hub.findings import ExceptionReview, ExceptionState, Finding
 from guardrail_hub.lithos_tasks import (
+    Decision,
     LithosTasks,
     McpLithosTasks,
     TaskDraft,
@@ -65,6 +66,9 @@ class FakeLithos:
         if self.fail:
             raise LithosError("Lithos at http://lithos is unavailable")
         return dict(self.existing)
+
+    async def decisions(self) -> dict[str, Decision]:
+        return {}
 
     async def create(self, draft: TaskDraft) -> TaskRef:
         if self.fail_create:

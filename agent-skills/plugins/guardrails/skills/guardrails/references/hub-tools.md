@@ -1,0 +1,88 @@
+# Guardrail hub tools
+
+The hub serves MCP over streamable HTTP at `http://<host>:8600/mcp`, with no authentication. Every tool only reads.
+
+```bash
+claude mcp add --transport http guardrail-hub http://<host>:8600/mcp
+```
+
+The hub measures the **default branch** of each registered repo. It never sees your working tree or an open pull request: for those, use the kit in the repo (`kit-commands.md`).
+
+## Read every answer's envelope first
+
+| Field | Meaning |
+|---|---|
+| `complete` | `false` when any repo in the answer is not `current` |
+| `not_current` | those repos, each with `state` and a `note` saying why |
+| `measured` | in list answers: the commit each queried repo's rows describe. If it changes between two pages, start the list again |
+| `coverage.state` | `current`; `behind` (the newest commit is not measured yet, try again shortly); `unmeasured` (nothing measured); `invalid` (the repo's policy cannot be applied, so nothing is counted) |
+| `lithos.state` | `ok`; `unavailable` (Lithos could not be asked); `disabled` (the hub has no Lithos configured) |
+
+When `lithos.state` is not `ok`, every `task`, `prior_decision`, `open_tasks` and `prior_decisions` field is `null`. That means **unknown**, not none. After an outage the hub waits 30 seconds before asking Lithos again.
+
+`current` means current as of the hub's last fetch (`fleet_status` → `checkout.fetched_at`). The hub fetches when it starts and when someone presses refresh on its dashboard.
+
+## Windows
+
+`days` is 7, 30, 90 or 180 (anything else becomes 30). It sets what counts as `new` or `worsened`: a finding that appeared or grew inside the window. Everything else at the tip is `standing`.
+
+## fleet_status(days=30)
+
+One row per repo: `coverage`, `checkout`, `findings` (`open`, `accepted`, `new`, `worsened`, `marginal`), `clusters` (`act`, `watch`), `exceptions_needing_decision`, `gates`, `lithos_project`. Start here.
+
+## work_queue(repo="", days=30, limit=20, offset=0, include_watch=False)
+
+Ranked clusters. Page with `next_offset` until it is `null`.
+
+| Field | Meaning |
+|---|---|
+| `cluster` | the id to pass to `get_cluster`: a file path, or `dependencies` |
+| `band` | `act` (worth a decision) or `watch` (every open finding is marginal; only listed with `include_watch`) |
+| `status` | the most urgent of its open findings: `new`, `worsened`, `standing` |
+| `score` | rank: how far over, times how busy the code is, times how recent |
+| `worst` | the finding that sets the rank |
+| `open_findings`, `accepted_findings`, `targets` | size of the cluster |
+| `open_tasks`, `prior_decisions` | what Lithos holds for any finding in the file, accepted ones included (`null`: unknown) |
+
+`below_floor` counts the clusters left out.
+
+## get_cluster(repo, cluster, days=30)
+
+The evidence for one decision.
+
+- `targets[]`: per function, module or dependency, its `findings[]`. Each finding has `value`, `threshold`, `over` (ratio), `status`, `before` (value at the start of the window), `trend`, `since_sha` and `since_date` (the commit it appeared at or first grew at), `accepted`, `exception_limit`, `exception_reason`, `task`, `prior_decision`.
+- `module`: `component`, `tier`, `lines`, `sloc`, `functions`, `max_complexity`, `imported_by_other_components`, `imports_from_other_components`. Imports inside the same component are not listed.
+- `hotspot`: decay-weighted `churn`, `commits`, and a `score` (churn density times complexity). `null` when the hub has no hotspot row for the module.
+- `co_changes[]`: modules in *other* components that change in the same commits, with `strength` (1.0: always together).
+- `exceptions[]`: exceptions on this cluster's targets, with `state`.
+- `policy`: `limits`, `gates`, `policies`, `budgets`.
+- `test_evidence`: whether branch-coverage or mutation evidence was recorded for the measured commit (`missing` is the usual answer).
+- `source`: the `path` and `revision` to give `get_source`.
+
+For the `dependencies` cluster, `dependencies[]` replaces `module`, `hotspot` and `co_changes`: each new edge with the imports behind it.
+
+## list_findings(repo="", metric="", status="", path_prefix="", include_accepted=False, days=30, limit=20, offset=0)
+
+Compact rows (no trend). `metric` is `function_complexity`, `function_length`, `module_lines` or `component_edge`. `marginal` marks a standing finding within 25% of its threshold. For deciding what to do, prefer `work_queue`.
+
+## get_finding(repo, metric, target, days=30)
+
+One finding in full, plus `task_draft`: the arguments for `lithos_task_create`, minus `agent`. `null` when a task is open, when Lithos is not `ok`, when the repo has no Lithos project, or when the repo is not `current`.
+
+`prior_decision` is the newest completed task about the finding: `id`, `title`, `outcome` (up to 1000 characters, as its author wrote it), `resolved_at`.
+
+## list_exceptions(repo="", needs_decision=False)
+
+Every exception at the tip with `state`: `ok`, `lapsed`, `near_limit`, `retired`, `unused_headroom` (see `exceptions.md`), its `limit`, current `value`, `file`, `reason` and `review`.
+
+## repo_policy(repo)
+
+`limits` (thresholds), `gates` (`enforce_new`, `enforce_worsened`, `enforce_new_edges`: what blocks a pull request there), `policies`, `budgets`, and `kit`: the canonical and installed kit versions and `drifted_files`. Drifted kit files are fixed by re-applying the kit, never by editing them. The kit is read from the hub's checkout as it stands, not from the measured commit: `kit.read_from` gives its `branch`, `head` and whether it is `dirty`, and when `managed` is false that is someone's working copy, so drift there may be an unmerged branch.
+
+## get_source(repo, path, revision="", start=1, limit=400)
+
+Lines of a text file at one commit, at most 1000 a call. Pass `source.path` and `source.revision` from `get_cluster`, on every page, so you read the code its findings describe. `measured` in the answer is the commit the hub describes now: if it differs from `revision`, the hub has moved on, so fetch the cluster again before deciding. With no `revision` you get the measured commit; if `coverage` is `unmeasured`, the default branch. Paths are relative to the project root; anything outside it is refused. Use it to read; make changes in a checkout.
+
+## Errors
+
+A refusal says why: `unknown repo 'x'; the hub knows: ...`, `no cluster ... at the measured commit`, `cannot read ...: file is outside the project`. When the repo is not `current`, a "no cluster" or "no finding" refusal adds the reason (`... that the hub can see: no hub measurement yet`): the thing may exist and simply not be measured, so do not read it as fixed. A bare `Error executing tool <name>` is a hub fault: report it, do not work around it.

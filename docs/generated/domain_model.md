@@ -13,6 +13,12 @@ classDiagram
     +behind tuple[str, ...]
     +errors tuple[tuple[str, str], ...]
   }
+  class Cluster {
+    +repo str
+    +id str
+    +path str
+    +module str
+  }
   class Coverage {
     +repo str
     +state CoverageState
@@ -78,6 +84,7 @@ classDiagram
   AttentionBoard "1" --> "0..*" Finding : new_or_worse
   AttentionBoard "1" --> "0..*" Finding : offenders
   AttentionBoard "1" --> "0..*" FleetHotspot : hotspots
+  Cluster "1" --> "0..*" Finding : findings
   FleetHotspot "1" --> "1" ModuleHotspot : hotspot
 ```
 

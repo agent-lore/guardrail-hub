@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -18,7 +19,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from guardrail_hub import docs_render, web_attention
+from guardrail_hub import docs_render, web_attention, web_mcp
 from guardrail_hub.budget_ledger import raise_counts
 from guardrail_hub.config import HubConfig, LithosConfig, load_config
 from guardrail_hub.drift import compare_repo
@@ -155,7 +156,8 @@ def create_app(
             ]
         if store.measuring:
             app.state.measure_tasks.add(asyncio.create_task(_measure_after(fetches, store)))
-        yield
+        async with web_mcp.running(app):
+            yield
         store.stop()  # a running measuring pass finishes its commit and returns
 
     app = FastAPI(title="Guardrail Hub", lifespan=_lifespan)
@@ -449,6 +451,7 @@ def create_app(
         return RedirectResponse(request.headers.get("referer", f"/repos/{name}"), status_code=303)
 
     web_attention.register(app, store, templates, lithos, config.server.host)
+    web_mcp.register(app, store, lithos, config.server)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app
 
@@ -457,12 +460,22 @@ def serve(config_path: Path | None = None, host: str | None = None, port: int | 
     """Load config and run the dashboard under uvicorn (blocking)."""
     import uvicorn
 
-    config = load_config(config_path)
+    config = bound(load_config(config_path), host, port)
     configure_logging(config.log_level)
     uvicorn.run(
-        create_app(config),
-        host=host or config.server.host,
-        port=port or config.server.port,
-        log_config=None,
+        create_app(config), host=config.server.host, port=config.server.port, log_config=None
     )
     return 0
+
+
+def bound(config: HubConfig, host: str | None, port: int | None) -> HubConfig:
+    """``config`` with the command line's address in place of its own.
+
+    The app must be built from the address it is served at: its same-origin
+    check, the MCP endpoint's host check and the links in its answers all
+    come from ``config.server``.
+    """
+    server = replace(
+        config.server, host=host or config.server.host, port=port or config.server.port
+    )
+    return replace(config, server=server)

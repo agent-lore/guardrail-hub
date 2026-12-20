@@ -1,0 +1,6 @@
+{
+  "name": "agent-lore/guardrails",
+  "version": "0.1.0",
+  "description": "Use when deciding what to do about an architecture guardrail finding (a function or module over a length or complexity threshold, or a new cross-component dependency), when a pull request is blocked in CI by the Quality review (the quality gate, `make metrics-diff CHECK=1`), or when triaging findings across repos through the guardrail hub's MCP tools. Covers the judgment call (refactor along a real seam, accept with an exception file, or leave it), the vendored kit's commands, exception files, safe refactoring, and recording the decision.",
+  "private": true
+}

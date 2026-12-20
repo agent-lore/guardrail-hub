@@ -1,0 +1,333 @@
+"""What the hub's MCP tools answer: findings, clusters and evidence as plain JSON.
+
+Pure shaping over the Core's value types, so the tools in ``web_mcp`` only
+gather. Two rules live here:
+
+- A list row is compact (no trend, no exception text); only a detail carries
+  a finding's history.
+- What Lithos would have said is ``null``, with ``lithos.state`` saying why,
+  when Lithos is down or off: never an empty answer that reads as "no task
+  exists".
+"""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import datetime
+import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from guardrail_hub import findings, triage
+from guardrail_hub.errors import LithosError
+from guardrail_hub.findings import Coverage, Finding, FindingHistory
+from guardrail_hub.lithos_tasks import Decision, LithosTasks, TaskRef
+from guardrail_hub.models import RepoEntry, RepoStatus
+from guardrail_hub.triage import Cluster
+
+MAX_PAGE = 100
+LITHOS_RETRY_S = 30.0  # how long an outage is believed before Lithos is asked again
+GATES = ("enforce_new", "enforce_worsened", "enforce_new_edges")
+
+Payload = dict[str, Any]
+
+
+# ── What Lithos knows ──────────────────────────────────────────────────
+
+LithosState = Literal["ok", "unavailable", "disabled"]
+
+_LITHOS_NOTES: dict[LithosState, str] = {
+    "ok": "",
+    "disabled": "the hub has no [lithos] table, so tasks and decisions are not tracked",
+    "unavailable": "task and prior_decision are null because Lithos could not be asked, "
+    + "not because there are none",
+}
+
+
+@dataclass(frozen=True)
+class LithosView:
+    """The open tasks and recorded decisions about findings, or why they are unknown."""
+
+    state: LithosState
+    open: Mapping[str, TaskRef] = field(default_factory=dict)
+    decided: Mapping[str, Decision] = field(default_factory=dict)
+    error: str = ""
+
+    def payload(self) -> Payload:
+        note = ": ".join(part for part in (self.error, _LITHOS_NOTES[self.state]) if part)
+        return {"state": self.state, "note": note}
+
+    def task(self, key: str) -> Payload | None:
+        found = self.open.get(key)
+        return None if found is None else dataclasses.asdict(found)
+
+    def decision(self, key: str) -> Payload | None:
+        found = self.decided.get(key)
+        return None if found is None else dataclasses.asdict(found)
+
+    def count(self, known: Mapping[str, Any], keys: Sequence[str]) -> int | None:
+        """How many of ``keys`` Lithos has (None: it could not be asked)."""
+        return sum(key in known for key in keys) if self.state == "ok" else None
+
+
+class LithosReader:
+    """Asks Lithos what it holds about findings, and backs off after an outage.
+
+    While Lithos is down a tool call must not wait out its timeout every time,
+    so an outage is remembered for ``LITHOS_RETRY_S``. Only the outage is: an
+    answer is never reused, so a task filed a moment ago is always seen.
+    """
+
+    def __init__(
+        self, lithos: LithosTasks | None, clock: Callable[[], float] = time.monotonic
+    ) -> None:
+        self._lithos = lithos
+        self._clock = clock
+        self._outage: tuple[float, LithosView] | None = None
+
+    async def view(self) -> LithosView:
+        if self._lithos is None:
+            return LithosView("disabled")
+        if self._outage is not None and self._clock() - self._outage[0] < LITHOS_RETRY_S:
+            return self._outage[1]
+        try:
+            tasks, decided = await asyncio.gather(
+                self._lithos.open_tasks(), self._lithos.decisions()
+            )
+        except LithosError as exc:
+            down = LithosView("unavailable", error=str(exc))
+            self._outage = (self._clock(), down)
+            return down
+        self._outage = None
+        return LithosView("ok", tasks, decided)
+
+
+# ── Shaping answers ────────────────────────────────────────────────────
+
+
+def coverage_payload(covered: Coverage) -> Payload:
+    return {
+        "repo": covered.repo,
+        "state": covered.state,
+        "measured": covered.measured,
+        "measured_date": _iso(covered.measured_date),
+        "head": covered.head,
+        "note": covered.describe(),
+    }
+
+
+def _iso(date: datetime.date | None) -> str | None:
+    return None if date is None else date.isoformat()
+
+
+def completeness(covered: Sequence[Coverage]) -> Payload:
+    """Which commit of each repo an answer describes, and which repos are not current.
+
+    ``measured`` names every queried repo, rows or not, so a caller can tell
+    that the ranked set changed between two pages or since a detail call.
+    """
+    return {
+        "complete": all(c.complete for c in covered),
+        "measured": {c.repo: c.measured for c in covered},
+        "not_current": [coverage_payload(c) for c in covered if not c.complete],
+    }
+
+
+def finding_row(finding: Finding) -> Payload:
+    """One finding without its history: what a list shows."""
+    return {
+        "repo": finding.repo,
+        "metric": finding.metric,
+        "target": finding.target,
+        "path": finding.path,
+        "value": finding.value,
+        "threshold": finding.threshold,
+        "over": round(finding.over, 2),
+        "status": finding.status,
+        "since_date": finding.since_date.isoformat(),
+        "accepted": finding.accepted,
+        "marginal": triage.marginal(finding),
+        "score": finding.score,
+    }
+
+
+def finding_detail(finding: Finding, lithos: LithosView) -> Payload:
+    """One finding with its history, its exception and what Lithos holds about it."""
+    return {
+        **finding_row(finding),
+        "module": finding.module,
+        "policy": finding.policy,
+        "before": finding.before,
+        "since_sha": finding.since_sha,
+        "trend": list(finding.trend),
+        "churn": finding.churn,
+        "exception_limit": finding.exception_limit,
+        "exception_reason": finding.reason,
+        "exception_review": finding.review,
+        "task": lithos.task(finding.key),
+        "prior_decision": lithos.decision(finding.key),
+    }
+
+
+def cluster_row(cluster: Cluster, lithos: LithosView) -> Payload:
+    """One cluster as the work queue lists it.
+
+    Tasks and decisions count for every finding in the file, accepted ones
+    included: someone working on any of them is working in this file.
+    """
+    worst, keys = cluster.worst, [f.key for f in cluster.findings]
+    return {
+        "repo": cluster.repo,
+        "cluster": cluster.id,
+        "module": cluster.module,
+        "band": cluster.band,
+        "status": cluster.status,
+        "score": cluster.score,
+        "churn": worst.churn,
+        "open_findings": len(cluster.open),
+        "accepted_findings": len(cluster.findings) - len(cluster.open),
+        "targets": len(cluster.targets),
+        "worst": {
+            "metric": worst.metric,
+            "target": worst.target,
+            "value": worst.value,
+            "threshold": worst.threshold,
+            "over": round(worst.over, 2),
+        },
+        "open_tasks": lithos.count(lithos.open, keys),
+        "prior_decisions": lithos.count(lithos.decided, keys),
+    }
+
+
+def paged(rows: Sequence[Any], offset: int, limit: int) -> tuple[Sequence[Any], Payload]:
+    """One page of ``rows`` and where the next one starts (None: this is the last)."""
+    start = max(offset, 0)
+    size = min(max(limit, 1), MAX_PAGE)
+    end = start + size
+    return rows[start:end], {
+        "total": len(rows),
+        "offset": start,
+        "next_offset": end if end < len(rows) else None,
+    }
+
+
+def policy_payload(tip: Mapping[str, Any]) -> Payload:
+    """The thresholds a repo reviews against, and which findings block its pull requests."""
+    review = tip.get("review") or {}
+    return {
+        "limits": dict(review.get("limits") or {}),
+        "policies": dict(review.get("policies") or {}),
+        "gates": {gate: bool(review.get(gate)) for gate in GATES},
+        "budgets": dict(review.get("budgets") or {}),
+        "exceptions": len(review.get("exceptions", []) or []),
+    }
+
+
+def module_evidence(tip: Mapping[str, Any], module: str) -> Payload:
+    """What the measurement says about a module, and its cross-component neighbours."""
+    row = tip.get("modules", {}).get(module) or {}
+    component = row.get("component")
+    imported_by, imports = set(), set()
+    for edge in tip.get("graph", {}).get("edges", []) or []:
+        for pair in edge.get("imports", []) or []:
+            source, _, target = str(pair).partition(" -> ")
+            if target == module:
+                imported_by.add(source)
+            elif source == module:
+                imports.add(target)
+    return {
+        "module": module,
+        "component": component,
+        "tier": (tip.get("components", {}).get(component) or {}).get("tier"),
+        "lines": row.get("lines"),
+        "sloc": row.get("sloc"),
+        "functions": row.get("functions"),
+        "max_complexity": row.get("max_complexity"),
+        "imported_by_other_components": sorted(imported_by),
+        "imports_from_other_components": sorted(imports),
+    }
+
+
+def dependency_evidence(tip: Mapping[str, Any], names: Sequence[str]) -> list[Payload]:
+    """The imports behind each named dependency ("Source -> Target")."""
+    edges = tip.get("graph", {}).get("edges", []) or []
+    by_name = {f"{e.get('source')} -> {e.get('target')}": e for e in edges}
+    return [
+        {"dependency": name, "imports": list(by_name.get(name, {}).get("imports", []) or [])}
+        for name in names
+    ]
+
+
+def exception_rows(history: FindingHistory, rows: Sequence[Finding]) -> list[Payload]:
+    """Every accepted exception at the tip, the ones needing a decision first."""
+    reviews = {(r.metric, r.target): r for r in findings.exception_reviews(history)}
+    values = {(f.metric, f.target): f.value for f in rows}
+    listed = []
+    for exc in history.tip.get("review", {}).get("exceptions", []) or []:
+        key = (str(exc.get("metric", "")), str(exc.get("target", "")))
+        review = reviews.get(key)
+        listed.append(
+            {
+                "repo": history.repo,
+                "metric": key[0],
+                "target": key[1],
+                "state": review.state if review else "ok",
+                "value": review.value if review else values.get(key),
+                "limit": exc.get("limit"),
+                "file": str(exc.get("file", "")),
+                "reason": str(exc.get("reason", "")),
+                "review": str(exc.get("review", "")),
+            }
+        )
+    return sorted(listed, key=lambda row: (row["state"] == "ok", row["target"]))
+
+
+def finding_counts(rows: Sequence[Finding]) -> Payload:
+    """How many findings are open, and how many of those are new, worse or marginal."""
+    open_rows = [f for f in rows if not f.accepted]
+    return {
+        "open": len(open_rows),
+        "accepted": len(rows) - len(open_rows),
+        "new": sum(f.status == "new" for f in open_rows),
+        "worsened": sum(f.status == "worsened" for f in open_rows),
+        "marginal": sum(triage.marginal(f) for f in open_rows),
+    }
+
+
+def kit_source(status: RepoStatus) -> Payload:
+    """The checkout a kit comparison read: the hub's clone, or a working copy as it stands."""
+    return {
+        "managed": status.managed,
+        "branch": status.branch,
+        "head": status.head_sha,
+        "dirty": status.dirty,
+    }
+
+
+def checkout_payload(status: RepoStatus) -> Payload:
+    """How fresh the hub's copy of a repo is: findings are current as of this fetch."""
+    return {
+        "managed": status.managed,
+        "fetched_at": status.fetched_at,
+        "error": status.fetch_error or status.error,
+    }
+
+
+def repo_status(
+    entry: RepoEntry, history: FindingHistory | None, rows: Sequence[Finding], covered: Coverage
+) -> Payload:
+    """One repo's line in ``fleet_status`` (the tool adds its checkout)."""
+    clusters = triage.cluster_findings(rows)
+    reviews = findings.exception_reviews(history) if history and not history.error else []
+    return {
+        "repo": entry.name,
+        "family": entry.family,
+        "lithos_project": entry.lithos_project,
+        "coverage": coverage_payload(covered),
+        "findings": finding_counts(rows),
+        "clusters": {band: sum(c.band == band for c in clusters) for band in ("act", "watch")},
+        "exceptions_needing_decision": len(reviews),
+        "gates": policy_payload(history.tip if history else {})["gates"],
+    }

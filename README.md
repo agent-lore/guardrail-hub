@@ -53,6 +53,41 @@ For startup at boot and operation after logout, see
 units, a dedicated installation, optional GitHub authentication, and explicit
 upgrade and rollback steps.
 
+## Agent access (MCP)
+
+The running dashboard also serves a read-only MCP endpoint at `/mcp`
+(streamable HTTP), so a coding agent can ask the hub what needs a decision
+instead of reading its pages:
+
+```bash
+claude mcp add --transport http guardrail-hub http://127.0.0.1:8600/mcp
+```
+
+| Tool | Answers |
+|---|---|
+| `fleet_status` | each repo's coverage, open findings, clusters and gates |
+| `work_queue` | the ranked decisions to make, one cluster per file |
+| `get_cluster` | the evidence for one decision: findings, trends, exceptions, churn, co-changes, policy |
+| `list_findings` / `get_finding` | individual findings; one finding with a Lithos task draft |
+| `list_exceptions` | accepted exceptions and which need a decision |
+| `repo_policy` | a repo's thresholds, gates and kit drift |
+| `get_source` | a file at the commit the findings describe |
+
+Findings are grouped into clusters because a decision is about a file, not a
+number, and standing findings within 25% of their threshold stay below the
+queue: they need neither a refactor nor an exception file. Every answer says
+which commit it describes, and task fields are `null` (with `lithos.state`
+saying why) when Lithos cannot be asked.
+
+The endpoint has no authentication, like the dashboard. To reach it from other
+machines set `[server] host = "0.0.0.0"` (or one interface's address) and use
+the machine's name in the URL; do that only on a network you trust, since it
+serves the registered repos' source. Bound to loopback, it refuses requests
+addressed to any other host name.
+
+The `guardrails` agent skill (`agent-skills/`) teaches an agent to use these
+tools together with the kit vendored in each repo.
+
 ## Development
 
 ```bash
