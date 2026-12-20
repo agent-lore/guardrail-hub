@@ -1,0 +1,4 @@
+metric = "component_edge"
+target = "Web -> Lithos"
+reason = """The Attention page creates Lithos tasks for findings, so the web layer calls the one Lithos seam (lithos_tasks) to list the hub's open finding tasks and create one. Routing those calls through RepoStore instead would give the cache a write to an outside service that has nothing to do with caching repo state."""
+review = "Lithos task creation on the Attention page (Dave, 2026-12-20). Revisit if a second caller needs Lithos (then decide whether the store should own the client) or if task creation moves out of the dashboard."

@@ -540,3 +540,163 @@ h1 {
 }
 
 .traffic-review { color: #7a5410; background: #fff2ce; }
+
+/* ── attention ─────────────────────────────────────────────────────── */
+
+.window-picker {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.window-picker a {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink);
+  padding: 0.2rem 0.75rem;
+  text-decoration: none;
+}
+
+.window-picker a:hover,
+.window-picker a:focus-visible {
+  border-color: var(--accent);
+}
+
+.window-picker a.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--panel);
+}
+
+.window-picker select {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  font: inherit;
+  padding: 0.2rem 0.5rem;
+}
+
+.banner-ok {
+  background: #e7f1e9;
+  border-color: var(--ok);
+}
+
+.state {
+  border-radius: 0.5rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.1rem 0.45rem;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.state-new,
+.state-lapsed {
+  background: #f6dcd6;
+  color: var(--breach);
+}
+
+.state-worsened,
+.state-near_limit {
+  background: var(--warning-bg);
+  color: #7a5410;
+}
+
+.state-retired,
+.state-unused_headroom,
+.state-standing,
+.state-accepted {
+  background: #ece7dc;
+  color: var(--muted);
+}
+
+svg.spark polyline {
+  fill: none;
+  stroke: var(--accent);
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+
+.task-action {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+details > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.summary-heading {
+  display: inline;
+}
+
+.task-form {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.task-form input,
+.task-form textarea {
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  font: inherit;
+  padding: 0.5rem 0.75rem;
+}
+
+.task-form textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9rem;
+}
+
+.task-form input:focus-visible,
+.task-form textarea:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid rgba(189, 79, 43, 0.25);
+}
+
+.form-actions {
+  align-items: center;
+  display: flex;
+  gap: 1rem;
+}
+
+.form-actions button {
+  background: var(--accent);
+  border: 0;
+  border-radius: 0.5rem;
+  color: var(--panel);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+  padding: 0.5rem 1rem;
+}
+
+.form-actions button:hover {
+  filter: brightness(1.08);
+}
+
+.form-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.attention-table {
+  font-size: 0.9rem;
+}
+
+.attention-table code {
+  overflow-wrap: anywhere;
+}
+
+.attention-table .nowrap,
+.attention-table td:first-child {
+  white-space: nowrap;
+}

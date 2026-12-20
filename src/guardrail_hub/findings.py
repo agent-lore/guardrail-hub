@@ -1,0 +1,461 @@
+"""Findings over time: what needs attention across the fleet, and since when.
+
+The hub measures every mainline commit with one analyzer, so for each finding
+(a function or module over a review threshold, or a cross-component
+dependency) it can say when it first appeared, which commit introduced or
+worsened it, and how it has moved since. The per-commit rows come from the
+canonical kit's own ``violations()`` (always under the tip's policy, so a
+threshold change is never read as a code change), so the hub and CI agree
+on what a finding is.
+
+Pure over its inputs: the store hands in the commits and a loader for the
+cached measurements, and this module never touches git or the cache itself.
+"""
+
+from __future__ import annotations
+
+import datetime
+import math
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from guardrail_hub.hotspots import decay_weight
+from guardrail_hub.models import ModuleHotspot
+from guardrail_hub.review import engine
+
+WINDOWS = (7, 30, 90, 180)
+DEFAULT_WINDOW = 30
+NEAR_LIMIT = 0.9  # an exception within 10% of its limit is near it
+UNUSED_HEADROOM = 0.75  # a value at or under 75% of its limit leaves headroom unused
+ACCEPTED_WEIGHT = 0.25  # an accepted finding was argued in its PR: rank it lower
+HOTSPOTS_SHOWN = 15
+OFFENDERS_SHOWN = 25
+
+Identity = tuple[str, str]  # (metric, target)
+Loader = Callable[[str], Mapping[str, Any] | None]
+Status = Literal["new", "worsened", "standing"]
+ExceptionState = Literal["lapsed", "near_limit", "retired", "unused_headroom"]
+
+
+@dataclass(frozen=True)
+class FindingHistory:
+    """One repo's findings over its measured mainline commits, oldest first.
+
+    ``values[identity][i]`` is the finding's value at commit ``i``, or None
+    while it was not a finding there (a dependency's value is 1).
+    """
+
+    repo: str
+    commits: tuple[tuple[str, datetime.date], ...]
+    values: Mapping[Identity, tuple[int | None, ...]]
+    tip: Mapping[str, Any]
+    # The newest mainline commit, measured or not: when it is not the last
+    # measured one, the findings describe an older commit (see ``current``).
+    head: str = ""
+    # The tip's policy cannot be applied (a malformed threshold, say): no findings.
+    error: str = ""
+    # Where history restarts after a measurement-scope change ("" = it does not).
+    boundary: str = ""
+
+    @property
+    def current(self) -> bool:
+        """Whether the findings describe the newest mainline commit."""
+        return not self.head or (bool(self.commits) and self.commits[-1][0] == self.head)
+
+
+@dataclass(frozen=True)
+class Finding:
+    """One finding at the tip, with where it came from and how much it matters."""
+
+    repo: str
+    metric: str
+    target: str
+    path: str
+    module: str
+    value: int | None
+    threshold: int | None
+    policy: str
+    status: Status
+    before: int | None
+    since_sha: str
+    since_date: datetime.date
+    accepted: bool
+    exception_limit: int | None
+    trend: tuple[int | None, ...]
+    churn: float
+    score: float
+
+    @property
+    def key(self) -> str:
+        """The finding's identity across the fleet (also a created task's metadata)."""
+        return f"{self.repo}|{self.metric}|{self.target}"
+
+    @property
+    def over(self) -> float:
+        """How far over its threshold, as a ratio (1.0 for a dependency)."""
+        if self.value is None or not self.threshold:
+            return 1.0
+        return self.value / self.threshold
+
+
+@dataclass(frozen=True)
+class ExceptionReview:
+    """An accepted exception that needs a decision, and why."""
+
+    repo: str
+    metric: str
+    target: str
+    limit: int | None
+    value: int | None
+    state: ExceptionState
+    file: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class FleetHotspot:
+    repo: str
+    hotspot: ModuleHotspot
+
+
+@dataclass(frozen=True)
+class AttentionBoard:
+    """Everything the Attention page shows for one window."""
+
+    days: int
+    new_or_worse: tuple[Finding, ...]
+    exceptions: tuple[ExceptionReview, ...]
+    hotspots: tuple[FleetHotspot, ...]
+    offenders: tuple[Finding, ...]
+    unmeasured: tuple[str, ...]
+    # Repos whose newest commit is not measured yet: shown, but no task actions.
+    behind: tuple[str, ...] = ()
+    # Repos whose policy cannot be applied, with why.
+    errors: tuple[tuple[str, str], ...] = ()
+
+
+# ── One repo's history ─────────────────────────────────────────────────
+
+
+def _edge_name(edge: Mapping[str, Any]) -> str:
+    return f"{edge.get('source')} -> {edge.get('target')}"
+
+
+def _rows_at(metrics: Mapping[str, Any], config: Mapping[str, Any]) -> dict[Identity, int]:
+    """The findings in one measurement, under ``config``'s thresholds."""
+    rows = {
+        (row["metric"], row["target"]): int(row["actual"])
+        for row in engine().violations(dict(metrics), dict(config))
+    }
+    for edge in metrics.get("graph", {}).get("edges", []) or []:
+        rows[(engine().EDGE_METRIC, _edge_name(edge))] = 1
+    return rows
+
+
+_Measured = list[tuple[str, datetime.date, Mapping[str, Any]]]
+
+
+def _incomparable(old: Mapping[str, Any], new: Mapping[str, Any]) -> bool:
+    """A measurement-scope change between two commits (the kit's own rule)."""
+    if not (old.get("measurement") and new.get("measurement")):
+        return False  # no provenance to compare: nothing to say
+    return not engine().comparable(dict(old), dict(new))
+
+
+def _comparable_tail(measured: _Measured) -> tuple[_Measured, str]:
+    """The commits since the last scope change, and the commit history restarts at."""
+    start = next(
+        (
+            i
+            for i in range(len(measured) - 1, 0, -1)
+            if _incomparable(measured[i - 1][2], measured[i][2])
+        ),
+        0,
+    )
+    return measured[start:], measured[start][0] if start else ""
+
+
+def _policy_error(config: Mapping[str, Any]) -> str:
+    try:
+        return "; ".join(engine().policy_errors(dict(config)))
+    except (TypeError, ValueError, AttributeError) as exc:
+        return f"unreadable policy: {exc}"
+
+
+def build_history(
+    repo: str, commits: Sequence[tuple[str, datetime.date]], load: Loader
+) -> FindingHistory | None:
+    """Walk the mainline once (oldest first); None when nothing is measured yet.
+
+    ``commits`` includes unmeasured ones: the newest of them is the ``head``,
+    so a history whose last measured commit is older says it is not current.
+    """
+    measured, boundary = _comparable_tail(
+        [(sha, date, m) for sha, date in commits if (m := load(sha)) is not None]
+    )
+    if not measured:
+        return None
+    head, tip = commits[-1][0], measured[-1][2]
+    shas = tuple((sha, date) for sha, date, _ in measured)
+    error = _policy_error(tip.get("review", {}))
+    if error:
+        return FindingHistory(repo, shas, {}, tip, head=head, error=error)
+    per_commit = [_rows_at(metrics, tip.get("review", {})) for _, _, metrics in measured]
+    values = {key: tuple(rows.get(key) for rows in per_commit) for key in set().union(*per_commit)}
+    return FindingHistory(repo, shas, values, tip, head=head, boundary=boundary)
+
+
+def _base_index(history: FindingHistory, start: datetime.date) -> int:
+    """The last commit on or before ``start``; the first commit when none is."""
+    older = [i for i, (_, date) in enumerate(history.commits) if date <= start]
+    return older[-1] if older else 0
+
+
+def _streak_start(series: tuple[int | None, ...]) -> int:
+    """Where the finding's current unbroken run began."""
+    i = len(series) - 1
+    while i > 0 and series[i - 1] is not None:
+        i -= 1
+    return i
+
+
+def _worsened_at(series: tuple[int | None, ...], base: int) -> int:
+    """The first commit after ``base`` whose value is above the base value."""
+    start = series[base] or 0
+    return next(
+        (i for i in range(base + 1, len(series)) if (series[i] or 0) > start),
+        len(series) - 1,
+    )
+
+
+# ── Turning a history into findings ────────────────────────────────────
+
+
+def _entity(tip: Mapping[str, Any], metric: str, target: str) -> Mapping[str, Any]:
+    section = "modules" if metric == "module_lines" else "functions"
+    found = tip.get(section, {}).get(target)
+    return found if isinstance(found, Mapping) else {}
+
+
+def _module_of(metric: str, target: str, entity: Mapping[str, Any]) -> str:
+    if metric == "module_lines":
+        return target
+    return str(entity.get("module", ""))
+
+
+def _exception(tip: Mapping[str, Any], identity: Identity) -> Mapping[str, Any]:
+    for exc in tip.get("review", {}).get("exceptions", []) or []:
+        if (exc.get("metric"), exc.get("target")) == identity:
+            return exc
+    return {}
+
+
+def _threshold(tip: Mapping[str, Any], metric: str) -> int | None:
+    if metric == engine().EDGE_METRIC:
+        return None
+    limits = tip.get("review", {}).get("limits", {})
+    return int(limits.get(metric, engine().ENTITY_LIMITS[metric]))
+
+
+def score(over: float, churn: float, age_days: int, accepted: bool) -> float:
+    """Rank: how far over, times how busy the code is, times how recent."""
+    weight = ACCEPTED_WEIGHT if accepted else 1.0
+    return round(over * (1 + math.log1p(churn)) * (0.5 + decay_weight(age_days)) * weight, 3)
+
+
+@dataclass(frozen=True)
+class _Context:
+    history: FindingHistory
+    base: int
+    today: datetime.date
+    churn: Mapping[str, float]
+
+
+def _finding(ctx: _Context, identity: Identity, status: Status, since: int) -> Finding:
+    metric, target = identity
+    series = ctx.history.values[identity]
+    tip = ctx.history.tip
+    entity, exc = _entity(tip, metric, target), _exception(tip, identity)
+    module = _module_of(metric, target, entity)
+    value = series[-1]
+    since_sha, since_date = ctx.history.commits[since]
+    limit = exc.get("limit")
+    accepted = bool(exc) and (not isinstance(limit, int) or (value or 0) <= limit)
+    threshold = _threshold(tip, metric)
+    over = (value / threshold) if value is not None and threshold else 1.0
+    churn = ctx.churn.get(module, 0.0)
+    policy = engine().policy_mode(dict(tip.get("review", {})), metric)
+    return Finding(
+        repo=ctx.history.repo,
+        metric=metric,
+        target=target,
+        path=str(entity.get("path", "")),
+        module=module,
+        value=None if metric == engine().EDGE_METRIC else value,
+        threshold=threshold,
+        policy=policy,
+        status=status,
+        before=series[ctx.base],
+        since_sha=since_sha,
+        since_date=since_date,
+        accepted=accepted,
+        exception_limit=limit if isinstance(limit, int) else None,
+        trend=series[ctx.base :],
+        churn=churn,
+        score=score(over, churn, (ctx.today - since_date).days, accepted),
+    )
+
+
+def _classify(series: tuple[int | None, ...], base: int) -> tuple[Status, int] | None:
+    """A tip finding's status in the window and the commit it dates from."""
+    tip, before = series[-1], series[base]
+    if tip is None:
+        return None
+    if before is None:
+        return "new", _streak_start(series)
+    if tip > before:
+        return "worsened", _worsened_at(series, base)
+    return "standing", _streak_start(series)
+
+
+def repo_findings(
+    history: FindingHistory, days: int, today: datetime.date, churn: Mapping[str, float]
+) -> list[Finding]:
+    """Every finding at the tip, classified against the window's start."""
+    ctx = _Context(
+        history, _base_index(history, today - datetime.timedelta(days=days)), today, churn
+    )
+    found = []
+    for identity, series in history.values.items():
+        classified = _classify(series, ctx.base)
+        if classified is None:
+            continue
+        status, since = classified
+        if status == "standing" and identity[0] == engine().EDGE_METRIC:
+            continue  # an old dependency is the architecture, not a finding
+        found.append(_finding(ctx, identity, status, since))
+    return found
+
+
+# ── Exceptions that need a decision ────────────────────────────────────
+
+
+def _exception_state(
+    value: int | None, limit: int | None, threshold: int | None
+) -> ExceptionState | None:
+    if value is None or (threshold is not None and value <= threshold):
+        return "retired"  # the target is gone, or no longer over its threshold
+    if limit is None:
+        return None
+    if value > limit:
+        return "lapsed"
+    if value >= NEAR_LIMIT * limit:
+        return "near_limit"
+    if value <= UNUSED_HEADROOM * limit:
+        return "unused_headroom"
+    return None
+
+
+def _current_value(tip: Mapping[str, Any], metric: str, target: str) -> int | None:
+    if metric == engine().EDGE_METRIC:
+        edges = tip.get("graph", {}).get("edges", []) or []
+        return 1 if any(_edge_name(e) == target for e in edges) else None
+    field = {"function_complexity": "complexity", "function_length": "length"}.get(metric, "lines")
+    value = _entity(tip, metric, target).get(field)
+    return value if isinstance(value, int) else None
+
+
+def exception_reviews(history: FindingHistory) -> list[ExceptionReview]:
+    """Accepted exceptions that have lapsed, are near their limit, or are stale."""
+    reviews = []
+    for exc in history.tip.get("review", {}).get("exceptions", []) or []:
+        metric, target = str(exc.get("metric", "")), str(exc.get("target", ""))
+        if metric != engine().EDGE_METRIC and metric not in engine().ENTITY_LIMITS:
+            continue
+        limit = exc.get("limit") if isinstance(exc.get("limit"), int) else None
+        value = _current_value(history.tip, metric, target)
+        state = _exception_state(value, limit, _threshold(history.tip, metric))
+        if state is not None:
+            reviews.append(
+                ExceptionReview(
+                    repo=history.repo,
+                    metric=metric,
+                    target=target,
+                    limit=limit,
+                    value=value,
+                    state=state,
+                    file=str(exc.get("file", "")),
+                    reason=str(exc.get("reason", "")),
+                )
+            )
+    return reviews
+
+
+# ── The fleet board ────────────────────────────────────────────────────
+
+_EXCEPTION_ORDER = {"lapsed": 0, "near_limit": 1, "retired": 2, "unused_headroom": 3}
+
+
+def _churn(hotspots: Iterable[ModuleHotspot]) -> dict[str, float]:
+    return {h.module: h.churn for h in hotspots}
+
+
+@dataclass
+class _Gathered:
+    """Every repo's contribution to one board, before ranking."""
+
+    findings: list[Finding] = field(default_factory=list)
+    exceptions: list[ExceptionReview] = field(default_factory=list)
+    hotspots: list[FleetHotspot] = field(default_factory=list)
+    unmeasured: list[str] = field(default_factory=list)
+    behind: list[str] = field(default_factory=list)
+    errors: list[tuple[str, str]] = field(default_factory=list)
+
+
+def _gather(
+    repos: Sequence[tuple[str, FindingHistory | None, Sequence[ModuleHotspot]]],
+    days: int,
+    today: datetime.date,
+) -> _Gathered:
+    """Sort each repo into unmeasured, invalid policy, behind or current, and collect its rows."""
+    gathered = _Gathered()
+    for name, history, repo_hotspots in repos:
+        gathered.hotspots += [FleetHotspot(name, h) for h in repo_hotspots]
+        if history is None:
+            gathered.unmeasured.append(name)
+            continue
+        if history.error:
+            gathered.errors.append((name, history.error))
+            continue
+        if not history.current:
+            gathered.behind.append(name)
+        gathered.findings += repo_findings(history, days, today, _churn(repo_hotspots))
+        gathered.exceptions += exception_reviews(history)
+    return gathered
+
+
+def attention_board(
+    repos: Sequence[tuple[str, FindingHistory | None, Sequence[ModuleHotspot]]],
+    days: int,
+    today: datetime.date,
+) -> AttentionBoard:
+    """The fleet's findings for one window, each section ranked."""
+    g = _gather(repos, days, today)
+    by_score = sorted(g.findings, key=lambda f: (-f.score, f.repo, f.target))
+    standing = [f for f in by_score if f.status == "standing" and not f.accepted]
+    return AttentionBoard(
+        days=days,
+        new_or_worse=tuple(f for f in by_score if f.status != "standing"),
+        exceptions=tuple(sorted(g.exceptions, key=lambda e: (_EXCEPTION_ORDER[e.state], e.repo))),
+        hotspots=tuple(sorted(g.hotspots, key=lambda h: -h.hotspot.score)[:HOTSPOTS_SHOWN]),
+        offenders=tuple(standing[:OFFENDERS_SHOWN]),
+        unmeasured=tuple(g.unmeasured),
+        behind=tuple(g.behind),
+        errors=tuple(g.errors),
+    )
+
+
+def find(board_findings: Iterable[Finding], key: str) -> Finding | None:
+    """One finding by its fleet key (``repo|metric|target``)."""
+    return next((f for f in board_findings if f.key == key), None)

@@ -37,6 +37,7 @@ from guardrail_hub import (
     checkouts,
     coupling,
     docs_render,
+    findings,
     gitio,
     history,
     hotspots,
@@ -128,6 +129,7 @@ class RepoStore:
         self._ledgers: dict[str, tuple[str, tuple[BudgetEvent, ...]]] = {}
         self._couplings: dict[str, tuple[str, tuple[CouplingPair, ...]]] = {}
         self._hotspots: dict[str, tuple[str, tuple[ModuleHotspot, ...]]] = {}
+        self._findings: dict[str, tuple[str, findings.FindingHistory | None]] = {}
 
     @property
     def entries(self) -> tuple[RepoEntry, ...]:
@@ -388,6 +390,34 @@ class RepoStore:
             self._hotspots[entry.name] = (key, rows)
         return rows
 
+    def findings_history(self, entry: RepoEntry) -> findings.FindingHistory | None:
+        """Every finding across the measured mainline, cached by tip and measurements.
+
+        Reads only the hub's own measurements (never measures on demand, never
+        a committed snapshot): one analyzer, one policy, so commits compare.
+        """
+        if not self.measuring:
+            return None
+        try:
+            tip = _tip(entry)
+        except RepoAccessError:
+            return None
+        key = f"{tip}:{self._generation(entry.name)}"
+        with self._lock:
+            cached = self._findings.get(entry.name)
+            if cached is not None and cached[0] == key:
+                return cached[1]
+        # Every mainline point, measured or not: the newest is what "current" means.
+        commits = [(p.sha, p.date) for p in self.history(entry)]
+        result = findings.build_history(entry.name, commits, lambda sha: self._full(entry, sha))
+        with self._lock:
+            self._findings[entry.name] = (key, result)
+        return result
+
+    def _full(self, entry: RepoEntry, sha: str) -> Mapping[str, Any] | None:
+        found = measure.load(self._config.measure.dir, entry, sha)
+        return found.metrics if found is not None and found.status == "measured" else None
+
     def revision_file(self, entry: RepoEntry, revision: str, path: str) -> str:
         target = docs_render.contained(entry.root, entry.root / path)
         if target is None or ".git" in Path(path).parts:
@@ -449,6 +479,7 @@ class RepoStore:
                 self._ledgers.pop(repo_name, None)
                 self._couplings.pop(repo_name, None)
                 self._hotspots.pop(repo_name, None)
+                self._findings.pop(repo_name, None)
 
     def _fetch_one(self, name: str) -> None:
         original = self._config.repo(name)

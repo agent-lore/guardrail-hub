@@ -22,6 +22,8 @@ dependencies = [
   "grimp>=3.14",
   "networkx>=3.4",
   "lizard>=1.17,<2",
+  # Lithos task creation (guardrail_hub.lithos_tasks): the MCP client, 2.x API.
+  "mcp>=2.4,<3",
 ]
 
 [dependency-groups]
@@ -94,6 +96,8 @@ forbidden_modules = [
   "guardrail_hub.archmap",
   "guardrail_hub.review",
   "guardrail_hub.measure",
+  "guardrail_hub.findings",
+  "guardrail_hub.lithos_tasks",
   "guardrail_hub.checkouts",
   "guardrail_hub.store",
   "guardrail_hub.docs_render",
@@ -101,6 +105,7 @@ forbidden_modules = [
   "guardrail_hub.kit",
   "guardrail_hub.installer",
   "guardrail_hub.web",
+  "guardrail_hub.web_attention",
   "guardrail_hub.cli",
   "guardrail_hub.__main__",
 ]
@@ -119,6 +124,8 @@ source_modules = [
   "guardrail_hub.archmap",
   "guardrail_hub.review",
   "guardrail_hub.measure",
+  "guardrail_hub.findings",
+  "guardrail_hub.lithos_tasks",
   "guardrail_hub.checkouts",
   "guardrail_hub.store",
   "guardrail_hub.docs_render",
@@ -128,6 +135,7 @@ source_modules = [
 ]
 forbidden_modules = [
   "guardrail_hub.web",
+  "guardrail_hub.web_attention",
   "guardrail_hub.cli",
   "guardrail_hub.__main__",
 ]

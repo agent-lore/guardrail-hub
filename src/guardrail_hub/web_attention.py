@@ -1,0 +1,436 @@
+"""The Attention page: what across the fleet needs a decision, ranked.
+
+Its own route group (registered onto the app by ``create_app``): the board
+for a window of 7, 30, 90 or 180 days, its JSON, and the Lithos task action,
+a confirm form that creates one task per finding. The task action is the
+hub's one write to an outside service, so its POST is same-origin only,
+re-checks for an existing task, and answers with post/redirect/get.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import datetime
+from dataclasses import dataclass, field
+from typing import Any
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
+
+from fastapi import APIRouter, FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.templating import Jinja2Templates
+
+from guardrail_hub import findings
+from guardrail_hub.errors import LithosError
+from guardrail_hub.findings import AttentionBoard, ExceptionReview, Finding, FindingHistory
+from guardrail_hub.lithos_tasks import LithosTasks, TaskDraft, TaskRef
+from guardrail_hub.models import RepoEntry
+from guardrail_hub.store import RepoStore
+
+MAX_FORM_BYTES = 64_000
+MAX_TITLE = 200
+MAX_DESCRIPTION = 20_000
+
+LABELS = {
+    "function_complexity": "function complexity",
+    "function_length": "function length",
+    "module_lines": "module size",
+    "component_edge": "dependency",
+}
+
+
+def window(days: int) -> int:
+    """A supported window; anything else falls back to the default."""
+    return days if days in findings.WINDOWS else findings.DEFAULT_WINDOW
+
+
+def sparkline(trend: tuple[int | None, ...], width: int = 96, height: int = 20) -> str:
+    """SVG polyline points for a trend, scaled between its own lowest and highest
+    value so a small change shows; a gap (not a finding then) sits at the bottom."""
+    present = [v for v in trend if v is not None]
+    low, high = (min(present), max(present)) if present else (0, 0)
+    points = list(trend) if len(trend) > 1 else [*trend, *trend] or [None, None]
+    step = width / (len(points) - 1)
+
+    def y(value: int | None) -> float:
+        if value is None:
+            return height - 1
+        if high == low:
+            return height / 2
+        return height - 1 - (value - low) / (high - low) * (height - 2)
+
+    return " ".join(f"{i * step:.1f},{y(v):.1f}" for i, v in enumerate(points))
+
+
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def same_origin(request: Request, allowed_hosts: frozenset[str]) -> bool:
+    """A state-changing request must come from a page this hub served.
+
+    The Origin (or Referer) must match the request's own host, and that host
+    must be one the hub answers as: its bind address or loopback. Checking the
+    Host header too closes DNS rebinding, where a hostile page renamed to the
+    hub's address would otherwise send a matching Host and Origin of its own.
+    """
+    source = request.headers.get("origin") or request.headers.get("referer") or ""
+    host = request.url.hostname or ""
+    return bool(source) and host in allowed_hosts and urlsplit(source).netloc == request.url.netloc
+
+
+async def read_form(request: Request) -> dict[str, str]:
+    """A urlencoded form body, bounded while it is read; the last value wins."""
+    if not request.headers.get("content-type", "").startswith("application/x-www-form-urlencoded"):
+        raise HTTPException(status_code=415, detail="expected a urlencoded form")
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_FORM_BYTES:
+        raise HTTPException(status_code=413, detail="form too large")
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > MAX_FORM_BYTES:
+            raise HTTPException(status_code=413, detail="form too large")
+    fields = parse_qs(body.decode("utf-8", "replace"), keep_blank_values=True)
+    return {name: values[-1] for name, values in fields.items()}
+
+
+# ── Task drafts ────────────────────────────────────────────────────────
+
+
+def _review_title(review: ExceptionReview) -> str | None:
+    """A title for an exception that needs a decision (None: the finding decides)."""
+    label = LABELS.get(review.metric, review.metric)
+    if review.state == "retired":
+        return f"Remove the {label} exception for {review.target}: it is no longer needed"
+    if review.state in ("lapsed", "near_limit"):
+        return f"Decide whether to refactor {review.target} or change its {label} limit"
+    return None
+
+
+def _finding_title(finding: Finding) -> str:
+    if finding.metric == "component_edge":
+        return f"Review the new dependency {finding.target}"
+    verb = "Review the new" if finding.status == "new" else "Reduce the"
+    return f"{verb} {LABELS.get(finding.metric, finding.metric)} of {finding.target}"
+
+
+def _title(finding: Finding | None, review: ExceptionReview | None) -> str:
+    """An exception's decision first; otherwise what the finding asks for."""
+    titled = _review_title(review) if review is not None else None
+    if titled is not None or finding is None:
+        return titled or f"Review the exception for {review.target if review else ''}"
+    return _finding_title(finding)
+
+
+def _facts(finding: Finding | None, review: ExceptionReview | None) -> list[str]:
+    lines = []
+    if finding is not None:
+        value = "present" if finding.value is None else f"{finding.value}"
+        limit = f" against a threshold of {finding.threshold}" if finding.threshold else ""
+        lines += [
+            f"- **{LABELS.get(finding.metric, finding.metric)}:** {value}{limit} ({finding.policy} policy)",
+            f"- **Status:** {finding.status}, since {finding.since_date.isoformat()} "
+            + f"(commit `{finding.since_sha[:12]}`)",
+        ]
+        if finding.path:
+            lines.append(f"- **File:** `{finding.path}`")
+    if review is not None:
+        limit = "no limit" if review.limit is None else f"limit {review.limit}"
+        lines.append(
+            f"- **Exception:** {review.state.replace('_', ' ')} ({limit}, now {review.value}); "
+            + f"file `{review.file}`"
+        )
+    return lines
+
+
+def _question(finding: Finding | None, review: ExceptionReview | None) -> str:
+    """What the task asks, in terms the kit's exception rules accept."""
+    if review is not None and review.state == "retired":
+        return (
+            f"**Question:** remove `{review.file or 'the inline exception'}`? Its target no longer "
+            + "needs it (the code is gone or back under its threshold)."
+        )
+    if finding is not None and finding.policy != "review":
+        return (
+            f"**Question:** this is an invariant ({finding.metric}), which no exception can "
+            + "accept. Change the code to keep the rule, or revise the architecture explicitly "
+            + "in `docs/architecture.toml` and record why."
+        )
+    if finding is not None and finding.metric == "component_edge":
+        return (
+            "**Question:** is this dependency right? Remove it, or accept it with one file in "
+            + "`docs/architecture-exceptions/` (metric `component_edge`, target, reason, review; "
+            + "a dependency exception has no limit)."
+        )
+    if review is not None:
+        return (
+            "**Question:** is it cleaner to refactor along a real seam, or to change the limit "
+            + f"in `{review.file or 'the exception'}` with its reasoning? Do not split code only "
+            + "to meet a number."
+        )
+    return (
+        "**Question:** is it cleaner to refactor along a real seam, or to accept the finding "
+        + "with one file in `docs/architecture-exceptions/` (metric, target, reason, review, "
+        + "limit)? Do not split code only to meet a number; record the decision and its reasoning."
+    )
+
+
+def draft(
+    entry: RepoEntry,
+    finding: Finding | None,
+    review: ExceptionReview | None,
+    hub_url: str,
+) -> TaskDraft:
+    """A task for one finding, as the confirm form pre-fills it."""
+    subject = finding or review
+    if subject is None:
+        raise ValueError("a task needs a finding or an exception to be about")
+    repo_page = f"{hub_url}repos/{quote(entry.name)}"
+    description = "\n".join(
+        [
+            f"Raised from the guardrail hub for **{entry.name}**: `{subject.target}`.",
+            "",
+            *_facts(finding, review),
+            "",
+            _question(finding, review),
+            "",
+            f"- Repo page: {repo_page}",
+            f"- Attention page: {hub_url}attention?repo={quote(entry.name)}",
+        ]
+    )
+    return TaskDraft(
+        title=f"{entry.name}: {_title(finding, review)}"[:MAX_TITLE],
+        description=description,
+        project=entry.lithos_project,
+        finding_key=f"{entry.name}|{subject.metric}|{subject.target}",
+        metadata={
+            "repo": entry.name,
+            "metric": subject.metric,
+            "target": subject.target,
+            "filed_from": "guardrail-hub",
+            "priority": "low",
+        },
+    )
+
+
+# ── Routes ─────────────────────────────────────────────────────────────
+
+router = APIRouter()
+
+
+@dataclass(frozen=True)
+class _Deps:
+    store: RepoStore
+    templates: Jinja2Templates
+    lithos: LithosTasks | None
+    allowed_hosts: frozenset[str]
+    locks: dict[str, asyncio.Lock] = field(default_factory=dict)
+
+
+def register(
+    app: FastAPI,
+    store: RepoStore,
+    templates: Jinja2Templates,
+    lithos: LithosTasks | None,
+    bind_host: str,
+) -> None:
+    """Add the Attention routes to ``app``; ``bind_host`` is the hub's own address."""
+    templates.env.globals["sparkline"] = sparkline
+    app.state.attention = _Deps(store, templates, lithos, LOOPBACK_HOSTS | {bind_host})
+    app.include_router(router)
+
+
+def _deps(request: Request) -> _Deps:
+    return request.app.state.attention
+
+
+def _entries(store: RepoStore, repo: str) -> list[RepoEntry]:
+    if not repo:
+        return list(store.entries)
+    entry = store.entry(repo)
+    if entry is None:
+        raise HTTPException(status_code=404, detail=f"unknown repo {repo!r}")
+    return [entry]
+
+
+async def _board(store: RepoStore, days: int, repo: str) -> AttentionBoard:
+    entries = _entries(store, repo)
+    histories = await asyncio.gather(
+        *(asyncio.to_thread(store.findings_history, e) for e in entries)
+    )
+    hotspots = await asyncio.gather(*(asyncio.to_thread(store.hotspots, e) for e in entries))
+    rows = [(e.name, h, s) for e, h, s in zip(entries, histories, hotspots, strict=True)]
+    return findings.attention_board(rows, days, datetime.date.today())
+
+
+async def _open_tasks(lithos: LithosTasks | None) -> tuple[dict[str, TaskRef], str]:
+    if lithos is None:
+        return {}, ""
+    try:
+        return await lithos.open_tasks(), ""
+    except LithosError as exc:
+        return {}, str(exc)
+
+
+def _usable(history: FindingHistory | None) -> FindingHistory:
+    """A history a task may be raised from: measured, current, and policy-valid (else 409)."""
+    if history is None:
+        raise HTTPException(status_code=409, detail="this repo is not measured yet")
+    if history.error:
+        raise HTTPException(
+            status_code=409, detail=f"this repo's policy is invalid: {history.error}"
+        )
+    if not history.current:
+        raise HTTPException(
+            status_code=409,
+            detail=f"the newest commit {history.head[:12]} is not measured yet; try again shortly",
+        )
+    return history
+
+
+async def _subject(
+    store: RepoStore, entry: RepoEntry, metric: str, target: str, days: int
+) -> tuple[Finding | None, ExceptionReview | None]:
+    """The finding and/or the exception a task would be about, at the newest commit."""
+    history = _usable(await asyncio.to_thread(store.findings_history, entry))
+    churn = {h.module: h.churn for h in await asyncio.to_thread(store.hotspots, entry)}
+    rows = findings.repo_findings(history, days, datetime.date.today(), churn)
+    finding = findings.find(rows, f"{entry.name}|{metric}|{target}")
+    review = next(
+        (
+            r
+            for r in findings.exception_reviews(history)
+            if (r.metric, r.target) == (metric, target)
+        ),
+        None,
+    )
+    if finding is None and review is None:
+        raise HTTPException(status_code=404, detail="no such finding at the tip")
+    return finding, review
+
+
+def _task_target(deps: _Deps, repo: str) -> tuple[RepoEntry, LithosTasks]:
+    """The repo a task is for, refused unless Lithos and its project are configured."""
+    entry = deps.store.entry(repo)
+    if deps.lithos is None or entry is None or not entry.lithos_project:
+        raise HTTPException(status_code=404, detail="no Lithos project for this repo")
+    return entry, deps.lithos
+
+
+@router.get("/attention", response_class=HTMLResponse)
+async def attention_page(
+    request: Request, days: int = findings.DEFAULT_WINDOW, repo: str = "", created: str = ""
+) -> HTMLResponse:
+    deps = _deps(request)
+    board = await _board(deps.store, window(days), repo)
+    tasks, lithos_error = await _open_tasks(deps.lithos)
+    return deps.templates.TemplateResponse(
+        request,
+        "attention.html",
+        {
+            "active_view": "attention",
+            "board": board,
+            "windows": findings.WINDOWS,
+            "repo": repo,
+            "repos": [e.name for e in deps.store.entries],
+            "tasks": tasks,
+            "lithos_enabled": deps.lithos is not None,
+            "lithos_error": lithos_error,
+            "projects": {e.name: e.lithos_project for e in deps.store.entries},
+            "created": created,
+            "labels": LABELS,
+        },
+    )
+
+
+@router.get("/attention.json")
+async def attention_json(
+    request: Request, days: int = findings.DEFAULT_WINDOW, repo: str = ""
+) -> JSONResponse:
+    board = await _board(_deps(request).store, window(days), repo)
+    return JSONResponse(_jsonable(dataclasses.asdict(board)))
+
+
+@router.get("/attention/task", response_class=HTMLResponse)
+async def task_form(
+    request: Request, repo: str, metric: str, target: str, days: int = findings.DEFAULT_WINDOW
+) -> HTMLResponse:
+    deps = _deps(request)
+    entry, lithos = _task_target(deps, repo)
+    finding, review = await _subject(deps.store, entry, metric, target, window(days))
+    tasks, lithos_error = await _open_tasks(lithos)
+    proposal = draft(entry, finding, review, str(request.base_url))
+    form = {"repo": repo, "metric": metric, "target": target, "days": str(window(days))}
+    return _task_page(request, proposal, tasks.get(proposal.finding_key), lithos_error, form)
+
+
+def _task_page(
+    request: Request,
+    proposal: TaskDraft,
+    existing: TaskRef | None,
+    lithos_error: str,
+    form: dict[str, str],
+    status_code: int = 200,
+) -> HTMLResponse:
+    """The confirm form; after a failed create it keeps the operator's edits."""
+    return _deps(request).templates.TemplateResponse(
+        request,
+        "attention_task.html",
+        {
+            "active_view": "attention",
+            "draft": proposal,
+            "existing": existing,
+            "lithos_error": lithos_error,
+            "repo": form.get("repo", ""),
+            "metric": form.get("metric", ""),
+            "target": form.get("target", ""),
+            "days": form.get("days", str(findings.DEFAULT_WINDOW)),
+        },
+        status_code=status_code,
+    )
+
+
+@router.post("/attention/task")
+async def task_create(request: Request) -> Response:
+    deps = _deps(request)
+    if not same_origin(request, deps.allowed_hosts):
+        raise HTTPException(status_code=403, detail="cross-origin request refused")
+    form = await read_form(request)
+    days = window(int(form["days"]) if form.get("days", "").isdigit() else 0)
+    entry, lithos = _task_target(deps, form.get("repo", ""))
+    finding, review = await _subject(
+        deps.store, entry, form.get("metric", ""), form.get("target", ""), days
+    )
+    proposal = _confirmed(draft(entry, finding, review, str(request.base_url)), form)
+    try:
+        made = await _create_once(deps, lithos, proposal)
+    except LithosError as exc:
+        return _task_page(request, proposal, None, str(exc), form, status_code=502)
+    query = urlencode({"repo": entry.name, "days": days, "created": made.id})
+    return RedirectResponse(f"/attention?{query}", status_code=303)
+
+
+async def _create_once(deps: _Deps, lithos: LithosTasks, proposal: TaskDraft) -> TaskRef:
+    """One task per finding: overlapping submits (a double click during a slow
+    call) wait on one lock per finding and recheck before creating."""
+    async with deps.locks.setdefault(proposal.finding_key, asyncio.Lock()):
+        existing = (await lithos.open_tasks()).get(proposal.finding_key)
+        return existing or await lithos.create(proposal)
+
+
+def _confirmed(proposal: TaskDraft, form: dict[str, str]) -> TaskDraft:
+    """The draft with the operator's edits to its title and description."""
+    title = form.get("title", "").strip()[:MAX_TITLE] or proposal.title
+    description = form.get("description", "").strip()[:MAX_DESCRIPTION] or proposal.description
+    return dataclasses.replace(proposal, title=title, description=description)
+
+
+def _jsonable(value: Any) -> Any:
+    """Dataclass dicts with dates as ISO strings, for the JSON endpoint."""
+    if isinstance(value, dict):
+        return {k: _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    if isinstance(value, datetime.date):
+        return value.isoformat()
+    return value

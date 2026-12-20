@@ -30,6 +30,8 @@ class RepoEntry:
     family: str = "default"
     default_branch: str = "main"
     subdir: str = ""
+    # Lithos project slug for tasks raised from this repo's findings ("" = none).
+    lithos_project: str = ""
 
     @property
     def root(self) -> Path:

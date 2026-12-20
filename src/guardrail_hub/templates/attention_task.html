@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}New Lithos task — Guardrail Hub{% endblock %}
+{% block content %}
+<section class="hero">
+  <p class="eyebrow"><a href="/attention?{{ {'repo': repo, 'days': days} | urlencode }}">attention</a> / {{ repo }}</p>
+  <h1>New Lithos task</h1>
+  <p class="muted">For <code>{{ target }}</code> ({{ metric }}) in project
+    <code>{{ draft.project }}</code>. Edit the title and description, then create the task.</p>
+</section>
+
+{% if lithos_error %}<p class="banner banner-warning">Lithos is unavailable: {{ lithos_error }}</p>{% endif %}
+
+<section class="panel">
+  {% if existing %}
+  <p>An open Lithos task already covers this finding: <code>{{ existing.id }}</code> {{ existing.title }}</p>
+  <p><a href="/attention?{{ {'repo': repo, 'days': days} | urlencode }}">Back to Attention</a></p>
+  {% else %}
+  <form class="task-form" method="post" action="/attention/task">
+    <input type="hidden" name="repo" value="{{ repo }}">
+    <input type="hidden" name="metric" value="{{ metric }}">
+    <input type="hidden" name="target" value="{{ target }}">
+    <input type="hidden" name="days" value="{{ days }}">
+    <label for="task-title">Title</label>
+    <input id="task-title" name="title" maxlength="200" required value="{{ draft.title }}">
+    <label for="task-description">Description</label>
+    <textarea id="task-description" name="description" rows="16">{{ draft.description }}</textarea>
+    <p class="muted">Tags: <code>project:{{ draft.project }}</code>, <code>guardrail-finding</code>{% for tag in draft.tags %}, <code>{{ tag }}</code>{% endfor %}.
+      The task records this finding, so the hub links to it instead of offering a duplicate.</p>
+    <div class="form-actions">
+      <button type="submit"{% if lithos_error %} disabled{% endif %}>Create Lithos task</button>
+      <a href="/attention?{{ {'repo': repo, 'days': days} | urlencode }}">Cancel</a>
+    </div>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}
