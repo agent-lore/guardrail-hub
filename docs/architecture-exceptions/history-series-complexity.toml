@@ -1,0 +1,5 @@
+metric = "function_complexity"
+target = "guardrail_hub.history.series"
+limit = 17
+reason = "One chart-shaped dict literal: each key is a single comprehension over the same points, and the only conditions are a missing timestamp and whether a value was measured. The count is comprehensions, not paths through the function. Building the keys in separate functions would spread one wire shape, which the charts read as a whole, over several places. The headroom is for a further key, one comprehension each."
+review = "Lithos task 5c51d09f; revisit when a key needs logic of its own beyond one comprehension, or complexity passes 17."
