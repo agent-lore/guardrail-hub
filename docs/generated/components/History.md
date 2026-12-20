@@ -14,11 +14,11 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 | `guardrail_hub.archmap` | XS | 1 | 1 |
 | `guardrail_hub.budget_ledger` | S | 0 | 4 |
 | `guardrail_hub.coupling` | XS | 0 | 1 |
-| `guardrail_hub.findings` | M | 6 | 7 |
+| `guardrail_hub.findings` | M | 7 | 8 |
 | `guardrail_hub.history` | S | 0 | 9 |
 | `guardrail_hub.hotspots` | S | 0 | 2 |
 | `guardrail_hub.measure` | M | 0 | 4 |
-| `guardrail_hub.review` | S | 0 | 6 |
+| `guardrail_hub.review` | S | 0 | 8 |
 
 ## Public API
 
@@ -48,6 +48,8 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 - def `attention_board` — The fleet's findings for one window, each section ranked.
 - class `RepoSummary` — What an overview card says about a repo's findings (default window).
 - def `summarize` — Unaccepted findings new or worse in the default window, and exceptions at risk.
+- class `Coverage` — Which commit a repo's findings describe, so an incomplete answer never looks clean.
+- def `coverage`
 - def `find` — One finding by its fleet key (``repo|metric|target``).
 
 ### `guardrail_hub.history`
@@ -76,6 +78,8 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 - def `verify_source`
 - def `read_revision`
 - def `previous_revision` — The mainline commit ``sha`` is naturally compared with ("" = none).
+- def `first_parent` — The commit before ``sha`` on the mainline ("" = none): what ``sha`` itself changed.
+- def `untouched_warning` — Why a monorepo commit shows no change here: it did not touch this project.
 - def `compare` — Compare two revisions; an empty ``base`` means "the one before ``head``".
 - def `current_report` — Current violations/evidence without claiming a historical improvement.
 

@@ -766,3 +766,22 @@ details > summary {
 .picker-help {
   margin: 0.5rem 0 0;
 }
+
+/* An accepted finding's decision: the badge opens to its reason and review trigger. */
+.attention-table details.decision {
+  max-width: 28rem;
+}
+
+.attention-table details.decision > summary .state {
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+
+.attention-table details.decision[open] > summary {
+  margin-bottom: 0.35rem;
+}
+
+.attention-table details.decision p {
+  margin: 0 0 0.35rem;
+  white-space: normal;
+}

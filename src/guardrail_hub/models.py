@@ -17,8 +17,9 @@ BudgetLevel = Literal["ok", "tight", "breach", "unknown"]
 DriftStatus = Literal["same", "differs", "missing", "extra", "error"]
 
 
-# "Title (#123)" (GitHub squash) or "Merge pull request #123 from ..." (merge commit).
-_PR_REFERENCE = re.compile(r"(?:\(#|pull request #)(\d+)")
+# "Title (#123)" (GitHub squash: the trailing suffix only, so a title that cites
+# another PR still names its own) or "Merge pull request #123 from ..." (merge commit).
+_PR_REFERENCE = re.compile(r"^Merge pull request #(?P<merge>\d+)\b|\(#(?P<squash>\d+)\)\s*$")
 
 
 @dataclass(frozen=True)
@@ -89,7 +90,7 @@ class MainlineCommit:
     def pr(self) -> str:
         """The pull request a squash or merge commit names (``#123``), or ""."""
         match = _PR_REFERENCE.search(self.subject)
-        return f"#{match.group(1)}" if match else ""
+        return f"#{match['merge'] or match['squash']}" if match else ""
 
 
 @dataclass(frozen=True)

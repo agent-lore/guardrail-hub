@@ -9,7 +9,7 @@ cache and runs in worker threads so one slow ``git`` never blocks the loop.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -86,6 +86,22 @@ def _worst_level(snapshot: RepoSnapshot) -> str:
     ):
         return "review"
     return next((level for level in order if level in levels), "unknown")
+
+
+_GATES = (("enforce_new", "new"), ("enforce_worsened", "worse"), ("enforce_new_edges", "edges"))
+
+
+def _gates(snapshot: RepoSnapshot) -> list[tuple[str, bool]]:
+    """Each changed-code gate and whether it blocks. A hub measurement carries the
+    policy read at its commit; a committed snapshot may predate today's toml,
+    so that is read instead (as ``RepoStore.quality`` does)."""
+    if snapshot.source == "hub":
+        review = (snapshot.metrics or {}).get("review", {})
+    else:
+        review = snapshot.architecture.get("review", {})
+    if not isinstance(review, Mapping):
+        review = {}
+    return [(label, bool(review.get(key))) for key, label in _GATES]
 
 
 def _measure_and_warm(store: RepoStore, name: str | None = None) -> None:
@@ -194,6 +210,7 @@ def create_app(
                 "families": families,
                 "extract": extract,
                 "worst_level": _worst_level,
+                "gates": _gates,
                 "summaries": await _summaries(store),
             },
         )
@@ -225,6 +242,7 @@ def create_app(
                 "hotspots": hotspots[:10],
                 "quality": quality,
                 "findings": await asyncio.to_thread(store.repo_findings, entry),
+                "coverage": await asyncio.to_thread(store.findings_coverage, entry),
                 "history_points": points,
                 "coupling": coupling,
                 "ledger": list(reversed(ledger))[:10],
@@ -346,9 +364,8 @@ def create_app(
     async def _comparison(name: str, base: str, head: str) -> tuple[dict, tuple]:
         entry = _entry_or_404(name)
         points = await asyncio.to_thread(store.history, entry)
-        head = head or entry.default_branch
-        # No base named: the store compares with the commit before head —
-        # never head itself, which would report "no changes" about nothing.
+        # No head named: the default branch. No base named: the store picks
+        # the revision before head, never head itself.
         result = await asyncio.to_thread(store.comparison, entry, base, head)
         return result, points
 
@@ -364,6 +381,7 @@ def create_app(
                 "active_view": "overview",
                 "repo_name": name,
                 "comparison": result,
+                "chosen": {"base": base, "head": head},
                 "points": points,
                 "commits": await asyncio.to_thread(store.mainline_commits, _entry_or_404(name)),
             },

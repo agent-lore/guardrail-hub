@@ -37,11 +37,10 @@
         {% if not summary.current %}<span class="muted">· newest commit not measured yet</span>{% endif %}
       </p>
       {% endif %}
-      {% set review = snapshot.metrics.get("review", {}) %}
       <p class="card-gates" title="Changed-code gates (docs/architecture.toml [review]): on blocks the PR, off only reports">
         <span class="muted">gates</span>
-        {% for key, label in [("enforce_new", "new"), ("enforce_worsened", "worse"), ("enforce_new_edges", "edges")] %}
-          <span class="gate gate-{{ 'on' if review.get(key) else 'off' }}">{{ label }}</span>
+        {% for label, on in gates(snapshot) %}
+          <span class="gate gate-{{ 'on' if on else 'off' }}">{{ label }}</span>
         {% endfor %}
       </p>
       <div class="repo-card-foot">

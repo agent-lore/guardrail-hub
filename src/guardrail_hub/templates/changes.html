@@ -6,15 +6,20 @@
 </section>
 <section class="panel">
 <form method="get">
-  <label>Base <input name="base" list="commits" value="{{ comparison.base }}" required></label>
-  <label>Head <input name="head" list="commits" value="{{ comparison.head }}" required></label>
+  <label>Base <input name="base" list="commits" value="{{ chosen.base }}" placeholder="the commit before head"></label>
+  <label>Head <input name="head" list="commits" value="{{ chosen.head }}" placeholder="the default branch"></label>
   {% set borrowed = {} %}{% for point in points %}{% if point.borrowed_config %}{% set _ = borrowed.update({point.sha: point.borrowed_config}) %}{% endif %}{% endfor %}
   <datalist id="commits">{% for c in commits %}<option value="{{ c.sha }}">{{ c.pr ~ " " if c.pr else "" }}{{ c.subject }} · {{ c.date }}{% if borrowed.get(c.sha) %} · config from {{ borrowed[c.sha][:12] }}{% endif %}</option>{% endfor %}</datalist>
   <button type="submit">Compare</button>
-  <p class="muted picker-help">Type a commit, a branch, or a pull request number such as <code>#123</code>. Without a base the head is compared with the commit before it, and the head defaults to the default branch, so the page opens on the last merged change.</p>
+  <p class="muted picker-help">Type a commit, a branch, or a pull request number such as <code>#123</code>. Without a head the page opens on the default branch's last change to this project; a head you choose is compared with the commit before it, unless you also choose a base.</p>
 </form>
-{% set head_commit = commits | selectattr("sha", "equalto", comparison.head) | first %}
-{% if head_commit %}<p class="muted">Head: {{ head_commit.pr ~ " " if head_commit.pr else "" }}{{ head_commit.subject }} ({{ head_commit.date }})</p>{% endif %}
+{% macro described(sha) -%}
+{%- set c = commits | selectattr("sha", "equalto", sha) | first -%}
+<code>{{ sha[:12] }}</code>{% if c %} {{ c.pr ~ " " if c.pr else "" }}{{ c.subject }} ({{ c.date }}){% endif %}
+{%- endmacro %}
+{% if comparison.base and comparison.head and not comparison.error %}
+<p class="muted resolved">Comparing base {{ described(comparison.base) }}{% if not chosen.base %} <span class="muted">(chosen for you)</span>{% endif %}<br>with head {{ described(comparison.head) }}</p>
+{% endif %}
 </section>
 {% if comparison.error %}
 <div class="banner banner-warning">Comparison unavailable: {{ comparison.error }}</div>

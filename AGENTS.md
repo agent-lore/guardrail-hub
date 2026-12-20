@@ -27,7 +27,9 @@ Two jobs, two surfaces:
    offenders, ranked, each with a "Create task" action that files a Lithos
    task (see "Lithos tasks" below). `guardrail-hub findings [--repo R]
    [--new] [--since 30d] [--json]` lists the same ranked findings in a
-   terminal.
+   terminal; it exits 3, naming each repo on stderr, when a repo is
+   unmeasured, behind its newest commit, or has a policy that cannot be
+   applied, so an incomplete answer never reads as a clean one.
 
 ## Done Criteria (all must be green)
 

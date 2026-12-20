@@ -11,6 +11,9 @@ from typing import Any
 
 from guardrail_hub.errors import GuardrailHubError
 
+# `findings` answered, but not for every repo's newest commit (2 is argparse's usage error).
+_INCOMPLETE = 3
+
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="guardrail-hub", description=__doc__)
@@ -51,7 +54,12 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     measure.add_argument("--force", action="store_true", help="re-measure cached commits too")
 
-    found = sub.add_parser("findings", help="findings at each tip, ranked, from hub measurements")
+    found = sub.add_parser(
+        "findings",
+        help="findings at each tip, ranked, from hub measurements",
+        epilog=f"Exit status {_INCOMPLETE} when any repo's findings are incomplete: not measured, "
+        + "behind its newest commit, or its policy cannot be applied (each is named on stderr).",
+    )
     found.add_argument("--config", type=Path, default=None, help="explicit config path")
     found.add_argument("--repo", default=None, help="limit to one registered repo")
     found.add_argument(
@@ -152,13 +160,24 @@ def _cmd_findings(args: argparse.Namespace) -> int:
         raise GuardrailHubError(f"repo {args.repo!r} is not in the registry")
     if not config.measure.enabled:
         raise GuardrailHubError("findings need hub measurement ([measure] is disabled)")
-    rows = RepoStore(config).fleet_findings(args.repo, args.since, new_only=args.new)
-    sys.stdout.write(_findings_json(rows) if args.json else _findings_text(rows))
-    return 0
+    rows, covered = RepoStore(config).fleet_findings(args.repo, args.since, new_only=args.new)
+    incomplete = [c for c in covered if not c.complete]
+    if args.json:
+        sys.stdout.write(_findings_json(rows, covered))
+    else:
+        sys.stdout.write(_findings_text(rows))
+    for c in incomplete:
+        sys.stderr.write(f"guardrail-hub: {c.repo}: {c.describe()}\n")
+    return _INCOMPLETE if incomplete else 0
 
 
-def _findings_json(rows: list[Any]) -> str:
-    return json.dumps([dataclasses.asdict(f) for f in rows], default=str, indent=2) + "\n"
+def _findings_json(rows: list[Any], covered: list[Any]) -> str:
+    document = {
+        "complete": all(c.complete for c in covered),
+        "repos": [{**dataclasses.asdict(c), "note": c.describe()} for c in covered],
+        "findings": [dataclasses.asdict(f) for f in rows],
+    }
+    return json.dumps(document, default=str, indent=2) + "\n"
 
 
 def _findings_text(rows: list[Any]) -> str:

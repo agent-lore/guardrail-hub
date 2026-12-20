@@ -123,6 +123,24 @@ def previous_revision(entry: RepoEntry, sha: str, path: str = "") -> str:
     return commits[0][0] if len(commits) == 2 else ""
 
 
+def first_parent(entry: RepoEntry, sha: str) -> str:
+    """The commit before ``sha`` on the mainline ("" = none): what ``sha`` itself changed."""
+    try:
+        return gitio.resolve_commit(entry.path, f"{sha}^")
+    except RepoAccessError:
+        return ""
+
+
+def untouched_warning(entry: RepoEntry, sha: str) -> str:
+    """Why a monorepo commit shows no change here: it did not touch this project."""
+    if not entry.subdir:
+        return ""
+    newest = gitio.first_parent_commits(entry.path, sha, entry.subdir, 1)
+    if newest and newest[-1][0] == sha:
+        return ""
+    return f"{sha[:12]} did not change {entry.subdir}/, so it changes nothing measured here."
+
+
 def _borrowed_warnings(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     return [
         f"The {side} revision {rev['sha'][:12]} predates the kit; it was measured with the "

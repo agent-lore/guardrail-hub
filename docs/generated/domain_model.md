@@ -13,6 +13,14 @@ classDiagram
     +behind tuple[str, ...]
     +errors tuple[tuple[str, str], ...]
   }
+  class Coverage {
+    +repo str
+    +state CoverageState
+    +measured str
+    +measured_date datetime.date | None
+    +head str
+    +error str
+  }
   class ExceptionReview {
     +repo str
     +metric str
@@ -41,6 +49,8 @@ classDiagram
     +trend tuple[int | None, ...]
     +churn float
     +score float
+    +reason str
+    +review str
   }
   class FindingHistory {
     +repo str

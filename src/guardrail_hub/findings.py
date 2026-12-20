@@ -85,6 +85,9 @@ class Finding:
     trend: tuple[int | None, ...]
     churn: float
     score: float
+    # The accepted exception's own words (empty when there is none).
+    reason: str = ""
+    review: str = ""
 
     @property
     def key(self) -> str:
@@ -304,6 +307,8 @@ def _finding(ctx: _Context, identity: Identity, status: Status, since: int) -> F
         trend=series[ctx.base :],
         churn=churn,
         score=score(over, churn, (ctx.today - since_date).days, accepted),
+        reason=str(exc.get("reason", "")),
+        review=str(exc.get("review", "")),
     )
 
 
@@ -481,6 +486,45 @@ def summarize(history: FindingHistory, today: datetime.date) -> RepoSummary:
         near_limit=states.count("near_limit"),
         current=history.current,
     )
+
+
+CoverageState = Literal["current", "behind", "unmeasured", "invalid"]
+
+
+@dataclass(frozen=True)
+class Coverage:
+    """Which commit a repo's findings describe, so an incomplete answer never looks clean."""
+
+    repo: str
+    state: CoverageState
+    measured: str = ""  # the newest measured commit the findings describe
+    measured_date: datetime.date | None = None
+    head: str = ""  # the newest mainline commit
+    error: str = ""
+
+    @property
+    def complete(self) -> bool:
+        return self.state == "current"
+
+    def describe(self) -> str:
+        """One line on why the answer is incomplete ("" when it is complete)."""
+        return {
+            "current": "",
+            "behind": f"findings describe {self.measured[:12]} ({self.measured_date}); "
+            + f"the newest commit {self.head[:12]} is not measured yet",
+            "unmeasured": "no hub measurement yet: run `guardrail-hub measure`",
+            "invalid": f"the policy cannot be applied, so nothing is counted: {self.error}",
+        }[self.state]
+
+
+def coverage(repo: str, history: FindingHistory | None) -> Coverage:
+    if history is None:
+        return Coverage(repo, "unmeasured")
+    sha, date = history.commits[-1]
+    state: CoverageState = (
+        "invalid" if history.error else "current" if history.current else "behind"
+    )
+    return Coverage(repo, state, sha, date, history.head or sha, history.error)
 
 
 def find(board_findings: Iterable[Finding], key: str) -> Finding | None:
