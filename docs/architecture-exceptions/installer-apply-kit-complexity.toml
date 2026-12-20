@@ -1,5 +1,5 @@
 metric = "function_complexity"
 target = "guardrail_hub.installer.apply_kit"
 limit = 19
-reason = "A linear install script: validate the target, detect the project, refuse to overwrite, write the files, build the report. Each step happens once, in order, and most branches are guard clauses that raise. Extracting the steps would give several functions with one caller each, and a report builder that takes six values. The Python/C++ fork in the detection step is the one real seam, and with two languages it is five lines."
+reason = "A linear install script: validate the target, detect the project, refuse to overwrite, write the files, build the report. Each step happens once, in order, and most branches are guard clauses that raise. Extracting the steps would give several functions with one caller each, and a report builder that takes six values. The Python/C++ fork in the detection step is the one real seam; with two languages it is one if/else."
 review = "Lithos task b605c1f7; revisit when a third language is added (the language fork then becomes its own function), or complexity passes 19."
