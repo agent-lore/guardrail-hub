@@ -123,9 +123,14 @@ def _iso(date: datetime.date | None) -> str | None:
 
 
 def completeness(covered: Sequence[Coverage]) -> Payload:
-    """Whether an answer covers every repo's newest commit, and which repos it does not."""
+    """Which commit of each repo an answer describes, and which repos are not current.
+
+    ``measured`` names every queried repo, rows or not, so a caller can tell
+    that the ranked set changed between two pages or since a detail call.
+    """
     return {
         "complete": all(c.complete for c in covered),
+        "measured": {c.repo: c.measured for c in covered},
         "not_current": [coverage_payload(c) for c in covered if not c.complete],
     }
 
@@ -167,8 +172,12 @@ def finding_detail(finding: Finding, lithos: LithosView) -> Payload:
 
 
 def cluster_row(cluster: Cluster, lithos: LithosView) -> Payload:
-    """One cluster as the work queue lists it."""
-    worst, keys = cluster.worst, [f.key for f in cluster.open]
+    """One cluster as the work queue lists it.
+
+    Tasks and decisions count for every finding in the file, accepted ones
+    included: someone working on any of them is working in this file.
+    """
+    worst, keys = cluster.worst, [f.key for f in cluster.findings]
     return {
         "repo": cluster.repo,
         "cluster": cluster.id,
@@ -284,6 +293,16 @@ def finding_counts(rows: Sequence[Finding]) -> Payload:
         "new": sum(f.status == "new" for f in open_rows),
         "worsened": sum(f.status == "worsened" for f in open_rows),
         "marginal": sum(triage.marginal(f) for f in open_rows),
+    }
+
+
+def kit_source(status: RepoStatus) -> Payload:
+    """The checkout a kit comparison read: the hub's clone, or a working copy as it stands."""
+    return {
+        "managed": status.managed,
+        "branch": status.branch,
+        "head": status.head_sha,
+        "dirty": status.dirty,
     }
 
 

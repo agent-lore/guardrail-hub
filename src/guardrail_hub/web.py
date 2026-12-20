@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -459,12 +460,22 @@ def serve(config_path: Path | None = None, host: str | None = None, port: int | 
     """Load config and run the dashboard under uvicorn (blocking)."""
     import uvicorn
 
-    config = load_config(config_path)
+    config = bound(load_config(config_path), host, port)
     configure_logging(config.log_level)
     uvicorn.run(
-        create_app(config),
-        host=host or config.server.host,
-        port=port or config.server.port,
-        log_config=None,
+        create_app(config), host=config.server.host, port=config.server.port, log_config=None
     )
     return 0
+
+
+def bound(config: HubConfig, host: str | None, port: int | None) -> HubConfig:
+    """``config`` with the command line's address in place of its own.
+
+    The app must be built from the address it is served at: its same-origin
+    check, the MCP endpoint's host check and the links in its answers all
+    come from ``config.server``.
+    """
+    server = replace(
+        config.server, host=host or config.server.host, port=port or config.server.port
+    )
+    return replace(config, server=server)

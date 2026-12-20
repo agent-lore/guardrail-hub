@@ -14,6 +14,7 @@ The hub measures the **default branch** of each registered repo. It never sees y
 |---|---|
 | `complete` | `false` when any repo in the answer is not `current` |
 | `not_current` | those repos, each with `state` and a `note` saying why |
+| `measured` | in list answers: the commit each queried repo's rows describe. If it changes between two pages, start the list again |
 | `coverage.state` | `current`; `behind` (the newest commit is not measured yet, try again shortly); `unmeasured` (nothing measured); `invalid` (the repo's policy cannot be applied, so nothing is counted) |
 | `lithos.state` | `ok`; `unavailable` (Lithos could not be asked); `disabled` (the hub has no Lithos configured) |
 
@@ -41,7 +42,7 @@ Ranked clusters. Page with `next_offset` until it is `null`.
 | `score` | rank: how far over, times how busy the code is, times how recent |
 | `worst` | the finding that sets the rank |
 | `open_findings`, `accepted_findings`, `targets` | size of the cluster |
-| `open_tasks`, `prior_decisions` | what Lithos holds for its findings (`null`: unknown) |
+| `open_tasks`, `prior_decisions` | what Lithos holds for any finding in the file, accepted ones included (`null`: unknown) |
 
 `below_floor` counts the clusters left out.
 
@@ -76,11 +77,11 @@ Every exception at the tip with `state`: `ok`, `lapsed`, `near_limit`, `retired`
 
 ## repo_policy(repo)
 
-`limits` (thresholds), `gates` (`enforce_new`, `enforce_worsened`, `enforce_new_edges`: what blocks a pull request there), `policies`, `budgets`, and `kit`: the canonical and installed kit versions and `drifted_files`. Drifted kit files are fixed by re-applying the kit, never by editing them.
+`limits` (thresholds), `gates` (`enforce_new`, `enforce_worsened`, `enforce_new_edges`: what blocks a pull request there), `policies`, `budgets`, and `kit`: the canonical and installed kit versions and `drifted_files`. Drifted kit files are fixed by re-applying the kit, never by editing them. The kit is read from the hub's checkout as it stands, not from the measured commit: `kit.read_from` gives its `branch`, `head` and whether it is `dirty`, and when `managed` is false that is someone's working copy, so drift there may be an unmerged branch.
 
-## get_source(repo, path, start=1, limit=400)
+## get_source(repo, path, revision="", start=1, limit=400)
 
-Lines of a text file at the measured commit (`revision` in the answer), at most 1000 a call. If `coverage` is `unmeasured` the hub has no measurement and the file comes from the default branch instead. Paths are relative to the project root; anything outside it is refused. Use it to read; make changes in a checkout.
+Lines of a text file at one commit, at most 1000 a call. Pass `source.path` and `source.revision` from `get_cluster`, on every page, so you read the code its findings describe. `measured` in the answer is the commit the hub describes now: if it differs from `revision`, the hub has moved on, so fetch the cluster again before deciding. With no `revision` you get the measured commit; if `coverage` is `unmeasured`, the default branch. Paths are relative to the project root; anything outside it is refused. Use it to read; make changes in a checkout.
 
 ## Errors
 

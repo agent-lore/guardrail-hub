@@ -36,7 +36,7 @@ from guardrail_hub.lithos_tasks import (
 from guardrail_hub.mcp_answers import LITHOS_RETRY_S, LithosReader
 from guardrail_hub.models import RepoEntry
 from guardrail_hub.store import RepoStore
-from guardrail_hub.web import create_app
+from guardrail_hub.web import create_app, serve
 from guardrail_hub.web_mcp import HubTools, hub_url
 
 # Eleven branches: complexity 12, accepted below by an exception at its limit.
@@ -157,6 +157,30 @@ async def test_the_queue_is_one_cluster_per_file_ranked_worst_first(hub: Hub) ->
     assert (core["band"], core["status"]) == ("act", "new")
     assert (core["open_tasks"], core["prior_decisions"]) == (0, 0)
     assert (queue["total"], queue["next_offset"], queue["below_floor"]) == (2, None, 0)
+
+
+async def test_every_list_names_the_commit_it_describes_rows_or_not(hub: Hub) -> None:
+    queue = await hub.tools.work_queue()
+    nothing = await hub.tools.list_findings(path_prefix="src/other/")
+    exceptions = await hub.tools.list_exceptions()
+
+    assert nothing["findings"] == []
+    for answer in (queue, nothing, exceptions):
+        assert answer["measured"] == {"mini": hub.head}
+
+
+async def test_a_task_on_an_accepted_finding_still_marks_its_file_as_being_worked_on(
+    hub: Hub,
+) -> None:
+    accepted = "mini|function_complexity|mini.core.route"
+    hub.lithos.existing[accepted] = TaskRef(id="t-7", title="Revisit the route exception")
+    hub.lithos.decided[accepted] = Decision("t-2", "Accept route", "decision: accept", "2026-12-01")
+
+    core = (await hub.tools.work_queue())["clusters"][0]
+
+    assert (core["cluster"], core["worst"]["target"]) == (CORE, "mini.core.sprawl")
+    assert (core["open_tasks"], core["prior_decisions"]) == (1, 1)
+    assert core["open_findings"] == 2  # ranking still ignores the accepted finding
 
 
 async def test_the_queue_pages(hub: Hub) -> None:
@@ -308,6 +332,21 @@ async def test_policy_names_the_thresholds_gates_and_kit_state(hub: Hub) -> None
     assert policy["exceptions"] == 1
     assert policy["kit"]["canonical"]
     assert policy["kit"]["drifted_files"]  # the fixture repo never had the kit applied
+    assert policy["kit"]["read_from"] == {
+        "managed": False,
+        "branch": "main",
+        "head": hub.head,
+        "dirty": False,
+    }
+
+
+async def test_kit_state_read_from_an_edited_working_copy_says_so(hub: Hub) -> None:
+    (hub.repo / "src/mini/scratch.py").write_text("X = 1\n")  # uncommitted
+
+    policy = await hub.tools.repo_policy("mini")
+
+    assert policy["coverage"]["measured"] == hub.head
+    assert policy["kit"]["read_from"]["dirty"] is True
 
 
 async def test_source_is_read_at_the_measured_commit_in_bounded_slices(hub: Hub) -> None:
@@ -325,6 +364,31 @@ async def test_source_is_read_at_the_measured_commit_in_bounded_slices(hub: Hub)
 async def test_source_outside_the_project_is_refused_with_a_reason(hub: Hub, path: str) -> None:
     with pytest.raises(ToolError, match="cannot read"):
         await hub.tools.get_source("mini", path)
+
+
+async def test_source_stays_at_the_cluster_s_revision_when_the_hub_measures_a_newer_one(
+    hub: Hub,
+) -> None:
+    cluster = await hub.tools.get_cluster("mini", CORE)
+    commit_files(hub.repo, {CORE: "# rewritten since\n"}, "rewrite")
+    newer = git(hub.repo, "rev-parse", "HEAD").strip()
+    hub.store.backfill()  # the hub now describes the rewrite
+
+    pinned = await hub.tools.get_source("mini", **cluster["source"], limit=1)
+    second_page = await hub.tools.get_source("mini", **cluster["source"], start=2, limit=1)
+    unpinned = await hub.tools.get_source("mini", CORE)
+
+    assert pinned["text"] == "def route(x: int) -> int:"  # the code the findings describe
+    assert second_page["text"] == "    if x == 0:"
+    assert (pinned["revision"], pinned["measured"]) == (hub.head, newer)  # and it says so
+    assert (unpinned["revision"], unpinned["text"]) == (newer, "# rewritten since")
+
+
+async def test_a_revision_the_repo_does_not_have_is_refused(hub: Hub) -> None:
+    with pytest.raises(ToolError, match="cannot read"):
+        await hub.tools.get_source("mini", CORE, revision="f" * 40)
+    with pytest.raises(ToolError, match="invalid revision"):
+        await hub.tools.get_source("mini", CORE, revision="--output=/tmp/x")
 
 
 async def test_a_binary_file_is_refused_as_not_text(hub: Hub) -> None:
@@ -490,6 +554,23 @@ def test_the_dashboard_still_serves_beside_the_endpoint(hub: Hub) -> None:
     with _client(hub) as client:
         assert client.get("/health").json()["ok"] is True
         assert client.get("/attention").status_code == 200
+
+
+def test_serve_builds_the_app_for_the_address_given_on_the_command_line(
+    hub: Hub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    served: dict[str, Any] = {}
+    monkeypatch.setattr("guardrail_hub.web.load_config", lambda path: hub.config)
+    monkeypatch.setattr("guardrail_hub.web.RepoStore", lambda config: hub.store)
+    monkeypatch.setattr("guardrail_hub.web.McpLithosTasks", lambda config: hub.lithos)
+    monkeypatch.setattr("uvicorn.run", lambda app, **options: served.update(app=app, **options))
+
+    assert serve(host="0.0.0.0", port=8700) == 0
+
+    assert (served["host"], served["port"]) == ("0.0.0.0", 8700)
+    # Reached by a network name, on the overridden port: not refused as a foreign host.
+    with TestClient(served["app"], base_url="http://hub.test:8700") as client:
+        assert _rpc(client, "tools/list").status_code == 200
 
 
 def test_links_name_this_machine_when_the_hub_listens_on_every_interface(

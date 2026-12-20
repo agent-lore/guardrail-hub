@@ -50,6 +50,7 @@ from guardrail_hub.mcp_answers import (
     exception_rows,
     finding_detail,
     finding_row,
+    kit_source,
     module_evidence,
     paged,
     policy_payload,
@@ -408,10 +409,14 @@ class HubTools:
         `enforce_new_edges`: a new cross-component dependency). `kit` compares
         the repo's vendored guardrail kit with the hub's canonical one:
         `drifted_files` lists kit files that differ, which are fixed by
-        re-applying the kit, never by editing them.
+        re-applying the kit, never by editing them. The kit is read from the
+        hub's checkout as it stands (`kit.read_from`), not from the measured
+        commit: when `managed` is false that is a working copy, on whatever
+        branch it is parked, uncommitted edits (`dirty`) included.
         """
         evidence = await self._evidence(repo, findings.DEFAULT_WINDOW)
         report = await asyncio.to_thread(compare_repo, evidence.entry)
+        snapshot = await asyncio.to_thread(self._store.snapshot, evidence.entry)
         tip = evidence.history.tip if evidence.history is not None else {}
         return {
             "repo": repo,
@@ -424,24 +429,33 @@ class HubTools:
                 "drifted_files": [
                     f.path for f in report.files if f.status not in ("same", "extra")
                 ],
+                "read_from": kit_source(snapshot.status),
             },
         }
 
     async def get_source(
-        self, repo: str, path: str, start: int = 1, limit: int = DEFAULT_SOURCE_LINES
+        self,
+        repo: str,
+        path: str,
+        revision: str = "",
+        start: int = 1,
+        limit: int = DEFAULT_SOURCE_LINES,
     ) -> Payload:
-        """A file of a repo, as it was at the commit the findings describe.
+        """A file of a repo at one commit: the code a finding's numbers were taken from.
 
         Lines `start` to `start + limit - 1` (at most 1000 a call) of `path`,
-        relative to the project root, at the measured commit: the code the
-        numbers were taken from, even if your checkout has moved on. For a repo
-        the hub has not measured (`coverage` is `unmeasured`) it is the default
-        branch instead. To change the code, work in a checkout of the repo;
-        this is for reading.
+        relative to the project root, at `revision`. Pass the `source.revision`
+        that `get_cluster` returned, on every page, so the code you read is the
+        code its findings describe even if the hub measures a newer commit
+        meanwhile. `measured` is the commit the hub's findings describe now:
+        when it differs from `revision`, fetch the cluster again before
+        deciding. With no `revision` you get the measured commit (the default
+        branch for a repo that is `unmeasured`). To change the code, work in a
+        checkout of the repo; this is for reading.
         """
         entry = self._entry(repo)
         covered = await asyncio.to_thread(self._store.findings_coverage, entry)
-        revision = covered.measured or entry.default_branch
+        revision = revision or covered.measured or entry.default_branch
         try:
             text = await asyncio.to_thread(self._store.revision_file, entry, revision, path)
         except RepoAccessError as exc:
@@ -455,6 +469,7 @@ class HubTools:
             "repo": repo,
             "path": path,
             "revision": revision,
+            "measured": covered.measured,
             "coverage": covered.state,
             "start": first,
             "end": first + len(chunk) - 1,

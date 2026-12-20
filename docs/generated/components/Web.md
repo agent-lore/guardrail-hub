@@ -11,8 +11,8 @@ FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, the 
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
-| `guardrail_hub.mcp_answers` | M | 2 | 13 |
-| `guardrail_hub.web` | M | 0 | 2 |
+| `guardrail_hub.mcp_answers` | M | 2 | 14 |
+| `guardrail_hub.web` | M | 0 | 3 |
 | `guardrail_hub.web_attention` | M | 0 | 10 |
 | `guardrail_hub.web_mcp` | M | 1 | 4 |
 
@@ -22,7 +22,7 @@ FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, the 
 - class `LithosView` — The open tasks and recorded decisions about findings, or why they are unknown.
 - class `LithosReader` — Asks Lithos what it holds about findings, and backs off after an outage.
 - def `coverage_payload`
-- def `completeness` — Whether an answer covers every repo's newest commit, and which repos it does not.
+- def `completeness` — Which commit of each repo an answer describes, and which repos are not current.
 - def `finding_row` — One finding without its history: what a list shows.
 - def `finding_detail` — One finding with its history, its exception and what Lithos holds about it.
 - def `cluster_row` — One cluster as the work queue lists it.
@@ -32,12 +32,14 @@ FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, the 
 - def `dependency_evidence` — The imports behind each named dependency ("Source -> Target").
 - def `exception_rows` — Every accepted exception at the tip, the ones needing a decision first.
 - def `finding_counts` — How many findings are open, and how many of those are new, worse or marginal.
+- def `kit_source` — The checkout a kit comparison read: the hub's clone, or a working copy as it stands.
 - def `checkout_payload` — How fresh the hub's copy of a repo is: findings are current as of this fetch.
 - def `repo_status` — One repo's line in ``fleet_status`` (the tool adds its checkout).
 
 ### `guardrail_hub.web`
 - def `create_app`
 - def `serve` — Load config and run the dashboard under uvicorn (blocking).
+- def `bound` — ``config`` with the command line's address in place of its own.
 
 ### `guardrail_hub.web_attention`
 - def `window` — A supported window; anything else falls back to the default.

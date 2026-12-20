@@ -1,7 +1,7 @@
 ---
 name: guardrails
 description: |
-  Use when deciding what to do about an architecture guardrail finding (a function or module over a length or complexity threshold, or a new cross-component dependency), when a pull request is blocked by the Quality review, or when triaging findings across repos through the guardrail hub's MCP tools. Covers the judgment call (refactor along a real seam, accept with an exception file, or leave it), the vendored kit's commands, exception files, safe refactoring, and recording the decision.
+  Use when deciding what to do about an architecture guardrail finding (a function or module over a length or complexity threshold, or a new cross-component dependency), when a pull request is blocked in CI by the Quality review (the quality gate, `make metrics-diff CHECK=1`), or when triaging findings across repos through the guardrail hub's MCP tools. Covers the judgment call (refactor along a real seam, accept with an exception file, or leave it), the vendored kit's commands, exception files, safe refactoring, and recording the decision.
 ---
 
 # Guardrails
@@ -58,7 +58,7 @@ Clusters below the triage floor (standing, within 25% of the threshold) are not 
 
 `get_cluster(repo, cluster)` returns each finding with its trend and the commit it dates from, the module's size, component and tier, which modules import it, its churn (`hotspot`), what it changes together with (`co_changes`), existing exceptions, the repo's `policy.gates`, and `prior_decision` per finding.
 
-Then read the code itself, its tests, and `git log -p` for the file. The numbers say where to look, not what to do.
+Then read the code itself, its tests, and `git log -p` for the file. When reading through the hub, pass the cluster's `source.revision` to `get_source` so the code is the code the findings describe. The numbers say where to look, not what to do.
 
 ### 4. Decide, and say why
 
@@ -91,6 +91,8 @@ make check                  # lint, types, tests
 make diagrams               # regenerate docs/generated/; commit if it changed
 make metrics-diff CHECK=1   # the same comparison CI makes
 ```
+
+If a check fails, fix it and run all three again; do not push a red branch for CI to repeat. A failing `make check` or drifted `docs/generated/` is ordinary repair. A **blocked comparison is a new decision**, not a formality: your change made something new or worse, so go back to step 4 for that finding. Do not add an exception file just because the report names the `limit` that would pass; add one only if you would have accepted that code anyway (`references/kit-commands.md` explains each status).
 
 ### 7. Record the decision
 
