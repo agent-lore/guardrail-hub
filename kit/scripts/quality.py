@@ -167,10 +167,23 @@ def compatibility(old: dict, new: dict) -> list[str]:
     return messages
 
 
+# Which modules the domain diagram scans changes no function, module or
+# dependency finding, and the domain completeness test requires every new model
+# module to be classified, so that classification never breaks comparability.
+_SCOPE_OUTSIDE_FINDINGS = ("domain",)
+
+
+def _findings_scope(measurement: dict, key: str) -> Any:
+    value = measurement[key]
+    if key == "scope" and isinstance(value, dict):
+        return {k: v for k, v in value.items() if k not in _SCOPE_OUTSIDE_FINDINGS}
+    return value
+
+
 def comparable(old: dict, new: dict) -> bool:
     a, b = old.get("measurement", {}), new.get("measurement", {})
     return bool(a and b) and all(
-        key in a and key in b and a[key] == b[key]
+        key in a and key in b and _findings_scope(a, key) == _findings_scope(b, key)
         for key in ("definitions", "language", "scope", "tools")
     )
 
