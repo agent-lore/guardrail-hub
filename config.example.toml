@@ -41,7 +41,11 @@ enabled = true
 # show the action. The hub never writes to Lithos otherwise.
 # [lithos]
 # url = "http://localhost:8765/mcp"   # default shown
-# agent = "guardrail-hub"             # the agent id tasks are created under
+# agent = "guardrail-hub"             # the agent id tasks are created under; the hub
+#                                     # registers it before its first write (lowercase
+#                                     # letters, digits, hyphens; at most 64 characters).
+#                                     # Keep it the hub's own: registering sets its name
+#                                     # and type to "Guardrail Hub" / guardrail-hub.
 # timeout_s = 10
 
 # Replace these fictional entries with your local repositories.

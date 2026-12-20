@@ -101,6 +101,9 @@ class MeasureConfig:
 
 DEFAULT_LITHOS_URL = "http://localhost:8765/mcp"
 DEFAULT_LITHOS_AGENT = "guardrail-hub"
+# Lithos's agent-id rule: it refuses a new id that breaks it (``invalid_agent_id``).
+_AGENT_ID = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?")
+_AGENT_ID_MAX = 64
 
 
 @dataclass(frozen=True)
@@ -319,6 +322,12 @@ def _parse_lithos(raw: Any) -> LithosConfig:
     )
     if config.timeout_s < 1:
         raise ConfigError(f"{where}: 'timeout_s' must be at least 1")
+    if len(config.agent) > _AGENT_ID_MAX or not _AGENT_ID.fullmatch(config.agent):
+        raise ConfigError(
+            f"{where}: 'agent' must be a Lithos agent id: lowercase letters, digits and "
+            + f"hyphens, starting and ending with a letter or digit, at most {_AGENT_ID_MAX} "
+            + f"characters (got {config.agent!r})"
+        )
     return config
 
 

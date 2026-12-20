@@ -25,3 +25,11 @@ class KitError(GuardrailHubError):
 
 class LithosError(GuardrailHubError):
     """Lithos could not be reached, or refused a request (rendered as a badge)."""
+
+
+class LithosRefusal(LithosError):
+    """Lithos answered, and refused: ``code`` is its error code (``agent_not_registered``...)."""
+
+    def __init__(self, message: str, code: str = "") -> None:
+        super().__init__(message)
+        self.code = code

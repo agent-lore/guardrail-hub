@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import json
 import subprocess
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
 
 from guardrail_hub.models import RepoEntry
@@ -295,3 +297,56 @@ def make_measurable_repo(root: Path, subdir: str = "") -> tuple[Path, list[str]]
         "add a store",
     )
     return repo, [pre_kit, adopted, grown]
+
+
+# ── A Lithos MCP endpoint stand-in ─────────────────────────────────────
+
+_STUB_DEFAULTS: dict[str, dict[str, Any]] = {
+    "lithos_agent_register": {"success": True, "created": True},
+    "lithos_task_create": {"task_id": "stub-task-1", "title": "stubbed"},
+    "lithos_task_list": {"tasks": []},
+}
+
+
+@dataclass
+class LithosStub:
+    """Just enough of Lithos's streamable-HTTP MCP endpoint for the real MCP
+    SDK client, over an in-memory transport: each tool answers from a queue
+    of envelopes (else a success) and every call is recorded. Never a live Lithos.
+    """
+
+    answers: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
+
+    def http_client(self) -> httpx2.AsyncClient:
+        return httpx2.AsyncClient(transport=httpx2.MockTransport(self._handle))
+
+    def tools(self) -> list[str]:
+        return [name for name, _ in self.calls]
+
+    def _handle(self, request: httpx2.Request) -> httpx2.Response:
+        if request.method != "POST":
+            return httpx2.Response(405 if request.method == "GET" else 200)
+        message = json.loads(request.content)
+        if "id" not in message:
+            return httpx2.Response(202)  # a notification
+        result = self._result(message.get("method", ""), message.get("params") or {})
+        body = {"jsonrpc": "2.0", "id": message["id"], "result": result}
+        return httpx2.Response(200, json=body, headers={"mcp-session-id": "stub-session"})
+
+    def _result(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        if method == "initialize":
+            return {
+                "protocolVersion": params.get("protocolVersion"),
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "lithos-stub", "version": "0"},
+            }
+        if method == "tools/list":
+            schema = {"type": "object"}
+            return {"tools": [{"name": n, "inputSchema": schema} for n in _STUB_DEFAULTS]}
+        name, arguments = params["name"], params.get("arguments") or {}
+        self.calls.append((name, arguments))
+        queued = self.answers.get(name) or []
+        payload = queued.pop(0) if queued else _STUB_DEFAULTS[name]
+        content = [{"type": "text", "text": json.dumps(payload)}]
+        return {"content": content, "structuredContent": payload, "isError": False}

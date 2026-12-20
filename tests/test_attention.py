@@ -15,12 +15,20 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from tests.conftest import commit_files, git, make_measurable_repo, mini_architecture
+from tests.conftest import (
+    LithosStub,
+    commit_files,
+    git,
+    make_measurable_repo,
+    mini_architecture,
+)
 
 from guardrail_hub.config import HubConfig, LithosConfig, MeasureConfig, ServerConfig
-from guardrail_hub.errors import LithosError
+from guardrail_hub.errors import LithosError, LithosRefusal
 from guardrail_hub.findings import ExceptionReview, ExceptionState, Finding
 from guardrail_hub.lithos_tasks import (
+    LithosTasks,
+    McpLithosTasks,
     TaskDraft,
     TaskRef,
     finding_tasks,
@@ -50,6 +58,7 @@ class FakeLithos:
     existing: dict[str, TaskRef] = field(default_factory=dict)
     fail: bool = False
     fail_create: bool = False
+    refuse_create: str = ""  # a Lithos error code create answers with
     create_delay: float = 0.0
 
     async def open_tasks(self) -> dict[str, TaskRef]:
@@ -59,7 +68,9 @@ class FakeLithos:
 
     async def create(self, draft: TaskDraft) -> TaskRef:
         if self.fail_create:
-            raise LithosError("Lithos refused the call")
+            raise LithosError("Lithos at http://lithos is unavailable")
+        if self.refuse_create:
+            raise LithosRefusal(f"refused with {self.refuse_create}", self.refuse_create)
         await asyncio.sleep(self.create_delay)  # a slow MCP call
         self.created.append(draft)
         ref = TaskRef(id="0123456789abcdef", title=draft.title)
@@ -82,6 +93,7 @@ def _hub(
     lithos: bool = True,
     policy: str = "",
     measure: bool = True,
+    lithos_client: LithosTasks | None = None,
 ) -> Hub:
     repo, _ = make_measurable_repo(tmp_path)
     files = {"src/mini/core.py": BRANCHY}
@@ -98,7 +110,7 @@ def _hub(
     if measure:
         store.backfill()
     fake = FakeLithos()
-    app = create_app(config, lambda config: store, lambda config: fake)
+    app = create_app(config, lambda config: store, lambda config: lithos_client or fake)
     client = TestClient(app, base_url="http://127.0.0.1:8600")  # the hub's bind address
     return Hub(client, fake, git(repo, "rev-parse", "HEAD").strip(), repo)
 
@@ -305,8 +317,41 @@ def test_a_failed_create_keeps_the_operators_edits_on_the_form(hub: Hub) -> None
     )
 
     assert page.status_code == 502
-    assert "Lithos is unavailable: Lithos refused the call" in page.text
+    assert "Lithos is unavailable: Lithos at http://lithos is unavailable" in page.text
     assert 'value="Split the router"' in page.text and ">Kept</textarea>" in page.text
+    assert '<button type="submit" disabled>' in page.text
+
+
+def test_a_refused_create_shows_lithos_reason_and_can_be_retried(hub: Hub) -> None:
+    hub.lithos.refuse_create = "agent_not_registered"
+
+    page = hub.client.post("/attention/task", data=FORM, headers=ORIGIN)
+
+    assert page.status_code == 502
+    assert "Lithos refused the task: refused with agent_not_registered" in page.text
+    assert '<button type="submit">Create Lithos task</button>' in page.text
+
+
+def test_a_refusal_through_the_mcp_sdk_reaches_the_form_with_a_retry(tmp_path: Path) -> None:
+    refused = {
+        "status": "error",
+        "code": "agent_not_registered",
+        "message": "Agent id 'guardrail-hub' is not registered.",
+        "similar_ids": [],
+    }
+    stub = LithosStub(answers={"lithos_agent_register": [refused]})
+    config = LithosConfig(enabled=True, url="http://lithos.test/mcp")
+    hub = _hub(tmp_path, lithos_client=McpLithosTasks(config, http_client=stub.http_client))
+
+    page = hub.client.post("/attention/task", data=FORM, headers=ORIGIN)
+
+    assert page.status_code == 502
+    assert (
+        "Lithos refused the task: Agent id &#39;guardrail-hub&#39; is not registered. "
+        + "The hub&#39;s id is [lithos] agent in its config."
+    ) in page.text
+    assert "Lithos is unavailable" not in page.text
+    assert '<button type="submit">Create Lithos task</button>' in page.text
 
 
 def test_malformed_task_lists_from_lithos_are_skipped_not_fatal() -> None:

@@ -9,13 +9,18 @@ HTTP with a deadline; any transport or protocol failure becomes a
 Each task carries both ``project:<slug>`` and ``metadata.project`` (Lithos
 agents query by either), plus the finding's identity in
 ``metadata.guardrail_finding`` so the hub can recognise its own tasks.
+
+Lithos refuses writes by an agent id nobody registered, so the hub registers
+its configured id (idempotent) in the session of its first write, and again
+if Lithos later reports it unknown (a fresh database).
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -23,10 +28,14 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 from guardrail_hub.config import LithosConfig
-from guardrail_hub.errors import LithosError
+from guardrail_hub.errors import LithosError, LithosRefusal
 
 FINDING_TAG = "guardrail-finding"
 FINDING_KEY = "guardrail_finding"
+# How the hub appears in Lithos's agent registry.
+AGENT_NAME = "Guardrail Hub"
+AGENT_TYPE = "guardrail-hub"
+_AGENT_ID_CODES = frozenset({"agent_not_registered", "agent_id_case_mismatch", "invalid_agent_id"})
 
 
 @dataclass(frozen=True)
@@ -80,8 +89,19 @@ def tool_payload(result: Any) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise LithosError("Lithos returned a non-object result")
     if value.get("status") == "error":
-        raise LithosError(str(value.get("message") or value.get("code") or "error"))
+        raise refusal(value)
     return value
+
+
+def refusal(envelope: Mapping[str, Any]) -> LithosRefusal:
+    """Lithos's error envelope as an error; an agent-id refusal points at the hub config."""
+    code = str(envelope.get("code") or "")
+    message = str(envelope.get("message") or code or "error")
+    if code in _AGENT_ID_CODES:
+        use = envelope.get("existing_id") or envelope.get("suggested_id")
+        hint = f" Lithos suggests {use!r}." if isinstance(use, str) and use else ""
+        message += f" The hub's id is [lithos] agent in its config.{hint}"
+    return LithosRefusal(message, code)
 
 
 def finding_tasks(payload: Mapping[str, Any]) -> dict[str, TaskRef]:
@@ -109,24 +129,99 @@ def task_arguments(draft: TaskDraft, agent: str) -> dict[str, Any]:
     }
 
 
+class ToolSession(Protocol):
+    """The part of an MCP client session the hub uses."""
+
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any: ...
+
+
+SessionFactory = Callable[[], AbstractAsyncContextManager[ToolSession]]
+
+
 class McpLithosTasks:
-    """``LithosTasks`` over the Lithos MCP endpoint."""
+    """``LithosTasks`` over the Lithos MCP endpoint.
 
-    def __init__(self, config: LithosConfig) -> None:
+    ``sessions`` replaces the whole MCP session and ``http_client`` only its
+    HTTP client (an ``httpx2.AsyncClient`` factory, as the MCP SDK takes):
+    the tests script Lithos with one or the other, never a live server.
+    """
+
+    def __init__(
+        self,
+        config: LithosConfig,
+        sessions: SessionFactory | None = None,
+        *,
+        http_client: Callable[[], Any] | None = None,
+    ) -> None:
         self._config = config
+        self._sessions = sessions or self._mcp_session
+        self._http_client = http_client
+        # Registrations this client made (0: none yet), and one lock so that
+        # overlapping first writes register once.
+        self._registrations = 0
+        self._register_lock = asyncio.Lock()
 
-    async def _call(self, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    @asynccontextmanager
+    async def _mcp_session(self) -> AsyncIterator[ToolSession]:
+        async with AsyncExitStack() as stack:
+            http = (
+                await stack.enter_async_context(self._http_client()) if self._http_client else None
+            )
+            read, write = await stack.enter_async_context(
+                streamable_http_client(self._config.url, http_client=http)
+            )
+            session = await stack.enter_async_context(ClientSession(read, write))
+            await session.initialize()
+            yield session
+
+    async def _call(self, tool: str, arguments: dict[str, Any], *, write: bool = False) -> dict:
+        """One tool call in its own session.
+
+        Lithos's answer, refusal included, is taken inside the session and
+        raised only after it has closed: raised inside, the SDK's task groups
+        would wrap it in exception groups and it would read as an outage.
+        """
         try:
-            async with asyncio.timeout(self._config.timeout_s):
-                async with streamable_http_client(self._config.url) as (read, write):
-                    async with ClientSession(read, write) as session:
-                        await session.initialize()
-                        result = await session.call_tool(tool, arguments)
-        except LithosError:
-            raise
+            async with asyncio.timeout(self._config.timeout_s), self._sessions() as session:
+                answer = await self._answer(session, tool, arguments, write)
         except Exception as exc:  # transport, protocol and timeout failures alike
             raise LithosError(f"Lithos at {self._config.url} is unavailable") from exc
-        return tool_payload(result)
+        if isinstance(answer, LithosError):
+            raise answer
+        return answer
+
+    async def _answer(
+        self, session: ToolSession, tool: str, arguments: dict[str, Any], write: bool
+    ) -> dict | LithosError:
+        try:
+            if write:
+                return await self._write(session, tool, arguments)
+            return tool_payload(await session.call_tool(tool, arguments))
+        except LithosError as exc:
+            return exc
+
+    async def _write(self, session: ToolSession, tool: str, arguments: dict[str, Any]) -> dict:
+        """A write by the hub's agent id, registering it first when needed."""
+        registered_now = self._registrations == 0 and await self._register(session, 0)
+        seen = self._registrations
+        try:
+            return tool_payload(await session.call_tool(tool, arguments))
+        except LithosRefusal as exc:
+            if registered_now or exc.code != "agent_not_registered":
+                raise
+        # Lithos forgot the id since it was registered (a fresh database): once more.
+        await self._register(session, seen)
+        return tool_payload(await session.call_tool(tool, arguments))
+
+    async def _register(self, session: ToolSession, seen: int) -> bool:
+        """Register the agent id unless another call has since ``seen``; True if this one did."""
+        async with self._register_lock:
+            if self._registrations != seen:
+                return False
+            arguments = {"id": self._config.agent, "name": AGENT_NAME, "type": AGENT_TYPE}
+            tool_payload(await session.call_tool("lithos_agent_register", arguments))
+            self._registrations += 1
+            return True
 
     async def open_tasks(self) -> dict[str, TaskRef]:
         """The hub's open finding tasks, by finding key."""
@@ -134,7 +229,8 @@ class McpLithosTasks:
         return finding_tasks(payload)
 
     async def create(self, draft: TaskDraft) -> TaskRef:
-        payload = await self._call("lithos_task_create", task_arguments(draft, self._config.agent))
+        arguments = task_arguments(draft, self._config.agent)
+        payload = await self._call("lithos_task_create", arguments, write=True)
         task_id = payload.get("task_id")
         if not isinstance(task_id, str) or not task_id:
             raise LithosError("Lithos did not return a task id")

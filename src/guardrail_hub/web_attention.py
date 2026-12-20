@@ -21,7 +21,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.templating import Jinja2Templates
 
 from guardrail_hub import findings
-from guardrail_hub.errors import LithosError
+from guardrail_hub.errors import LithosError, LithosRefusal
 from guardrail_hub.findings import AttentionBoard, ExceptionReview, Finding, FindingHistory
 from guardrail_hub.lithos_tasks import LithosTasks, TaskDraft, TaskRef
 from guardrail_hub.models import RepoEntry
@@ -404,8 +404,12 @@ def _task_page(
     lithos_error: str,
     form: dict[str, str],
     status_code: int = 200,
+    refused: bool = False,
 ) -> HTMLResponse:
-    """The confirm form; after a failed create it keeps the operator's edits."""
+    """The confirm form; after a failed create it keeps the operator's edits.
+
+    ``refused``: Lithos answered and said no (its message says why), as
+    opposed to being unreachable."""
     return _deps(request).templates.TemplateResponse(
         request,
         "attention_task.html",
@@ -414,6 +418,7 @@ def _task_page(
             "draft": proposal,
             "existing": existing,
             "lithos_error": lithos_error,
+            "lithos_refused": refused,
             "repo": form.get("repo", ""),
             "metric": form.get("metric", ""),
             "target": form.get("target", ""),
@@ -438,7 +443,8 @@ async def task_create(request: Request) -> Response:
     try:
         made = await _create_once(deps, lithos, proposal)
     except LithosError as exc:
-        return _task_page(request, proposal, None, str(exc), form, status_code=502)
+        refused = isinstance(exc, LithosRefusal)
+        return _task_page(request, proposal, None, str(exc), form, 502, refused)
     query = urlencode({"repo": entry.name, "days": days, "created": made.id})
     return RedirectResponse(f"/attention?{query}", status_code=303)
 

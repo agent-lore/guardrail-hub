@@ -8,7 +8,7 @@
     <code>{{ draft.project }}</code>. Edit the title and description, then create the task.</p>
 </section>
 
-{% if lithos_error %}<p class="banner banner-warning">Lithos is unavailable: {{ lithos_error }}</p>{% endif %}
+{% if lithos_error %}<p class="banner banner-warning">{{ "Lithos refused the task" if lithos_refused else "Lithos is unavailable" }}: {{ lithos_error }}</p>{% endif %}
 
 <section class="panel">
   {% if existing %}
@@ -27,7 +27,7 @@
     <p class="muted">Tags: <code>project:{{ draft.project }}</code>, <code>guardrail-finding</code>{% for tag in draft.tags %}, <code>{{ tag }}</code>{% endfor %}.
       The task records this finding, so the hub links to it instead of offering a duplicate.</p>
     <div class="form-actions">
-      <button type="submit"{% if lithos_error %} disabled{% endif %}>Create Lithos task</button>
+      <button type="submit"{% if lithos_error and not lithos_refused %} disabled{% endif %}>Create Lithos task</button>
       <a href="/attention?{{ {'repo': repo, 'days': days} | urlencode }}">Cancel</a>
     </div>
   </form>
