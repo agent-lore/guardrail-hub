@@ -93,18 +93,23 @@ these scores is subject to the same review gate as other existing findings.
 
 ### App factory length
 
-`guardrail_hub.web.create_app` has complexity 2 and a physical span of 292 lines.
-The length measure includes nested route definitions; those handlers are also
-measured individually. Their shared `RepoStore` and template closure makes the
-current grouping coherent.
+`guardrail_hub.web.create_app` has complexity 2 and a physical span of about
+316 lines. The length measure includes nested route definitions; those
+handlers are also measured individually. They are thin, share the
+`RepoStore`, the templates and the entry lookup, and branch little, so the
+factory reads as one flat list of routes. Moving a group of them out would add
+a router, a dependency object and per-request lookups without separating
+anything they do not already share.
 
-Accept only this function's **length**, up to **320 lines**. The 28-line margin
-allows small registration changes without redesigning the app factory each
-time. It does not exempt handler complexity, module size, containment checks,
-or the rule that repository access goes through `RepoStore`. Revisit the decision
-if handlers gain substantive orchestration, route groups acquire independent
-ownership, or the factory exceeds 320 lines. Do not add business logic simply
-because there is remaining length headroom.
+Accept only this function's **length**, up to **360 lines**. The margin allows
+route wiring without redesigning the app factory. It does not exempt handler
+complexity, module size, containment checks, or the rule that repository
+access goes through `RepoStore`. A route group that brings its own
+dependencies gets its own module instead, as the Attention page did
+(`web_attention`: the Lithos client, per-finding locks and the same-origin
+check). Revisit the decision if handlers gain substantive orchestration, a
+route group acquires its own dependencies, or the factory exceeds 360 lines.
+Do not add business logic simply because there is remaining length headroom.
 
 ## Evaluate before extending the pilot
 
