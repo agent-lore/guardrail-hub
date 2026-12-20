@@ -14,7 +14,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 | `guardrail_hub.archmap` | XS | 1 | 1 |
 | `guardrail_hub.budget_ledger` | S | 0 | 4 |
 | `guardrail_hub.coupling` | XS | 0 | 1 |
-| `guardrail_hub.findings` | M | 7 | 8 |
+| `guardrail_hub.findings` | M | 7 | 9 |
 | `guardrail_hub.history` | S | 0 | 9 |
 | `guardrail_hub.hotspots` | S | 0 | 2 |
 | `guardrail_hub.measure` | M | 0 | 4 |
@@ -45,6 +45,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 - def `build_history` — Walk the mainline once (oldest first); None when nothing is measured yet.
 - def `score` — Rank: how far over, times how busy the code is, times how recent.
 - def `repo_findings` — Every finding at the tip, classified against the window's start.
+- def `suggested_limit` — The limit the kit suggests for an exception whose value is ``value``.
 - def `exception_reviews` — Accepted exceptions that have lapsed, are near their limit, or are stale.
 - def `attention_board` — The fleet's findings for one window, each section ranked.
 - class `RepoSummary` — What an overview card says about a repo's findings (default window).

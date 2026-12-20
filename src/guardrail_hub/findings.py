@@ -26,8 +26,6 @@ from guardrail_hub.review import engine
 
 WINDOWS = (7, 30, 90, 180)
 DEFAULT_WINDOW = 30
-NEAR_LIMIT = 0.9  # an exception within 10% of its limit is near it
-UNUSED_HEADROOM = 0.75  # a value at or under 75% of its limit leaves headroom unused
 ACCEPTED_WEIGHT = 0.25  # an accepted finding was argued in its PR: rank it lower
 HOTSPOTS_SHOWN = 15
 OFFENDERS_SHOWN = 25
@@ -346,20 +344,9 @@ def repo_findings(
 # ── Exceptions that need a decision ────────────────────────────────────
 
 
-def _exception_state(
-    value: int | None, limit: int | None, threshold: int | None
-) -> ExceptionState | None:
-    if value is None or (threshold is not None and value <= threshold):
-        return "retired"  # the target is gone, or no longer over its threshold
-    if limit is None:
-        return None
-    if value > limit:
-        return "lapsed"
-    if value >= NEAR_LIMIT * limit:
-        return "near_limit"
-    if value <= UNUSED_HEADROOM * limit:
-        return "unused_headroom"
-    return None
+def suggested_limit(value: int) -> int:
+    """The limit the kit suggests for an exception whose value is ``value``."""
+    return engine().suggested_limit(value)
 
 
 def _current_value(tip: Mapping[str, Any], metric: str, target: str) -> int | None:
@@ -380,7 +367,9 @@ def exception_reviews(history: FindingHistory) -> list[ExceptionReview]:
             continue
         limit = exc.get("limit") if isinstance(exc.get("limit"), int) else None
         value = _current_value(history.tip, metric, target)
-        state = _exception_state(value, limit, _threshold(history.tip, metric))
+        # The kit's own rule, so the hub and a pull request's report agree on
+        # which limits are too tight or too loose.
+        state = engine().exception_state(value, limit, _threshold(history.tip, metric))
         if state is not None:
             reviews.append(
                 ExceptionReview(

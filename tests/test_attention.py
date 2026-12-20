@@ -526,4 +526,4 @@ def test_unused_headroom_asks_to_lower_the_limit() -> None:
         ENTRY, _finding(accepted=True, exception_limit=200), roomy, "http://hub/"
     ).description
 
-    assert "lower the limit in `run.toml`" in text
+    assert "lower the limit in `run.toml` to 104 (today's value of 90 plus 15%)" in text

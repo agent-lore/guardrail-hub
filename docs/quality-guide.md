@@ -44,6 +44,21 @@ They apply only to review policies, require a reason and review reference, and
 accept only values at or below their recorded limit. They do not raise the
 repository-wide ceiling or hide measured worsening. Reports suggest removing
 retired exceptions or reducing unused headroom; they never edit configuration.
+
+How much room a limit leaves decides whether an exception needs attention. The
+pull-request report and the guardrail hub apply the same rule
+(`exception_state` in `scripts/quality.py`):
+
+| State | When | What to do |
+|---|---|---|
+| `lapsed` | the value is over the limit | The finding is unaccepted again: decide again |
+| `near_limit` | the value is at 90% of the limit or more | Nothing yet; the next growth reopens the decision |
+| *(none)* | the value is between 75% and 90% of the limit | Nothing |
+| `unused_headroom` | the value is at 75% of the limit or less | Lower the limit; the report names one |
+| `retired` | the target is gone, or back at or under its threshold | Remove the exception |
+
+A new limit of the value plus 15%, rounded up, lands in the quiet band. Give
+more headroom only where the reason says why the code will grow.
 Names/paths identify entities: a rename is reported as removal plus addition.
 Review those pairs together instead of claiming automatic debt reduction.
 

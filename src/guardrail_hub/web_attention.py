@@ -158,10 +158,11 @@ def _review_question(review: ExceptionReview) -> str:
             f"**Question:** remove {where}? Its target no longer needs it (the code is gone "
             + "or back under its threshold)."
         )
-    if review.state == "unused_headroom":
+    if review.state == "unused_headroom" and review.value is not None:
         return (
-            f"**Question:** lower the limit in {where} towards today's value, to lock in the "
-            + "gain? Keep headroom only where the code is expected to grow for a reason."
+            f"**Question:** lower the limit in {where} to {findings.suggested_limit(review.value)} "
+            + f"(today's value of {review.value} plus 15%), to lock in the gain? Keep more "
+            + "headroom only where the code is expected to grow for a reason."
         )
     return (
         "**Question:** is it cleaner to refactor along a real seam, or to change the limit "

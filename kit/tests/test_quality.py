@@ -7,11 +7,15 @@ import tomllib
 from copy import deepcopy
 
 from scripts.quality import (
+    NEAR_LIMIT,
+    UNUSED_HEADROOM,
+    exception_state,
     merge_exception_files,
     policy_config,
     policy_errors,
     render_report,
     report,
+    suggested_limit,
     violations,
 )
 
@@ -52,6 +56,60 @@ def test_bounded_exception_accepts_growth_only_up_to_its_limit() -> None:
     assert not report(old, new)["blocked"]
     new["functions"]["pkg.work"]["complexity"] = 19
     assert report(old, new)["blocked"]
+
+
+def _accepted(score: int, limit: int) -> dict:
+    """A snapshot whose one function is accepted by an exception with ``limit``."""
+    new = snapshot(score)
+    new["review"]["exceptions"] = [
+        {
+            "metric": "function_complexity",
+            "target": "pkg.work",
+            "limit": limit,
+            "reason": "One cohesive parser",
+            "review": "PR #42",
+        }
+    ]
+    return new
+
+
+def test_exception_states_by_how_much_room_the_limit_leaves() -> None:
+    states = {
+        value: exception_state(value, 20, 10) for value in (None, 10, 11, 15, 16, 17, 18, 20, 21)
+    }
+
+    assert states == {
+        None: "retired",  # the target is gone
+        10: "retired",  # back at its threshold: the exception is not needed
+        11: "unused_headroom",
+        15: "unused_headroom",  # exactly 75% of the limit
+        16: None,
+        17: None,
+        18: "near_limit",  # exactly 90% of the limit
+        20: "near_limit",
+        21: "lapsed",
+    }
+    assert exception_state(11, None, None) is None  # a dependency exception has no limit
+
+
+def test_lowering_is_suggested_only_when_the_headroom_is_unused() -> None:
+    roomy = report(snapshot(15), _accepted(15, 20))["suggestions"]
+    fitting = report(snapshot(17), _accepted(17, 20))["suggestions"]
+    tight = report(snapshot(20), _accepted(20, 20))["suggestions"]
+
+    assert roomy == [
+        "Review lowering function_complexity exception for pkg.work to 18: "
+        + "15 is at most 75% of its limit 20."
+    ]
+    assert fitting == []  # headroom the exception was given is not a finding
+    assert tight == []
+
+
+def test_the_suggested_limit_is_one_nobody_would_then_ask_to_change() -> None:
+    for value in range(11, 3000):
+        assert exception_state(value, suggested_limit(value), 10) is None, value
+    assert (suggested_limit(12), suggested_limit(14), suggested_limit(318)) == (14, 17, 366)
+    assert UNUSED_HEADROOM < 1 / 1.15 < NEAR_LIMIT
 
 
 def test_retired_exception_is_suggested_for_removal_without_none_comparison() -> None:

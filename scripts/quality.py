@@ -15,6 +15,11 @@ MODES = {"invariant", "review", "context"}
 _ENFORCEMENT = ("enforce_new", "enforce_worsened", "enforce_new_edges")
 # Where accepted findings live, one TOML file each (relative to the kit root).
 EXCEPTIONS_DIR = "docs/architecture-exceptions/"
+# How much room an exception's limit should leave. At NEAR_LIMIT of the limit
+# or more, the next growth lapses it; at UNUSED_HEADROOM or less, the limit no
+# longer says anything about the code. In between, nothing needs deciding.
+NEAR_LIMIT = 0.9
+UNUSED_HEADROOM = 0.75
 
 
 def merge_exception_files(architecture: dict, files: dict[str, str]) -> dict:
@@ -186,6 +191,35 @@ def comparable(old: dict, new: dict) -> bool:
         key in a and key in b and _findings_scope(a, key) == _findings_scope(b, key)
         for key in ("definitions", "language", "scope", "tools")
     )
+
+
+def exception_state(value: int | None, limit: int | None, threshold: int | None) -> str | None:
+    """Why an accepted exception needs a decision (None: it needs none).
+
+    ``retired``: the target is gone, or back at or under its threshold.
+    ``lapsed``: the value is over the limit, so the finding is unaccepted again.
+    ``near_limit``: the value is at ``NEAR_LIMIT`` of the limit or more.
+    ``unused_headroom``: the value is at ``UNUSED_HEADROOM`` of the limit or less.
+
+    The pull-request report and the guardrail hub both ask this function, so
+    they cannot disagree about whether a limit is too tight or too loose.
+    """
+    if value is None or (threshold is not None and value <= threshold):
+        return "retired"
+    if limit is None:
+        return None
+    if value > limit:
+        return "lapsed"
+    if value >= NEAR_LIMIT * limit:
+        return "near_limit"
+    if value <= UNUSED_HEADROOM * limit:
+        return "unused_headroom"
+    return None
+
+
+def suggested_limit(value: int) -> int:
+    """A limit that leaves ``value`` clear of both marks: 15% above it, rounded up."""
+    return -(-value * 115 // 100)
 
 
 def violation_changes(old: dict, new: dict) -> list[dict]:
@@ -391,14 +425,16 @@ def report(old: dict, new: dict) -> dict:
     ]
     suggestions = []
     for row in changes:
-        if (
-            row["accepted"]
-            and row["after"] is not None
-            and row["status"] != "resolved"
-            and row["after"] < row["exception_limit"]
-        ):
+        state = (
+            exception_state(row["after"], row["exception_limit"], row["limit"])
+            if row["accepted"] and row["status"] != "resolved"
+            else None
+        )
+        if state == "unused_headroom":
             suggestions.append(
-                f"Review lowering {row['metric']} exception for {row['target']} to {row['after']}."
+                f"Review lowering {row['metric']} exception for {row['target']} "
+                + f"to {suggested_limit(row['after'])}: {row['after']} is at most "
+                + f"{UNUSED_HEADROOM:.0%} of its limit {row['exception_limit']}."
             )
     suggestions.extend(
         f"Review removing exception {e['metric']} for {e['target']}." for e in retired

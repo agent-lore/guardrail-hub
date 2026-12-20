@@ -50,7 +50,7 @@ If you cannot write a reason of the first kind, the outcome is probably **refact
 
 ## Choosing the limit
 
-The hub flags an exception whose value is at 90% of its limit or more (`near_limit`), and one whose value is at 75% or less (`unused_headroom`). So a new limit should put today's value between the two:
+The kit's comparison and the hub apply one rule (`exception_state` in `scripts/quality.py`): an exception whose value is at 90% of its limit or more is `near_limit`, and one whose value is at 75% or less has `unused_headroom`. So a new limit should put today's value between the two:
 
 **limit = today's value × 1.15, rounded up.**
 
@@ -65,7 +65,7 @@ Give more headroom only when the reason says why the code will grow ("one line p
 
 Growth inside the limit is still reported as worsening in the pull request that causes it. It just does not block.
 
-`make metrics-diff` suggests lowering any limit that is above today's value ("Review lowering ... exception"). That is a prompt, not a failure: follow it when the headroom has no stated purpose, and after a refactor.
+From kit 1.7.4, `make metrics-diff` suggests lowering a limit only when the value is at 75% of it or less, and names the limit to use (the same value × 1.15). A repo still on an older kit (`repo_policy` → `kit.installed`) makes that suggestion for any headroom at all: ignore it while the value is inside the band.
 
 ## States
 
