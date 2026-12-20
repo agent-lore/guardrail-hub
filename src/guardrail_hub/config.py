@@ -17,6 +17,7 @@ The repo ships ``config.example.toml`` as the template.
 from __future__ import annotations
 
 import os
+import re
 import tomllib
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -98,6 +99,24 @@ class MeasureConfig:
     max_commits: int = 300
 
 
+DEFAULT_LITHOS_URL = "http://localhost:8765/mcp"
+DEFAULT_LITHOS_AGENT = "guardrail-hub"
+
+
+@dataclass(frozen=True)
+class LithosConfig:
+    """Where the hub creates tasks for findings (its one write to an outside service).
+
+    Disabled (no ``[lithos]`` table) hides the task actions; a present table
+    enables them by default. ``url`` is the Lithos MCP endpoint (streamable HTTP).
+    """
+
+    enabled: bool = False
+    url: str = DEFAULT_LITHOS_URL
+    agent: str = DEFAULT_LITHOS_AGENT
+    timeout_s: int = 10
+
+
 @dataclass(frozen=True)
 class HubConfig:
     repos: tuple[RepoEntry, ...]
@@ -105,6 +124,7 @@ class HubConfig:
     log_level: str = DEFAULT_LOG_LEVEL
     checkouts: CheckoutsConfig = field(default_factory=CheckoutsConfig)
     measure: MeasureConfig = field(default_factory=MeasureConfig)
+    lithos: LithosConfig = field(default_factory=LithosConfig)
 
     def repo(self, name: str) -> RepoEntry | None:
         for entry in self.repos:
@@ -195,6 +215,17 @@ def _optional_subdir(table: dict[str, Any], where: str) -> str:
     return subdir
 
 
+_PROJECT_SLUG = re.compile(r"[a-z0-9][a-z0-9-]*")
+
+
+def _optional_project(table: dict[str, Any], where: str) -> str:
+    """A Lithos project slug (``robot-companion``); empty = no task actions."""
+    value = table.get("lithos_project", "")
+    if not isinstance(value, str) or (value and not _PROJECT_SLUG.fullmatch(value)):
+        raise ConfigError(f"{where}: 'lithos_project' must be a kebab-case project slug")
+    return value
+
+
 def _parse_repos(raw: Any) -> tuple[RepoEntry, ...]:
     if raw is None:
         raise ConfigError("config has no [[repos]] entries — nothing to monitor")
@@ -216,6 +247,7 @@ def _parse_repos(raw: Any) -> tuple[RepoEntry, ...]:
                 family=_optional_str(table, "family", "default", where),
                 default_branch=_optional_str(table, "default_branch", "main", where),
                 subdir=_optional_subdir(table, where),
+                lithos_project=_optional_project(table, where),
             )
         )
     return tuple(entries)
@@ -267,6 +299,27 @@ def _parse_measure(raw: Any) -> MeasureConfig:
     if not isinstance(raw_dir, str) or not raw_dir.strip():
         raise ConfigError(f"{where}: 'dir' must be a non-empty string")
     return replace(config, dir=Path(raw_dir.strip()).expanduser())
+
+
+def _parse_lithos(raw: Any) -> LithosConfig:
+    """Absent table = disabled; a present table enables task creation by default."""
+    if raw is None:
+        return LithosConfig()
+    if not isinstance(raw, dict):
+        raise ConfigError("[lithos] must be a table")
+    where = "[lithos]"
+    url = _optional_str(raw, "url", DEFAULT_LITHOS_URL, where)
+    if not url.startswith(("http://", "https://")):
+        raise ConfigError(f"{where}: 'url' must be an http(s) URL")
+    config = LithosConfig(
+        enabled=_optional_bool(raw, "enabled", True, where),
+        url=url,
+        agent=_optional_str(raw, "agent", DEFAULT_LITHOS_AGENT, where),
+        timeout_s=_optional_int(raw, "timeout_s", LithosConfig.timeout_s, where),
+    )
+    if config.timeout_s < 1:
+        raise ConfigError(f"{where}: 'timeout_s' must be at least 1")
+    return config
 
 
 def _parse_bool_env(name: str, value: str) -> bool:
@@ -333,5 +386,6 @@ def load_config(path: Path | None = None) -> HubConfig:
         log_level=_optional_str(raw, "log_level", DEFAULT_LOG_LEVEL, "config"),
         checkouts=_parse_checkouts(raw.get("checkouts")),
         measure=_parse_measure(raw.get("measure")),
+        lithos=_parse_lithos(raw.get("lithos")),
     )
     return _apply_env_overrides(config)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -288,4 +289,48 @@ def test_measure_table_and_env_overrides(tmp_path: Path, monkeypatch: pytest.Mon
 )
 def test_invalid_measure_raise(tmp_path: Path, content: str, fragment: str) -> None:
     with pytest.raises(ConfigError, match=fragment):
+        load_config(_write(tmp_path / "config.toml", content))
+
+
+def test_lithos_is_off_without_its_table_and_on_with_it(tmp_path: Path) -> None:
+    off = load_config(_write(tmp_path / "off.toml"))
+    on = load_config(
+        _write(
+            tmp_path / "on.toml",
+            MINIMAL + '\n[lithos]\nurl = "http://lithos.local:8765/mcp"\nagent = "hub-test"\n',
+        )
+    )
+
+    assert not off.lithos.enabled
+    assert on.lithos.enabled
+    assert (on.lithos.url, on.lithos.agent, on.lithos.timeout_s) == (
+        "http://lithos.local:8765/mcp",
+        "hub-test",
+        10,
+    )
+
+
+def test_repo_lithos_project_is_an_optional_slug(tmp_path: Path) -> None:
+    config = load_config(
+        _write(
+            tmp_path / "config.toml",
+            '[[repos]]\nname = "a"\npath = "/x"\nlithos_project = "robot-companion"\n'
+            + '[[repos]]\nname = "b"\npath = "/y"\n',
+        )
+    )
+
+    assert [e.lithos_project for e in config.repos] == ["robot-companion", ""]
+
+
+@pytest.mark.parametrize(
+    ("content", "fragment"),
+    [
+        ('[[repos]]\nname = "a"\npath = "/x"\nlithos_project = "Robot Companion"\n', "slug"),
+        ("lithos = 3\n" + MINIMAL, "[lithos] must be a table"),
+        (MINIMAL + '\n[lithos]\nurl = "ftp://x"\n', "http(s) URL"),
+        (MINIMAL + "\n[lithos]\ntimeout_s = 0\n", "at least 1"),
+    ],
+)
+def test_invalid_lithos_config_raises(tmp_path: Path, content: str, fragment: str) -> None:
+    with pytest.raises(ConfigError, match=re.escape(fragment)):
         load_config(_write(tmp_path / "config.toml", content))

@@ -3,7 +3,7 @@
 
 # Web
 
-FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel.
+FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, and the Attention page with its Lithos task actions.
 
 **Tier:** Entrypoints
 
@@ -12,6 +12,7 @@ FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel.
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
 | `guardrail_hub.web` | M | 0 | 2 |
+| `guardrail_hub.web_attention` | M | 0 | 10 |
 
 ## Public API
 
@@ -19,9 +20,21 @@ FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel.
 - def `create_app`
 - def `serve` — Load config and run the dashboard under uvicorn (blocking).
 
+### `guardrail_hub.web_attention`
+- def `window` — A supported window; anything else falls back to the default.
+- def `sparkline` — SVG polyline points for a trend; a gap (not a finding then) sits at zero.
+- def `same_origin` — A state-changing request must come from a page this hub served.
+- def `read_form` — A urlencoded form body, bounded; the last value wins for a repeated field.
+- def `draft` — A task for one finding, as the confirm form pre-fills it.
+- def `register` — Add the Attention routes to ``app``.
+- def `attention_page`
+- def `attention_json`
+- def `task_form`
+- def `task_create`
+
 ## Dependencies
 
-- Depends on: [Config](Config.md), [DocsRender](DocsRender.md), [Drift](Drift.md), [Errors](Errors.md), [History](History.md), [Kit](Kit.md), [Logging](Logging.md), [Models](Models.md), [Store](Store.md)
+- Depends on: [Config](Config.md), [DocsRender](DocsRender.md), [Drift](Drift.md), [Errors](Errors.md), [History](History.md), [Kit](Kit.md), [Lithos](Lithos.md), [Logging](Logging.md), [Models](Models.md), [Store](Store.md)
 - Used by: [Cli](Cli.md)
 
 [← all generated docs](../README.md)

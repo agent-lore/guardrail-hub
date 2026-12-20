@@ -35,12 +35,22 @@ enabled = true
 # dir = "~/.local/share/guardrail-hub/metrics"      # default shown
 # max_commits = 300                                  # newest mainline commits charted per repo
 
+# Lithos task creation: the Attention page can raise a Lithos task for a
+# finding, through the Lithos MCP endpoint (streamable HTTP). Off unless this
+# table is present; a repo needs `lithos_project` (its Lithos project slug) to
+# show the action. The hub never writes to Lithos otherwise.
+# [lithos]
+# url = "http://localhost:8765/mcp"   # default shown
+# agent = "guardrail-hub"             # the agent id tasks are created under
+# timeout_s = 10
+
 # Replace these fictional entries with your local repositories.
 [[repos]]
 name = "example-library"
 path = "~/src/example-library"
 family = "example"
 default_branch = "main"
+# lithos_project = "example-library"
 
 # Monorepo components register as separate entries over one checkout: `subdir`
 # is where the kit instance (tests/guardrail/, docs/) lives; git operations

@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% block title %}Attention — Guardrail Hub{% endblock %}
+
+{% macro task_cell(repo, metric, target) -%}
+  {%- set key = repo ~ "|" ~ metric ~ "|" ~ target -%}
+  {%- if tasks.get(key) -%}
+    <span class="task-ref" title="{{ tasks[key].title }}">task <code>{{ tasks[key].id[:8] }}</code></span>
+  {%- elif lithos_enabled and projects.get(repo) and not lithos_error -%}
+    <a class="task-action" href="/attention/task?{{ {'repo': repo, 'metric': metric, 'target': target} | urlencode }}">Create task</a>
+  {%- else -%}
+    <span class="muted">—</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro finding_cell(f) -%}
+  {%- if f.path -%}
+    <a href="/repos/{{ f.repo }}/file/{{ f.path }}"><code>{{ f.target }}</code></a>
+  {%- else -%}
+    <code>{{ f.target }}</code>
+  {%- endif %}
+  <span class="muted">{{ labels.get(f.metric, f.metric) }}</span>
+{%- endmacro %}
+
+{% macro value_cell(f) -%}
+  {%- if f.value is none -%}new edge{%- else -%}
+    <strong>{{ f.value }}</strong> <span class="muted">/ {{ f.threshold }}</span>
+  {%- endif -%}
+  {%- if f.accepted %} <span class="state state-accepted" title="accepted up to {{ f.exception_limit }}">accepted</span>{% endif -%}
+{%- endmacro %}
+
+{% macro score_cell(f) -%}
+  <span title="{{ '%.2f' | format(f.over) }}× threshold · churn {{ '%.0f' | format(f.churn) }} · since {{ f.since_date.isoformat() }}{% if f.accepted %} · accepted (ranked lower){% endif %}">{{ '%.2f' | format(f.score) }}</span>
+{%- endmacro %}
+
+{% block content %}
+<section class="hero">
+  <p class="eyebrow">fleet</p>
+  <h1>Attention</h1>
+  <p class="muted">What needs a decision across the fleet, ranked: findings that are new
+    or worse in the window, exceptions to review, and the code that changes most. Built
+    from the hub's own measurement of every mainline commit, under each repo's current
+    policy.</p>
+  <form class="window-picker" method="get" action="/attention">
+    <span class="muted">Window</span>
+    {% for d in windows %}
+      <a class="{{ 'active' if d == board.days else '' }}" href="/attention?{{ {'days': d, 'repo': repo} | urlencode }}">{{ d }} days</a>
+    {% endfor %}
+    <input type="hidden" name="days" value="{{ board.days }}">
+    <label class="muted" for="repo-filter">Repo</label>
+    <select id="repo-filter" name="repo" onchange="this.form.submit()">
+      <option value="" {{ 'selected' if not repo else '' }}>all repos</option>
+      {% for name in repos %}<option value="{{ name }}" {{ 'selected' if name == repo else '' }}>{{ name }}</option>{% endfor %}
+    </select>
+    <noscript><button type="submit">Filter</button></noscript>
+  </form>
+</section>
+
+{% if created %}<p class="banner banner-ok">Created Lithos task <code>{{ created }}</code>.</p>{% endif %}
+{% if lithos_error %}<p class="banner banner-warning">Lithos is unavailable, so task actions are hidden: {{ lithos_error }}</p>{% endif %}
+{% if board.unmeasured %}<p class="muted">Not measured yet: {{ board.unmeasured | join(", ") }}.</p>{% endif %}
+
+<section class="panel">
+  <h2>New or worse in the last {{ board.days }} days <span class="muted">({{ board.new_or_worse | length }})</span></h2>
+  {% if not board.new_or_worse %}
+  <p class="muted">Nothing new or worse in {{ board.days }} days.</p>
+  {% else %}
+  <table class="data-table">
+    <thead><tr><th>Repo</th><th>Finding</th><th>Status</th><th class="num">Value</th><th>Trend</th><th>Since</th><th class="num">Score</th><th>Task</th></tr></thead>
+    <tbody>
+    {% for f in board.new_or_worse %}
+      <tr>
+        <td><a href="/repos/{{ f.repo }}">{{ f.repo }}</a></td>
+        <td>{{ finding_cell(f) }}</td>
+        <td><span class="state state-{{ f.status }}">{{ f.status }}</span>{% if f.status == "worsened" and f.before is not none %} <span class="muted">from {{ f.before }}</span>{% endif %}</td>
+        <td class="num">{{ value_cell(f) }}</td>
+        <td><svg class="spark" viewBox="0 0 96 20" width="96" height="20" aria-label="trend"><polyline points="{{ sparkline(f.trend) }}"/></svg></td>
+        <td>{{ f.since_date.isoformat() }} <a class="muted" href="/repos/{{ f.repo }}/changes?{{ {'head': f.since_sha} | urlencode }}">{{ f.since_sha | short }}</a></td>
+        <td class="num">{{ score_cell(f) }}</td>
+        <td>{{ task_cell(f.repo, f.metric, f.target) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2>Exceptions needing a decision <span class="muted">({{ board.exceptions | length }})</span></h2>
+  {% if not board.exceptions %}
+  <p class="muted">Every accepted exception is within its limit and still needed.</p>
+  {% else %}
+  <table class="data-table">
+    <thead><tr><th>Repo</th><th>Target</th><th>State</th><th class="num">Now / limit</th><th>File</th><th>Task</th></tr></thead>
+    <tbody>
+    {% for e in board.exceptions %}
+      <tr>
+        <td><a href="/repos/{{ e.repo }}">{{ e.repo }}</a></td>
+        <td><code>{{ e.target }}</code> <span class="muted">{{ labels.get(e.metric, e.metric) }}</span></td>
+        <td><span class="state state-{{ e.state }}">{{ e.state | replace("_", " ") }}</span></td>
+        <td class="num">{{ e.value if e.value is not none else "gone" }} <span class="muted">/ {{ e.limit if e.limit is not none else "no limit" }}</span></td>
+        <td>{% if e.file %}<code>{{ e.file }}</code>{% else %}<span class="muted">inline</span>{% endif %}</td>
+        <td>{{ task_cell(e.repo, e.metric, e.target) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2>Hotspots across the fleet <span class="muted">(recent churn × complexity)</span></h2>
+  {% if not board.hotspots %}
+  <p class="muted">No churn recorded yet.</p>
+  {% else %}
+  <table class="data-table">
+    <thead><tr><th>Repo</th><th>Module</th><th>Component</th><th class="num">Commits</th><th class="num">Max complexity</th><th class="num">Score</th></tr></thead>
+    <tbody>
+    {% for h in board.hotspots %}
+      <tr>
+        <td><a href="/repos/{{ h.repo }}">{{ h.repo }}</a></td>
+        <td><code>{{ h.hotspot.module }}</code></td>
+        <td>{{ h.hotspot.component }}</td>
+        <td class="num">{{ h.hotspot.commits }}</td>
+        <td class="num">{{ h.hotspot.max_complexity }}</td>
+        <td class="num">{{ '%.2f' | format(h.hotspot.score) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <details>
+    <summary><h2 class="summary-heading">Long-standing offenders <span class="muted">({{ board.offenders | length }}, unaccepted, ranked)</span></h2></summary>
+    {% if not board.offenders %}
+    <p class="muted">No unaccepted findings older than the window.</p>
+    {% else %}
+    <table class="data-table">
+      <thead><tr><th>Repo</th><th>Finding</th><th class="num">Value</th><th>First seen</th><th class="num">Score</th><th>Task</th></tr></thead>
+      <tbody>
+      {% for f in board.offenders %}
+        <tr>
+          <td><a href="/repos/{{ f.repo }}">{{ f.repo }}</a></td>
+          <td>{{ finding_cell(f) }}</td>
+          <td class="num">{{ value_cell(f) }}</td>
+          <td>{{ f.since_date.isoformat() }}</td>
+          <td class="num">{{ score_cell(f) }}</td>
+          <td>{{ task_cell(f.repo, f.metric, f.target) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </details>
+</section>
+{% endblock %}

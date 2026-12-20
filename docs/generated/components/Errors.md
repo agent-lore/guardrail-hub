@@ -11,7 +11,7 @@ GuardrailHubError hierarchy (ConfigError, RepoAccessError, KitError).
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
-| `guardrail_hub.errors` | XS | 4 | 0 |
+| `guardrail_hub.errors` | XS | 5 | 0 |
 
 ## Public API
 
@@ -20,10 +20,11 @@ GuardrailHubError hierarchy (ConfigError, RepoAccessError, KitError).
 - class `ConfigError` — The hub config file is missing, malformed, or fails validation.
 - class `RepoAccessError` — A registered repo could not be read (missing dir, not a git repo, git failure).
 - class `KitError` — The canonical kit is malformed or an installer operation cannot proceed.
+- class `LithosError` — Lithos could not be reached, or refused a request (rendered as a badge).
 
 ## Dependencies
 
 - Depends on: —
-- Used by: [Checkouts](Checkouts.md), [Cli](Cli.md), [Config](Config.md), [Gitio](Gitio.md), [History](History.md), [Installer](Installer.md), [Kit](Kit.md), [RepoScan](RepoScan.md), [Store](Store.md), [Web](Web.md)
+- Used by: [Checkouts](Checkouts.md), [Cli](Cli.md), [Config](Config.md), [Gitio](Gitio.md), [History](History.md), [Installer](Installer.md), [Kit](Kit.md), [Lithos](Lithos.md), [RepoScan](RepoScan.md), [Store](Store.md), [Web](Web.md)
 
 [← all generated docs](../README.md)

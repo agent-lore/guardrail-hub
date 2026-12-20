@@ -1,0 +1,223 @@
+"""Findings over time, from synthetic per-commit measurements (no git, no analyzer)."""
+
+from __future__ import annotations
+
+import datetime
+from typing import Any
+
+from guardrail_hub import findings
+from guardrail_hub.findings import attention_board, build_history, repo_findings
+from guardrail_hub.models import ModuleHotspot
+from guardrail_hub.review import engine
+
+TODAY = datetime.date(2026, 12, 20)
+
+
+def ago(days: int) -> datetime.date:
+    return TODAY - datetime.timedelta(days=days)
+
+
+def measured(
+    complexity: dict[str, int],
+    edges: tuple[tuple[str, str], ...] = (),
+    exceptions: tuple[dict[str, Any], ...] = (),
+) -> dict[str, Any]:
+    """One commit's metrics: functions by complexity, dependencies, exceptions."""
+    review = engine().policy_config({"review": {}})
+    review["exceptions"] = list(exceptions)
+    return {
+        "functions": {
+            name: {
+                "complexity": cx,
+                "length": 10,
+                "path": f"src/{name.rsplit('.', 1)[0].replace('.', '/')}.py",
+                "module": name.rsplit(".", 1)[0],
+            }
+            for name, cx in complexity.items()
+        },
+        "modules": {},
+        "graph": {"edges": [{"source": s, "target": t, "imports": []} for s, t in edges]},
+        "review": review,
+    }
+
+
+def history(*commits: tuple[datetime.date, dict[str, Any]]) -> findings.FindingHistory:
+    by_sha = {f"{i:040x}": metrics for i, (_, metrics) in enumerate(commits)}
+    shas = [(f"{i:040x}", date) for i, (date, _) in enumerate(commits)]
+    built = build_history("repo", shas, by_sha.get)
+    assert built is not None
+    return built
+
+
+def by_target(rows: list[findings.Finding]) -> dict[str, findings.Finding]:
+    return {f.target: f for f in rows}
+
+
+def test_a_finding_that_appeared_in_the_window_is_new_and_dated_by_its_commit() -> None:
+    h = history(
+        (ago(60), measured({"pkg.a.run": 5})),
+        (ago(10), measured({"pkg.a.run": 12})),
+        (ago(2), measured({"pkg.a.run": 12})),
+    )
+
+    found = by_target(repo_findings(h, 30, TODAY, {}))["pkg.a.run"]
+
+    assert (found.status, found.value, found.threshold, found.before) == ("new", 12, 10, None)
+    assert (found.since_sha, found.since_date) == (h.commits[1][0], ago(10))
+    assert found.trend == (None, 12, 12)
+    assert found.path == "src/pkg/a.py" and found.module == "pkg.a"
+
+
+def test_a_shorter_window_sees_the_same_finding_as_standing() -> None:
+    h = history((ago(60), measured({"pkg.a.run": 5})), (ago(10), measured({"pkg.a.run": 12})))
+
+    found = by_target(repo_findings(h, 7, TODAY, {}))["pkg.a.run"]
+
+    assert found.status == "standing"
+    assert found.since_date == ago(10)  # first seen, whatever the window
+
+
+def test_growth_past_the_window_start_is_worsened_from_the_first_rise() -> None:
+    h = history(
+        (ago(100), measured({"pkg.a.run": 12})),
+        (ago(20), measured({"pkg.a.run": 12})),
+        (ago(5), measured({"pkg.a.run": 15})),
+    )
+
+    found = by_target(repo_findings(h, 30, TODAY, {}))["pkg.a.run"]
+
+    assert (found.status, found.before, found.value) == ("worsened", 12, 15)
+    assert found.since_date == ago(5)
+
+
+def test_a_resolved_finding_is_not_listed() -> None:
+    h = history((ago(40), measured({"pkg.a.run": 12})), (ago(1), measured({"pkg.a.run": 4})))
+
+    assert repo_findings(h, 30, TODAY, {}) == []
+
+
+def test_window_longer_than_history_starts_at_the_first_measured_commit() -> None:
+    h = history(
+        (ago(10), measured({"pkg.a.run": 12})),
+        (ago(1), measured({"pkg.a.run": 12, "pkg.b.go": 14})),
+    )
+
+    rows = by_target(repo_findings(h, 180, TODAY, {}))
+
+    assert rows["pkg.a.run"].status == "standing"  # present at the first commit
+    assert rows["pkg.b.go"].status == "new"
+
+
+def test_tip_policy_judges_every_commit_so_a_threshold_change_is_not_a_finding() -> None:
+    old = measured({"pkg.a.run": 12})
+    old["review"]["limits"] = {**old["review"]["limits"], "function_complexity": 15}
+    h = history((ago(40), old), (ago(1), measured({"pkg.a.run": 12})))
+
+    # the tip's threshold (10) applies to both commits: present all along
+    assert by_target(repo_findings(h, 30, TODAY, {}))["pkg.a.run"].status == "standing"
+
+
+def test_a_new_dependency_is_a_finding_but_an_old_one_is_the_architecture() -> None:
+    h = history(
+        (ago(40), measured({}, edges=(("Web", "Core"),))),
+        (ago(3), measured({}, edges=(("Web", "Core"), ("Web", "Store")))),
+    )
+
+    rows = repo_findings(h, 30, TODAY, {})
+
+    assert [(f.target, f.status, f.value) for f in rows] == [("Web -> Store", "new", None)]
+
+
+def _exception(target: str, limit: int | None, metric: str = "function_complexity") -> dict:
+    exc = {"metric": metric, "target": target, "reason": "kept whole", "review": "PR #1"}
+    return {**exc, "file": f"{target}.toml", **({"limit": limit} if limit is not None else {})}
+
+
+def test_exception_states_lapsed_near_limit_retired_and_unused_headroom() -> None:
+    tip = measured(
+        {"pkg.lapsed": 15, "pkg.near": 19, "pkg.quiet": 11, "pkg.fine": 16, "pkg.fixed": 9},
+        exceptions=(
+            _exception("pkg.lapsed", 13),
+            _exception("pkg.near", 20),
+            _exception("pkg.quiet", 20),
+            _exception("pkg.fine", 20),
+            _exception("pkg.fixed", 20),
+            _exception("pkg.gone", 20),
+        ),
+    )
+
+    reviews = {r.target: r.state for r in findings.exception_reviews(history((ago(1), tip)))}
+
+    assert reviews == {
+        "pkg.lapsed": "lapsed",
+        "pkg.near": "near_limit",
+        "pkg.quiet": "unused_headroom",
+        "pkg.fixed": "retired",  # under its threshold: the exception is not needed
+        "pkg.gone": "retired",  # the function no longer exists
+    }  # pkg.fine (16 of 20) needs nothing
+
+
+def test_board_ranks_by_how_far_over_and_how_busy_and_ranks_accepted_lower() -> None:
+    h = history(
+        (ago(40), measured({})),
+        (
+            ago(2),
+            measured(
+                {"pkg.quiet.big": 30, "pkg.busy.small": 12, "pkg.ok.big": 30},
+                exceptions=(_exception("pkg.ok.big", 40),),
+            ),
+        ),
+    )
+    hot = ModuleHotspot(
+        module="pkg.busy",
+        component="C",
+        churn=500.0,
+        commits=9,
+        sloc=10,
+        max_complexity=12,
+        score=1.0,
+    )
+
+    board = attention_board([("repo", h, [hot]), ("empty", None, [])], 30, TODAY)
+
+    # 1.2x but in the busiest module, then 3x in a quiet one; accepted ranks last
+    assert [f.target for f in board.new_or_worse] == [
+        "pkg.busy.small",
+        "pkg.quiet.big",
+        "pkg.ok.big",
+    ]
+    assert board.unmeasured == ("empty",)
+    assert [h.hotspot.module for h in board.hotspots] == ["pkg.busy"]
+    churned = by_target(list(board.new_or_worse))["pkg.busy.small"]
+    assert churned.churn == 500.0 and churned.score > 1.0
+
+
+def test_offenders_are_unaccepted_standing_findings() -> None:
+    h = history(
+        (
+            ago(200),
+            measured({"pkg.old": 30, "pkg.kept": 30}, exceptions=(_exception("pkg.kept", 40),)),
+        ),
+        (
+            ago(1),
+            measured({"pkg.old": 30, "pkg.kept": 30}, exceptions=(_exception("pkg.kept", 40),)),
+        ),
+    )
+
+    board = attention_board([("repo", h, [])], 30, TODAY)
+
+    assert [f.target for f in board.offenders] == ["pkg.old"]
+    assert board.new_or_worse == ()
+
+
+def test_build_history_is_none_until_something_is_measured() -> None:
+    assert build_history("repo", [("a" * 40, TODAY)], lambda sha: None) is None
+
+
+def test_finding_key_and_over_ratio() -> None:
+    h = history((ago(40), measured({})), (ago(1), measured({"pkg.a.run": 15})))
+
+    found = repo_findings(h, 30, TODAY, {})[0]
+
+    assert found.key == "repo|function_complexity|pkg.a.run"
+    assert found.over == 1.5

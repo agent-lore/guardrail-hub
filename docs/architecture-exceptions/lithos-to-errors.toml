@@ -1,0 +1,4 @@
+metric = "component_edge"
+target = "Lithos -> Errors"
+reason = """Lithos failures become LithosError from the hub's one error hierarchy, so the views can render them as a badge or a 502 the same way repo problems are handled, never as a 500."""
+review = "Lithos task creation on the Attention page (Dave, 2026-12-20). Revisit if the hub's error hierarchy is split."

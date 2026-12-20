@@ -21,3 +21,7 @@ class RepoAccessError(GuardrailHubError):
 
 class KitError(GuardrailHubError):
     """The canonical kit is malformed or an installer operation cannot proceed."""
+
+
+class LithosError(GuardrailHubError):
+    """Lithos could not be reached, or refused a request (rendered as a badge)."""

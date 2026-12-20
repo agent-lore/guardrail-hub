@@ -21,7 +21,11 @@ Two jobs, two surfaces:
    each repo itself — see "Hub measurement" below), Mermaid diagrams, the
    drift panel, per-repo hotspots (mainline churn x current complexity), and
    the fleet-wide budget ledger (`/ledger` — every ratchet raise/lower mined
-   from `architecture.toml` history; frequent raises mark weak ratchets).
+   from `architecture.toml` history; frequent raises mark weak ratchets), and
+   the Attention page (`/attention`): findings new or worse in a 7/30/90/180-day
+   window, exceptions needing a decision, fleet hotspots and long-standing
+   offenders, ranked, each with a "Create task" action that files a Lithos
+   task (see "Lithos tasks" below).
 
 ## Done Criteria (all must be green)
 
@@ -78,6 +82,12 @@ the commit the config came from). A commit the hub has not measured falls
 back to the snapshot a kit < 1.7 repo committed there. `[measure] enabled =
 false` restores the old behaviour: only committed snapshots are read.
 
+**Lithos tasks**: with a `[lithos]` table (and a repo's `lithos_project`
+slug) the Attention page can create a Lithos task for a finding, over the
+Lithos MCP endpoint. It is the hub's only write to an outside service: a
+confirm form, a same-origin POST, one open task per finding (recognised by
+`metadata.guardrail_finding`), and a badge, never a 500, when Lithos is down.
+
 ## Layout
 
 Strict src layout, flat modules in three layers (import-linter enforced):
@@ -92,8 +102,11 @@ Strict src layout, flat modules in three layers (import-linter enforced):
   `checkouts` (hub-managed default-branch clones), `store` (cache keyed on
   HEAD sha + mtimes), `docs_render` (markdown-it + mermaid fences +
   escape-link rewriting), `drift` (normalized AST compare),
-  `kit` (canon access), `installer`
-- **Entrypoints**: `web` (FastAPI app factory), `cli`, `__main__`
+  `kit` (canon access), `installer`, `findings` (findings over time: first
+  seen, trend, window status, exception states, ranking), `lithos_tasks` (the
+  ONE Lithos seam)
+- **Entrypoints**: `web` (FastAPI app factory), `web_attention` (the Attention
+  route group, registered by `create_app`), `cli`, `__main__`
 
 `kit/` is NOT hub source code — it is the canonical kit payload, excluded from
 pytest/ruff/pyright and shipped in wheels as `guardrail_hub/_kit`. The hub
@@ -106,8 +119,9 @@ never patch the applied files.
 1. **Kit changes happen in `kit/`**, get a `kit/VERSION` bump, must keep
    `kit/manifest.toml` in closure (`tests/test_kit_manifest.py`), and are
    re-applied to `tests/guardrail/` so the dogfood byte-identity test passes.
-2. **All git access goes through `gitio`, and the analyzer child process
-   through `measure`** — no `subprocess` elsewhere. The analyzer is always the
+2. **All git access goes through `gitio`, the analyzer child process
+   through `measure`, and Lithos through `lithos_tasks`** — no `subprocess`
+   or outside-service client elsewhere. The analyzer is always the
    hub's own canonical kit and never imports a monitored repo's code.
 3. **The web layer never reads repos directly** — everything via `RepoStore`.
 4. **Repo-side problems are badges, not exceptions**: a missing/dirty/broken

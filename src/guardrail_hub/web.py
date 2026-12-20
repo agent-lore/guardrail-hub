@@ -9,7 +9,7 @@ cache and runs in worker threads so one slow ``git`` never blocks the loop.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -18,13 +18,14 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from guardrail_hub import docs_render
+from guardrail_hub import docs_render, web_attention
 from guardrail_hub.budget_ledger import raise_counts
-from guardrail_hub.config import HubConfig, load_config
+from guardrail_hub.config import HubConfig, LithosConfig, load_config
 from guardrail_hub.drift import compare_repo
 from guardrail_hub.errors import RepoAccessError
 from guardrail_hub.history import extract, series
 from guardrail_hub.kit import kit_version
+from guardrail_hub.lithos_tasks import LithosTasks, McpLithosTasks
 from guardrail_hub.logging_setup import configure_logging
 from guardrail_hub.models import BudgetEvent, DriftReport, RepoEntry, RepoSnapshot
 from guardrail_hub.store import RepoStore, StoreFactory
@@ -100,8 +101,16 @@ def _measure_in_background(app: FastAPI, store: RepoStore, name: str | None = No
         task.add_done_callback(app.state.measure_tasks.discard)
 
 
-def create_app(config: HubConfig, store_factory: StoreFactory | None = None) -> FastAPI:
+LithosFactory = Callable[[LithosConfig], LithosTasks]
+
+
+def create_app(
+    config: HubConfig,
+    store_factory: StoreFactory | None = None,
+    lithos_factory: LithosFactory | None = None,
+) -> FastAPI:
     store = (store_factory or RepoStore)(config)
+    lithos = (lithos_factory or McpLithosTasks)(config.lithos) if config.lithos.enabled else None
 
     @asynccontextmanager
     async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -403,6 +412,7 @@ def create_app(config: HubConfig, store_factory: StoreFactory | None = None) -> 
         _measure_in_background(request.app, store, name)
         return RedirectResponse(request.headers.get("referer", f"/repos/{name}"), status_code=303)
 
+    web_attention.register(app, store, templates, lithos)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app
 

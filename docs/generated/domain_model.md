@@ -3,6 +3,61 @@
 
 # Domain model
 
+## History
+
+```mermaid
+classDiagram
+  class AttentionBoard {
+    +days int
+    +unmeasured tuple[str, ...]
+  }
+  class ExceptionReview {
+    +repo str
+    +metric str
+    +target str
+    +limit int | None
+    +value int | None
+    +state ExceptionState
+    +file str
+    +reason str
+  }
+  class Finding {
+    +repo str
+    +metric str
+    +target str
+    +path str
+    +module str
+    +value int | None
+    +threshold int | None
+    +policy str
+    +status Status
+    +before int | None
+    +since_sha str
+    +since_date datetime.date
+    +accepted bool
+    +exception_limit int | None
+    +trend tuple[int | None, ...]
+    +churn float
+    +score float
+  }
+  class FindingHistory {
+    +repo str
+    +commits tuple[tuple[str, datetime.date], ...]
+    +values Mapping[Identity, tuple[int | None, ...]]
+    +tip Mapping[str, Any]
+  }
+  class FleetHotspot {
+    +repo str
+  }
+  class ModuleHotspot
+  <<Models>> ModuleHotspot
+  AttentionBoard "1" --> "0..*" ExceptionReview : exceptions
+  AttentionBoard "1" --> "0..*" Finding : new_or_worse
+  AttentionBoard "1" --> "0..*" Finding : offenders
+  AttentionBoard "1" --> "0..*" FleetHotspot : hotspots
+  FleetHotspot "1" --> "1" ModuleHotspot : hotspot
+```
+
 ## Models
 
 ```mermaid
@@ -90,6 +145,7 @@ classDiagram
     +family str
     +default_branch str
     +subdir str
+    +lithos_project str
   }
   class RepoSnapshot {
     +schema int | None

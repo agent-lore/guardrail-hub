@@ -3,7 +3,7 @@
 
 # History
 
-The time-series layer: the hub's own per-commit measurements (canonical analyzer, cached), the metric history built from them, plus the hotspot derivation, the budget-change ledger, and change-coupling mining.
+The time-series layer: the hub's own per-commit measurements (canonical analyzer, cached), the metric history built from them, plus the hotspot derivation, the budget-change ledger, change-coupling mining, and findings over time (when each finding appeared, how it moved, which exceptions need a decision).
 
 **Tier:** Core
 
@@ -14,6 +14,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 | `guardrail_hub.archmap` | XS | 1 | 1 |
 | `guardrail_hub.budget_ledger` | S | 0 | 4 |
 | `guardrail_hub.coupling` | XS | 0 | 1 |
+| `guardrail_hub.findings` | M | 5 | 6 |
 | `guardrail_hub.history` | S | 0 | 9 |
 | `guardrail_hub.hotspots` | S | 0 | 2 |
 | `guardrail_hub.measure` | M | 0 | 4 |
@@ -33,6 +34,19 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 
 ### `guardrail_hub.coupling`
 - def `mine_coupling` — Top cross-component co-change pairs on ``ref``'s first-parent history.
+
+### `guardrail_hub.findings`
+- class `FindingHistory` — One repo's findings over its measured mainline commits, oldest first.
+- class `Finding` — One finding at the tip, with where it came from and how much it matters.
+- class `ExceptionReview` — An accepted exception that needs a decision, and why.
+- class `FleetHotspot`
+- class `AttentionBoard` — Everything the Attention page shows for one window.
+- def `build_history` — Walk the measured commits once; None when nothing is measured yet.
+- def `score` — Rank: how far over, times how busy the code is, times how recent.
+- def `repo_findings` — Every finding at the tip, classified against the window's start.
+- def `exception_reviews` — Accepted exceptions that have lapsed, are near their limit, or are stale.
+- def `attention_board` — The fleet's findings for one window, each section ranked.
+- def `find` — One finding by its fleet key (``repo|metric|target``).
 
 ### `guardrail_hub.history`
 - def `snapshot_path` — Repo-relative path of the metrics snapshot (subdir-aware for monorepos).

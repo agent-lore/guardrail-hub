@@ -18,6 +18,7 @@ graph TD
     History
     Installer
     Kit
+    Lithos
     RepoScan
     Store
   end
@@ -38,6 +39,7 @@ graph TD
   click History "components/History.md"
   click Installer "components/Installer.md"
   click Kit "components/Kit.md"
+  click Lithos "components/Lithos.md"
   click Logging "components/Logging.md"
   click Models "components/Models.md"
   click RepoScan "components/RepoScan.md"
@@ -69,6 +71,8 @@ graph TD
   Installer --> Gitio
   Installer --> Kit
   Kit --> Errors
+  Lithos --> Config
+  Lithos --> Errors
   RepoScan --> Budgets
   RepoScan --> Errors
   RepoScan --> Gitio
@@ -87,6 +91,7 @@ graph TD
   Web --> Errors
   Web --> History
   Web --> Kit
+  Web --> Lithos
   Web --> Logging
   Web --> Models
   Web --> Store
@@ -104,13 +109,15 @@ graph TD
   linkStyle 21 stroke:#bbb
   linkStyle 22 stroke:#bbb
   linkStyle 25 stroke:#bbb
+  linkStyle 26 stroke:#bbb
   linkStyle 27 stroke:#bbb
   linkStyle 29 stroke:#bbb
   linkStyle 31 stroke:#bbb
   linkStyle 33 stroke:#bbb
-  linkStyle 36 stroke:#bbb
-  linkStyle 38 stroke:#999,stroke-dasharray:4
-  linkStyle 41 stroke:#999,stroke-dasharray:4
-  linkStyle 44 stroke:#999,stroke-dasharray:4
-  linkStyle 45 stroke:#999,stroke-dasharray:4
+  linkStyle 35 stroke:#bbb
+  linkStyle 38 stroke:#bbb
+  linkStyle 40 stroke:#999,stroke-dasharray:4
+  linkStyle 43 stroke:#999,stroke-dasharray:4
+  linkStyle 47 stroke:#999,stroke-dasharray:4
+  linkStyle 48 stroke:#999,stroke-dasharray:4
 ```
