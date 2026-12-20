@@ -13,6 +13,8 @@ classDiagram
     +new int | None
     +sha str
     +date datetime.date
+    +source Literal['budget', 'exception']
+    +change Literal['', 'added', 'removed', 'changed']
   }
   class BudgetStatus {
     +key str

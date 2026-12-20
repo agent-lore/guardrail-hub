@@ -132,13 +132,15 @@ def checkout_reset(repo: Path, branch: str, remote: str = "origin") -> None:
     _git(repo, "checkout", "-q", "-f", "-B", branch, f"{remote}/{branch}")
 
 
-def first_parent_log(repo: Path, ref: str, path: str) -> list[tuple[str, str]]:
-    """``(short sha, YYYY-MM-DD)`` per first-parent commit of ``ref`` touching ``path``.
+def first_parent_log(repo: Path, ref: str, path: str, *more: str) -> list[tuple[str, str]]:
+    """``(short sha, YYYY-MM-DD)`` per first-parent commit of ``ref`` touching any path given.
 
     Oldest first — one point per mainline commit, so merge side-branch churn
     never appears in the series.
     """
-    out = _git(repo, "log", "--reverse", "--first-parent", "--format=%h %cs", ref, "--", path)
+    out = _git(
+        repo, "log", "--reverse", "--first-parent", "--format=%h %cs", ref, "--", path, *more
+    )
     pairs: list[tuple[str, str]] = []
     for line in out.splitlines():
         sha, _, date = line.partition(" ")

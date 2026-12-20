@@ -12,6 +12,8 @@ ENTITY_LIMITS = {"function_complexity": 10, "function_length": 75, "module_lines
 EDGE_METRIC = "component_edge"
 MODES = {"invariant", "review", "context"}
 _ENFORCEMENT = ("enforce_new", "enforce_worsened", "enforce_new_edges")
+# Where accepted findings live, one TOML file each (relative to the kit root).
+EXCEPTIONS_DIR = "docs/architecture-exceptions/"
 
 
 def merge_exception_files(architecture: dict, files: dict[str, str]) -> dict:
@@ -429,26 +431,72 @@ def report(old: dict, new: dict) -> dict:
     }
 
 
-def render_report(result: dict) -> str:
-    def cell(value: Any) -> str:
-        if value is None:
-            return "—"
-        text = (
-            json.dumps(value, sort_keys=True, ensure_ascii=False)
-            if isinstance(value, (dict, list))
-            else str(value)
-        )
-        return (
-            text.replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
-            .replace("|", "&#124;")
-            .replace("`", "&#96;")
-            .replace("\n", " ")
-        )
+def _cell(value: Any) -> str:
+    """One Markdown-safe table cell: repo-supplied names cannot inject markup."""
+    if value is None:
+        return "—"
+    text = (
+        json.dumps(value, sort_keys=True, ensure_ascii=False)
+        if isinstance(value, (dict, list))
+        else str(value)
+    )
+    return (
+        text.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("|", "&#124;")
+        .replace("`", "&#96;")
+        .replace("\n", " ")
+    )
 
+
+def _remedy(row: dict) -> str:
+    """What a contributor can do about one blocked finding."""
+    metric, target = _cell(row.get("metric")), _cell(row.get("target"))
+    if row.get("target") == "baseline":
+        return (
+            f"{metric}: the base and head were not measured comparably (a different "
+            + "analyzer, scope or definitions). Re-run the comparison against a base "
+            + "measured the same way."
+        )
+    if row.get("target") == "measurement":
+        return f"Invariant budget {metric} has no supported measurement: fix the key in [budgets]."
+    if row.get("target") == "repository" or row.get("policy") == "invariant":
+        return (
+            f"{target} breaks the invariant {metric}. Keep the rule, or revise the "
+            + "architecture explicitly in docs/architecture.toml and explain why in the PR."
+        )
+    exception = f'one file in {EXCEPTIONS_DIR} with metric = "{metric}", target = "{target}", reason, review'
+    if row.get("metric") == EDGE_METRIC:
+        return f"New dependency {target}: remove it, or accept it with {exception}."
+    return (
+        f"{target} {metric} is {_cell(row.get('status'))} at {_cell(row.get('after'))} "
+        + f"(threshold {_cell(row.get('limit'))}): refactor along a real seam, or accept it "
+        + f"with {exception} and limit >= {_cell(row.get('after'))}."
+    )
+
+
+def blocked_guidance(blocked: list[dict]) -> list[str]:
+    """The report's closing section: why the change is blocked and what to do."""
+    if not blocked:
+        return []
+    lines = ["", "#### Why this change is blocked", ""]
+    lines.extend(f"- {_remedy(row)}" for row in blocked)
+    if any(row.get("status") == "new" and row.get("metric") != EDGE_METRIC for row in blocked):
+        lines.append(
+            "- A moved or renamed function or module counts as new: if an exception "
+            + "already covers it, change that exception's target instead of adding one."
+        )
+    lines.append(
+        "- Split code only where there is a real seam; see docs/quality-guide.md and "
+        + "the guardrail policy in AGENTS.md."
+    )
+    return lines
+
+
+def render_report(result: dict) -> str:
     lines = ["### Quality review", ""]
-    lines.extend(f"- {cell(w)}" for w in result["warnings"])
+    lines.extend(f"- {_cell(w)}" for w in result["warnings"])
     lines += [
         "",
         "| Status | Metric | Target | Before | After | Policy | Exception |",
@@ -457,21 +505,21 @@ def render_report(result: dict) -> str:
     lines.extend(
         "| "
         + " | ".join(
-            cell(row[key]) for key in ("status", "metric", "target", "before", "after", "policy")
+            _cell(row[key]) for key in ("status", "metric", "target", "before", "after", "policy")
         )
         + " | "
-        + (cell(row["reason"]) + " (" + cell(row["review"]) + ")" if row["accepted"] else "—")
+        + (_cell(row["reason"]) + " (" + _cell(row["review"]) + ")" if row["accepted"] else "—")
         + " |"
         for row in result["violations"]
     )
     for row in result.get("edges", []):
         note = "unaccepted"
         if row["accepted"]:
-            note = "accepted: " + cell(row["reason"]) + " (" + cell(row["review"]) + ")"
+            note = "accepted: " + _cell(row["reason"]) + " (" + _cell(row["review"]) + ")"
         lines.append(
-            f"- {row['status']} dependency {cell(row['target'])} ({row['policy']}; {note})"
+            f"- {row['status']} dependency {_cell(row['target'])} ({row['policy']}; {note})"
             if row["status"] == "new"
-            else f"- removed dependency {cell(row['target'])}"
+            else f"- removed dependency {_cell(row['target'])}"
         )
     for row in result["budgets"]:
         if row["actual"] is not None and row["actual"] > row["limit"]:
@@ -479,21 +527,20 @@ def render_report(result: dict) -> str:
                 f"- {row['policy']} budget {row['key']}: {row['actual']} exceeds {row['limit']}."
             )
     for row in result["structure"]:
-        lines.append(f"- {row['kind']} {row['status']}: {cell(row['item'])}")
+        lines.append(f"- {row['kind']} {row['status']}: {_cell(row['item'])}")
         if "before" in row:
-            lines.append(f"  {cell(row['before'])} → {cell(row['after'])}")
+            lines.append(f"  {_cell(row['before'])} → {_cell(row['after'])}")
     for key in ("branch_coverage", "mutation"):
         evidence = result.get("quality", {}).get(key, {})
         lines.append(
-            f"- {key}: {cell(evidence.get('status', 'missing'))}; value {cell(evidence.get('value'))}; scope {cell(evidence.get('scope', 'not recorded'))}; evidence {cell(evidence.get('reference', 'not recorded'))}"
+            f"- {key}: {_cell(evidence.get('status', 'missing'))}; value {_cell(evidence.get('value'))}; scope {_cell(evidence.get('scope', 'not recorded'))}; evidence {_cell(evidence.get('reference', 'not recorded'))}"
         )
     for outcome in result.get("quality", {}).get("outcomes", []):
-        lines.append(f"- Observed outcome: {cell(outcome)} (observation, not causal proof)")
+        lines.append(f"- Observed outcome: {_cell(outcome)} (observation, not causal proof)")
     for row in result["configuration"]:
         lines.append(
-            f"- Policy/configuration {row['key']}: {cell(row['before'])} → {cell(row['after'])}"
+            f"- Policy/configuration {row['key']}: {_cell(row['before'])} → {_cell(row['after'])}"
         )
-    lines.extend(f"- {cell(s)}" for s in result["suggestions"])
-    if result["blocked"]:
-        lines.append("\nConfigured quality policies require review before this change can pass.")
+    lines.extend(f"- {_cell(s)}" for s in result["suggestions"])
+    lines.extend(blocked_guidance(result["blocked"]))
     return "\n".join(lines) + "\n"

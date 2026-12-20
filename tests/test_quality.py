@@ -201,6 +201,7 @@ def test_enforced_new_dependency_blocks_until_an_exception_accepts_it() -> None:
     # the Markdown report escapes the arrow, so repo-supplied names cannot inject markup
     rendered = render_report(report(old, new))
     assert "new dependency Web -&gt; Store (review; unaccepted)" in rendered
+    assert 'metric = "component_edge", target = "Web -&gt; Store"' in rendered
 
     new["review"]["exceptions"] = [_edge_exception()]
     assert not policy_errors(new["review"])
@@ -275,3 +276,37 @@ def test_unreadable_or_duplicate_exception_file_fails_validation() -> None:
     errors = policy_errors(policy_config(arch))
     assert any("Duplicate exception" in e for e in errors)
     assert any("Unreadable exception file c.toml" in e for e in errors)
+
+
+def test_blocked_report_names_each_finding_and_its_exception_file() -> None:
+    rendered = render_report(report(snapshot(11), snapshot(18)))
+    assert "#### Why this change is blocked" in rendered
+    assert "pkg.work function_complexity is worsened at 18 (threshold 10)" in rendered
+    assert 'metric = "function_complexity", target = "pkg.work"' in rendered
+    assert "limit >= 18" in rendered
+    # a worsened finding is not a move, so the rename hint stays out of it
+    assert "moved or renamed" not in rendered
+
+
+def test_new_finding_guidance_explains_that_a_move_counts_as_new() -> None:
+    old, new = snapshot(3), snapshot(18)
+    new["review"] = policy_config({"review": {"enforce_new": True}})
+    rendered = render_report(report(old, new))
+    assert "is new at 18" in rendered
+    assert "moved or renamed" in rendered
+
+
+def test_unblocked_report_has_no_blocked_section() -> None:
+    rendered = render_report(report(snapshot(11), snapshot(11)))
+    assert "Why this change is blocked" not in rendered
+
+
+def test_invariant_breach_guidance_never_offers_an_exception() -> None:
+    old, new = snapshot(3), snapshot(3)
+    new["review"] = policy_config(
+        {"budgets": {"module_cycles": 0}, "policies": {"module_cycles": "invariant"}}
+    )
+    new["review"]["actuals"] = {"module_cycles": 1}
+    rendered = render_report(report(old, new))
+    assert "breaks the invariant module_cycles" in rendered
+    assert "architecture-exceptions" not in rendered.split("Why this change is blocked")[1]

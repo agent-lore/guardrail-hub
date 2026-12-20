@@ -12,7 +12,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
 | `guardrail_hub.archmap` | XS | 1 | 1 |
-| `guardrail_hub.budget_ledger` | XS | 0 | 3 |
+| `guardrail_hub.budget_ledger` | S | 0 | 4 |
 | `guardrail_hub.coupling` | XS | 0 | 1 |
 | `guardrail_hub.history` | S | 0 | 9 |
 | `guardrail_hub.hotspots` | S | 0 | 2 |
@@ -27,8 +27,9 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 
 ### `guardrail_hub.budget_ledger`
 - def `architecture_path` — Repo-relative path of architecture.toml (subdir-aware for monorepos).
-- def `mine_ledger` — One BudgetEvent per key change between consecutive mainline snapshots.
-- def `raise_counts` — Raises per budget key — high counts mark weak ratchets.
+- def `exceptions_path` — Repo-relative path of the one-file-per-exception directory.
+- def `mine_ledger` — One BudgetEvent per budget or exception change between mainline commits.
+- def `raise_counts` — Raises per budget key or exception — high counts mark weak ratchets.
 
 ### `guardrail_hub.coupling`
 - def `mine_coupling` — Top cross-component co-change pairs on ``ref``'s first-parent history.

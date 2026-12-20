@@ -501,6 +501,7 @@ h1 {
 }
 
 .event-added,
+.event-changed,
 .event-removed {
   background: #ece7dc;
   color: var(--muted);

@@ -82,3 +82,82 @@ def test_raise_counts_only_counts_raises() -> None:
     )
 
     assert raise_counts(events) == {"edges": 2}
+
+
+def _commit_exception(repo: Path, name: str, body: str | None, message: str = "exception") -> None:
+    folder = repo / "docs" / "architecture-exceptions"
+    folder.mkdir(parents=True, exist_ok=True)
+    if body is None:
+        (folder / name).unlink()
+    else:
+        (folder / name).write_text(body, encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", message, "--no-verify")
+
+
+def _length_exception(limit: int) -> str:
+    return (
+        'metric = "function_length"\ntarget = "pkg.cli.build_parser"\n'
+        + f'limit = {limit}\nreason = "flat declarations"\nreview = "PR #1"\n'
+    )
+
+
+def test_exception_files_are_ledger_events_beside_budgets(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path)
+    _commit_exception(repo, "parser-length.toml", _length_exception(360))  # added
+    _commit_exception(repo, "parser-length.toml", _length_exception(420))  # raise
+    _commit_exception(
+        repo,
+        "web-store.toml",
+        'metric = "component_edge"\ntarget = "Web -> Store"\nreason = "r"\nreview = "PR #2"\n',
+    )  # a dependency exception has no limit
+    _commit_exception(repo, "parser-length.toml", None)  # retired
+    entry = RepoEntry(name="fixture", path=repo)
+
+    events = mine_ledger(entry, "main")
+
+    described = [(e.source, e.key, e.old, e.new, e.kind) for e in events]
+    assert described == [
+        ("exception", "function_length: pkg.cli.build_parser", None, 360, "added"),
+        ("exception", "function_length: pkg.cli.build_parser", 360, 420, "raise"),
+        ("exception", "component_edge: Web -> Store", None, None, "added"),
+        ("exception", "function_length: pkg.cli.build_parser", 420, None, "removed"),
+    ]
+    assert raise_counts(events) == {"function_length: pkg.cli.build_parser": 1}
+
+
+def test_exception_present_at_adoption_is_baseline_and_bad_files_are_skipped(
+    tmp_path: Path,
+) -> None:
+    repo = make_repo(tmp_path)
+    _commit_exception(repo, "broken.toml", "not [ valid toml")
+    _commit_exception(repo, "notes.md", "not an exception")
+
+    assert mine_ledger(RepoEntry(name="fixture", path=repo), "main") == ()
+
+
+def test_inline_exceptions_count_too(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path)
+    _commit_budgets(
+        repo,
+        "cross_component_edges = 5\n\n[[exceptions]]\n" + _length_exception(300),
+    )
+
+    events = mine_ledger(RepoEntry(name="fixture", path=repo), "main")
+
+    assert ("exception", "added", 300) in [(e.source, e.kind, e.new) for e in events]
+
+
+def test_subdir_entry_reads_its_own_exceptions_dir(tmp_path: Path) -> None:
+    repo = make_monorepo(tmp_path, subdir="server", snapshots=[make_metrics()])
+    _commit_budgets(repo, "cross_component_edges = 5", subdir="server")
+    folder = repo / "server" / "docs" / "architecture-exceptions"
+    folder.mkdir(parents=True)
+    (folder / "parser.toml").write_text(_length_exception(360), encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "exception", "--no-verify")
+    entry = RepoEntry(name="mono-server", path=repo, subdir="server")
+
+    events = mine_ledger(entry, "main")
+
+    assert [(e.source, e.kind) for e in events][-1] == ("exception", "added")

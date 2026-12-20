@@ -416,3 +416,24 @@ def test_cli_measure_rejects_an_unregistered_repo(
 
     assert main(["measure", "--config", str(config), "--repo", "ghost"]) == 1
     assert "not in the registry" in capsys.readouterr().err
+
+
+def test_changes_page_says_what_to_do_about_a_blocked_dependency(tmp_path: Path) -> None:
+    repo, (_, adopted, _) = make_measurable_repo(tmp_path)
+    commit_files(
+        repo, {"docs/architecture.toml": mini_architecture(with_store=True) + MINI_POLICY}, "policy"
+    )
+    tip = git(repo, "rev-parse", "HEAD").strip()
+    config = _config(repo, tmp_path / "cache")
+    store = RepoStore(config)
+    store.backfill()
+
+    page = TestClient(create_app(config, lambda config: store)).get(
+        f"/repos/mini/changes?base={adopted}&head={tip}"
+    )
+
+    assert page.status_code == 200
+    assert "This change is blocked" in page.text
+    assert "<code>Api -&gt; Store</code> component_edge" in page.text
+    assert "docs/architecture-exceptions/" in page.text
+    assert "limit" not in page.text.split("This change is blocked")[1].split("</div>")[0]
