@@ -23,6 +23,7 @@ from guardrail_hub.budget_ledger import raise_counts
 from guardrail_hub.config import HubConfig, LithosConfig, load_config
 from guardrail_hub.drift import compare_repo
 from guardrail_hub.errors import RepoAccessError
+from guardrail_hub.findings import RepoSummary
 from guardrail_hub.history import extract, series
 from guardrail_hub.kit import kit_version
 from guardrail_hub.lithos_tasks import LithosTasks, McpLithosTasks
@@ -87,16 +88,30 @@ def _worst_level(snapshot: RepoSnapshot) -> str:
     return next((level for level in order if level in levels), "unknown")
 
 
+def _measure_and_warm(store: RepoStore, name: str | None = None) -> None:
+    """Measure what is new, then build the findings the pages read, off the request path."""
+    store.backfill(name)
+    store.warm_findings()
+
+
 async def _measure_after(fetches: list[asyncio.Task[None]], store: RepoStore) -> None:
     """The startup measuring pass: wait for the clones, then measure what is new."""
     await asyncio.gather(*fetches, return_exceptions=True)
-    await asyncio.to_thread(store.backfill)
+    await asyncio.to_thread(_measure_and_warm, store)
+
+
+async def _summaries(store: RepoStore) -> dict[str, RepoSummary | None]:
+    """Each repo's findings summary for its overview card (cached in the store)."""
+    found = await asyncio.gather(
+        *(asyncio.to_thread(store.attention_summary, e) for e in store.entries)
+    )
+    return {entry.name: summary for entry, summary in zip(store.entries, found, strict=True)}
 
 
 def _measure_in_background(app: FastAPI, store: RepoStore, name: str | None = None) -> None:
     """Measure newly fetched commits off the request path (a no-op when disabled)."""
     if store.measuring:
-        task = asyncio.create_task(asyncio.to_thread(store.backfill, name))
+        task = asyncio.create_task(asyncio.to_thread(_measure_and_warm, store, name))
         app.state.measure_tasks.add(task)  # the set keeps the task alive
         task.add_done_callback(app.state.measure_tasks.discard)
 
@@ -179,6 +194,7 @@ def create_app(
                 "families": families,
                 "extract": extract,
                 "worst_level": _worst_level,
+                "summaries": await _summaries(store),
             },
         )
 
@@ -208,6 +224,7 @@ def create_app(
                 "extract": extract,
                 "hotspots": hotspots[:10],
                 "quality": quality,
+                "findings": await asyncio.to_thread(store.repo_findings, entry),
                 "history_points": points,
                 "coupling": coupling,
                 "ledger": list(reversed(ledger))[:10],
@@ -348,6 +365,7 @@ def create_app(
                 "repo_name": name,
                 "comparison": result,
                 "points": points,
+                "commits": await asyncio.to_thread(store.mainline_commits, _entry_or_404(name)),
             },
         )
 

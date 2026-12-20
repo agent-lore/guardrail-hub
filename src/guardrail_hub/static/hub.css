@@ -700,3 +700,69 @@ details > summary {
 .attention-table td:first-child {
   white-space: nowrap;
 }
+
+/* ── findings table, card summaries, revision picker ───────────────── */
+
+.table-controls {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.table-controls a {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink);
+  font-size: 0.85rem;
+  padding: 0.1rem 0.6rem;
+  text-decoration: none;
+}
+
+.table-controls a:hover,
+.table-controls a:focus-visible {
+  border-color: var(--accent);
+}
+
+.table-controls a.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--panel);
+}
+
+.group-row th {
+  background: var(--panel-strong);
+  text-align: left;
+}
+
+.card-findings,
+.card-gates {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.5rem 0 0;
+}
+
+.gate {
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.05rem 0.4rem;
+  text-transform: uppercase;
+}
+
+.gate-on {
+  background: #e7f1e9;
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.gate-off {
+  color: var(--muted);
+}
+
+.picker-help {
+  margin: 0.5rem 0 0;
+}

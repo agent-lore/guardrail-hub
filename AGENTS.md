@@ -25,7 +25,9 @@ Two jobs, two surfaces:
    the Attention page (`/attention`): findings new or worse in a 7/30/90/180-day
    window, exceptions needing a decision, fleet hotspots and long-standing
    offenders, ranked, each with a "Create task" action that files a Lithos
-   task (see "Lithos tasks" below).
+   task (see "Lithos tasks" below). `guardrail-hub findings [--repo R]
+   [--new] [--since 30d] [--json]` lists the same ranked findings in a
+   terminal.
 
 ## Done Criteria (all must be green)
 

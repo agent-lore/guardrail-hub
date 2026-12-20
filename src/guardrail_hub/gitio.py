@@ -246,6 +246,21 @@ def first_parent_commits(
     return [(line.split(" ", 1)[0], line.split(" ", 1)[1]) for line in lines]
 
 
+def mainline_subjects(repo: Path, ref: str, limit: int) -> list[tuple[str, str, str]]:
+    """``(sha, YYYY-MM-DD, subject)`` for the newest ``limit`` first-parent commits, newest first."""
+    out = _git(
+        repo,
+        "log",
+        "--first-parent",
+        "--format=%H%x1f%cs%x1f%s",
+        f"-n{limit}",
+        "--end-of-options",
+        ref,
+    )
+    rows = [line.split("\x1f", 2) for line in out.splitlines()]
+    return [(row[0], row[1], row[2]) for row in rows if len(row) == 3]
+
+
 def export_tree(repo: Path, sha: str, dest: Path, subdir: str = "") -> None:
     """Extract a commit's tree (or one subdirectory of it) into ``dest``.
 

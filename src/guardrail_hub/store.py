@@ -25,6 +25,7 @@ to today's clear-only semantics and never touches the working copies.
 
 from __future__ import annotations
 
+import datetime
 import logging
 import threading
 from collections.abc import Callable, Mapping
@@ -50,6 +51,7 @@ from guardrail_hub.errors import RepoAccessError
 from guardrail_hub.models import (
     BudgetEvent,
     CouplingPair,
+    MainlineCommit,
     Measurement,
     MetricPoint,
     ModuleHotspot,
@@ -130,6 +132,7 @@ class RepoStore:
         self._couplings: dict[str, tuple[str, tuple[CouplingPair, ...]]] = {}
         self._hotspots: dict[str, tuple[str, tuple[ModuleHotspot, ...]]] = {}
         self._findings: dict[str, tuple[str, findings.FindingHistory | None]] = {}
+        self._commits: dict[str, tuple[str, tuple[MainlineCommit, ...]]] = {}
 
     @property
     def entries(self) -> tuple[RepoEntry, ...]:
@@ -414,6 +417,67 @@ class RepoStore:
             self._findings[entry.name] = (key, result)
         return result
 
+    def repo_findings(self, entry: RepoEntry) -> list[findings.Finding] | None:
+        """Every finding at the tip, ranked, in the default window (None: not measured)."""
+        history = self.findings_history(entry)
+        if history is None:
+            return None
+        churn = {h.module: h.churn for h in self.hotspots(entry)}
+        rows = findings.repo_findings(
+            history, findings.DEFAULT_WINDOW, datetime.date.today(), churn
+        )
+        return sorted(rows, key=lambda f: -f.score)
+
+    def fleet_findings(
+        self, repo: str | None, days: int, *, new_only: bool = False
+    ) -> list[findings.Finding]:
+        """Findings at each tip (one repo, or all), ranked; ``new_only`` keeps the
+        ones new or worse in the window."""
+        rows: list[findings.Finding] = []
+        for entry in self.entries:
+            history = self.findings_history(entry) if repo in (None, entry.name) else None
+            if history is None:
+                continue
+            churn = {h.module: h.churn for h in self.hotspots(entry)}
+            rows += findings.repo_findings(history, days, datetime.date.today(), churn)
+        kept = (f for f in rows if not new_only or f.status != "standing")
+        return sorted(kept, key=lambda f: -f.score)
+
+    def attention_summary(self, entry: RepoEntry) -> findings.RepoSummary | None:
+        history = self.findings_history(entry)
+        return None if history is None else findings.summarize(history, datetime.date.today())
+
+    def warm_findings(self) -> None:
+        """Build every repo's findings history now, so pages never pay for it."""
+        for entry in self.entries:
+            self.findings_history(entry)
+
+    def mainline_commits(self, entry: RepoEntry, limit: int = 200) -> tuple[MainlineCommit, ...]:
+        """The newest default-branch commits with their subjects, cached by tip."""
+        try:
+            tip = _tip(entry)
+        except RepoAccessError:
+            return ()
+        with self._lock:
+            cached = self._commits.get(entry.name)
+            if cached is not None and cached[0] == tip:
+                return cached[1]
+        try:
+            rows = tuple(
+                MainlineCommit(*row) for row in gitio.mainline_subjects(entry.path, tip, limit)
+            )
+        except RepoAccessError:
+            rows = ()
+        with self._lock:
+            self._commits[entry.name] = (tip, rows)
+        return rows
+
+    def resolve_ref(self, entry: RepoEntry, ref: str) -> str:
+        """``#123`` names the mainline commit of that pull request; anything else is as given."""
+        if not ref.startswith("#"):
+            return ref
+        return next((c.sha for c in self.mainline_commits(entry) if c.pr == ref), ref)
+
     def _full(self, entry: RepoEntry, sha: str) -> Mapping[str, Any] | None:
         found = measure.load(self._config.measure.dir, entry, sha)
         return found.metrics if found is not None and found.status == "measured" else None
@@ -440,8 +504,8 @@ class RepoStore:
         snapshot = history.snapshot_path(entry)
         return review.compare(
             entry,
-            base,
-            head,
+            self.resolve_ref(entry, base),
+            self.resolve_ref(entry, head),
             lambda sha: self.measurement(entry, sha),
             None if self.measuring else lambda sha: review.previous_revision(entry, sha, snapshot),
         )
@@ -480,6 +544,7 @@ class RepoStore:
                 self._couplings.pop(repo_name, None)
                 self._hotspots.pop(repo_name, None)
                 self._findings.pop(repo_name, None)
+                self._commits.pop(repo_name, None)
 
     def _fetch_one(self, name: str) -> None:
         original = self._config.repo(name)

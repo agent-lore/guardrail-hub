@@ -1,8 +1,12 @@
 {% if quality.get("error") %}<p class="banner banner-warning">{{ quality.error }}</p>{% endif %}
+{% set evidence_keys = [("branch_coverage", "Branch coverage"), ("mutation", "Mutation testing")] %}
+{% set recorded = [] %}
+{% for key, label in evidence_keys %}{% if quality.get("quality", {}).get(key, {}).get("status", "missing") != "missing" %}{% set _ = recorded.append(key) %}{% endif %}{% endfor %}
+{% if recorded %}
 <table class="data-table">
   <thead><tr><th>Evidence</th><th>Status</th><th>Result</th><th>Scope / reference</th></tr></thead>
   <tbody>
-  {% for key, label in [("branch_coverage", "Branch coverage"), ("mutation", "Mutation testing")] %}
+  {% for key, label in evidence_keys %}
     {% set evidence = quality.get("quality", {}).get(key, {}) %}
     <tr><td>{{ label }}</td><td>{{ evidence.get("status", "missing") }}</td>
       <td>{{ evidence.get("value") if evidence.get("value") is not none else "—" }}{% if evidence.get("value") is not none %}%{% endif %}</td>
@@ -11,7 +15,12 @@
   </tbody>
 </table>
 <p class="muted">Coverage and mutation evidence apply only to their recorded scope. Test/source line counts describe volume, not test effectiveness.</p>
-{% if quality.get("violations") %}
+{% else %}
+<p class="muted">No branch-coverage or mutation evidence is recorded for this repo.</p>
+{% endif %}
+{% if findings is defined and findings is not none %}
+  {% include "partials/findings_table.html" %}
+{% elif quality.get("violations") %}
 <table class="data-table">
   <thead><tr><th>Target</th><th>Metric</th><th>Actual / threshold</th><th>Policy</th><th>Exception</th></tr></thead>
   <tbody>{% for row in quality.violations %}

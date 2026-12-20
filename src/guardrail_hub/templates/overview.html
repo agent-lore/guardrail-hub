@@ -23,6 +23,25 @@
         <div><dt>Components</dt><dd>{{ snapshot.components | length }}</dd></div>
         <div><dt>Measurement</dt><dd>{{ snapshot.measurement_status }}</dd></div>
       </dl>
+      {% set summary = summaries.get(snapshot.entry.name) %}
+      {% if summary is not none %}
+      <p class="card-findings">
+        {% if summary.new or summary.worsened %}
+          <span class="state state-new">{{ summary.new }} new</span>
+          <span class="state state-worsened">{{ summary.worsened }} worse</span>
+          <span class="muted">in 30 days</span>
+        {% else %}<span class="muted">nothing new or worse in 30 days</span>{% endif %}
+        {% if summary.lapsed %}<span class="state state-lapsed">{{ summary.lapsed }} lapsed</span>{% endif %}
+        {% if summary.near_limit %}<span class="state state-near_limit">{{ summary.near_limit }} near limit</span>{% endif %}
+      </p>
+      {% endif %}
+      {% set review = snapshot.metrics.get("review", {}) %}
+      <p class="card-gates" title="Changed-code gates (docs/architecture.toml [review]): on blocks the PR, off only reports">
+        <span class="muted">gates</span>
+        {% for key, label in [("enforce_new", "new"), ("enforce_worsened", "worse"), ("enforce_new_edges", "edges")] %}
+          <span class="gate gate-{{ 'on' if review.get(key) else 'off' }}">{{ label }}</span>
+        {% endfor %}
+      </p>
       <div class="repo-card-foot">
         <span class="traffic traffic-{{ worst_level(snapshot) }}">budgets {{ worst_level(snapshot) }}</span>
         <span class="muted">{{ snapshot.docs | length }} docs</span>

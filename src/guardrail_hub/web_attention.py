@@ -236,6 +236,7 @@ def register(
 ) -> None:
     """Add the Attention routes to ``app``; ``bind_host`` is the hub's own address."""
     templates.env.globals["sparkline"] = sparkline
+    templates.env.globals["finding_labels"] = LABELS
     app.state.attention = _Deps(store, templates, lithos, LOOPBACK_HOSTS | {bind_host})
     app.include_router(router)
 

@@ -54,6 +54,12 @@ classDiagram
   class FleetHotspot {
     +repo str
   }
+  class RepoSummary {
+    +new int
+    +worsened int
+    +lapsed int
+    +near_limit int
+  }
   class ModuleHotspot
   <<Models>> ModuleHotspot
   AttentionBoard "1" --> "0..*" ExceptionReview : exceptions
@@ -117,6 +123,11 @@ classDiagram
     +role str
     +status DriftStatus
     +detail str
+  }
+  class MainlineCommit {
+    +sha str
+    +date str
+    +subject str
   }
   class Measurement {
     +sha str

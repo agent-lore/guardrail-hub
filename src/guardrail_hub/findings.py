@@ -456,6 +456,28 @@ def attention_board(
     )
 
 
+@dataclass(frozen=True)
+class RepoSummary:
+    """What an overview card says about a repo's findings (default window)."""
+
+    new: int
+    worsened: int
+    lapsed: int
+    near_limit: int
+
+
+def summarize(history: FindingHistory, today: datetime.date) -> RepoSummary:
+    """Unaccepted findings new or worse in the default window, and exceptions at risk."""
+    rows = [f for f in repo_findings(history, DEFAULT_WINDOW, today, {}) if not f.accepted]
+    states = [r.state for r in exception_reviews(history)]
+    return RepoSummary(
+        new=sum(f.status == "new" for f in rows),
+        worsened=sum(f.status == "worsened" for f in rows),
+        lapsed=states.count("lapsed"),
+        near_limit=states.count("near_limit"),
+    )
+
+
 def find(board_findings: Iterable[Finding], key: str) -> Finding | None:
     """One finding by its fleet key (``repo|metric|target``)."""
     return next((f for f in board_findings if f.key == key), None)
