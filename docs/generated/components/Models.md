@@ -25,7 +25,7 @@ Frozen value types shared across tiers: snapshots, metric points, budgets, drift
 - class `RepoSnapshot` — Everything the dashboard shows for one repo's current worktree state.
 - class `ModuleHotspot` — Where risk concentrates: decay-weighted mainline churn x complexity.
 - class `CouplingPair` — Two modules in different components that keep changing in the same commits.
-- class `BudgetEvent` — One change to a [budgets] value in a repo's architecture.toml history.
+- class `BudgetEvent` — One change to a [budgets] value or an accepted exception in a repo's history.
 - class `FileDrift` — Drift verdict for one kit file in one repo.
 - class `DriftReport` — Kit drift for one repo: canonical version vs what the repo has.
 

@@ -177,3 +177,24 @@ def test_export_tree_of_a_subdir_keeps_its_prefix(tmp_path: Path) -> None:
 def test_export_tree_unknown_commit_raises(fixture_repo: Path, tmp_path: Path) -> None:
     with pytest.raises(RepoAccessError, match="git archive"):
         gitio.export_tree(fixture_repo, "0" * 40, tmp_path)
+
+
+def test_tree_blobs_lists_direct_children_unquoted_with_blob_ids(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path)
+    folder = repo / "docs" / "architecture-exceptions"
+    (folder / "archive").mkdir(parents=True)
+    (folder / "café.toml").write_bytes(b"limit = 1\n")
+    (folder / "archive" / "old.toml").write_bytes(b"limit = 2\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "exceptions", "--no-verify")
+
+    blobs = dict(gitio.tree_blobs(repo, "HEAD", "docs/architecture-exceptions/"))
+
+    assert list(blobs) == ["docs/architecture-exceptions/café.toml"]  # archive/ is not read
+    assert gitio.blob_bytes(repo, blobs["docs/architecture-exceptions/café.toml"]) == b"limit = 1\n"
+
+
+def test_blob_bytes_refuses_anything_but_an_object_id(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path)
+    with pytest.raises(RepoAccessError):
+        gitio.blob_bytes(repo, "HEAD:docs/architecture.toml")

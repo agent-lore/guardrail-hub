@@ -195,7 +195,8 @@ def test_ledger_page_renders(client: TestClient) -> None:
     assert page.status_code == 200
     assert "Budget ledger" in page.text
     # fixture repos have no budget changes -> the empty state shows
-    assert "No budget changes recorded yet" in page.text
+    assert "No budget or exception changes recorded yet" in page.text
+    assert "architecture-exceptions" in page.text  # the page says exceptions count too
 
 
 def test_architecture_doc_shows_edge_legend(client: TestClient) -> None:

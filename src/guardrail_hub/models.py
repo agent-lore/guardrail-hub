@@ -171,16 +171,26 @@ class CouplingPair:
 
 @dataclass(frozen=True)
 class BudgetEvent:
-    """One change to a [budgets] value in a repo's architecture.toml history."""
+    """One change to a [budgets] value or an accepted exception in a repo's history.
+
+    ``source`` is "budget" (a ``[budgets]`` key) or "exception" (one accepted
+    finding, keyed ``metric: target``; its value is the exception's limit, None
+    for an exception without one, such as a dependency). ``change`` records
+    presence explicitly, since a limitless exception is None on both sides.
+    """
 
     key: str
     old: int | None
     new: int | None
     sha: str
     date: datetime.date
+    source: Literal["budget", "exception"] = "budget"
+    change: Literal["", "added", "removed", "changed"] = ""
 
     @property
-    def kind(self) -> Literal["raise", "lower", "added", "removed"]:
+    def kind(self) -> Literal["raise", "lower", "added", "removed", "changed"]:
+        if self.change:
+            return self.change
         if self.old is None:
             return "added"
         if self.new is None:

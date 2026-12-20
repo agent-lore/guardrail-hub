@@ -4,7 +4,8 @@
 <section class="hero">
   <p class="eyebrow">fleet</p>
   <h1>Budget ledger</h1>
-  <p class="muted">Every change to a <code>[budgets]</code> ratchet across the fleet.
+  <p class="muted">Every change to a <code>[budgets]</code> ratchet or an accepted
+    exception (<code>docs/architecture-exceptions/</code>) across the fleet.
     Raises are deliberate, reviewed trade-offs — a key that keeps rising is a weak
     ratchet; a falling one is locked-in improvement.</p>
 </section>
@@ -32,18 +33,19 @@
 <section class="panel">
   <h2>All changes <span class="muted">(newest first)</span></h2>
   {% if not events %}
-  <p class="muted">No budget changes recorded yet — every repo is still on the
-    budgets it adopted with.</p>
+  <p class="muted">No budget or exception changes recorded yet — every repo is
+    still on the limits it adopted with.</p>
   {% else %}
   <table class="data-table">
     <thead>
-      <tr><th>Date</th><th>Repo</th><th>Key</th><th>Change</th><th></th></tr>
+      <tr><th>Date</th><th>Repo</th><th>Source</th><th>Key</th><th>Change</th><th></th></tr>
     </thead>
     <tbody>
       {% for entry, e in events %}
       <tr>
         <td>{{ e.date.isoformat() }} <span class="muted">{{ e.sha | short }}</span></td>
         <td><a href="/repos/{{ entry.name }}">{{ entry.name }}</a></td>
+        <td>{{ e.source }}</td>
         <td><code>{{ e.key }}</code></td>
         <td class="num">{{ e.old if e.old is not none else "—" }} → {{ e.new if e.new is not none else "—" }}</td>
         <td><span class="event event-{{ e.kind }}">{{ e.kind }}</span></td>

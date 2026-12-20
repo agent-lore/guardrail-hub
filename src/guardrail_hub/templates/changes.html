@@ -26,7 +26,12 @@
 <tbody>{% for row in comparison.violations %}<tr><td>{{ row.status }}</td><td>{% if row.path %}<a href="{{ url_for('revision_file', name=repo_name, revision=comparison.head if row.after is not none else comparison.base, file_path=row.path) }}"><code>{{ row.target }}</code></a>{% else %}<code>{{ row.target }}</code>{% endif %}</td><td>{{ row.metric }}</td>
 <td>{{ row.before if row.before is not none else "—" }} → {{ row.after if row.after is not none else "—" }}</td>
 <td>{{ row.policy }}{% if row.reason %}; {{ "accepted" if row.accepted else "exceeded" }} through {{ row.exception_limit }}: {{ row.reason }} ({{ row.review }}){% endif %}</td></tr>{% endfor %}</tbody></table>
-{% if comparison.blocked %}<p class="banner banner-warning">Configured policies require review before this change can pass.</p>{% endif %}
+{% if comparison.blocked %}<div class="banner banner-warning"><p>This change is blocked by the repository's configured policies:</p><ul>
+{% for row in comparison.blocked %}<li><code>{{ row.target }}</code> {{ row.metric }}{% if row.after is defined and row.after is not none %} is {{ row.status }} at {{ row.after }} (threshold {{ row.limit }}){% endif %}:
+{% if row.target == "baseline" %}the two revisions were not measured comparably; compare against a base measured the same way.
+{% elif row.target in ("measurement", "repository") or row.policy == "invariant" %}an invariant: keep the rule, or revise the architecture explicitly and explain why.
+{% else %}refactor along a real seam, or accept it with one file in <code>docs/architecture-exceptions/</code> (metric, target, reason, review{% if row.metric != "component_edge" %}, limit{% endif %}).{% if row.status == "new" and row.metric != "component_edge" %} A moved or renamed function counts as new: retarget its existing exception instead.{% endif %}
+{% endif %}</li>{% endfor %}</ul></div>{% endif %}
 </section>
 <section class="panel"><h2>Dependency changes</h2>
 <p>Green solid edges were added; red dashed edges were removed; amber edges have changed importing modules. The table includes module imports behind each component dependency.</p>
