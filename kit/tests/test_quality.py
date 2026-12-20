@@ -367,3 +367,18 @@ def test_invariant_function_gets_no_exception_or_rename_hint() -> None:
     assert "`pkg.work` breaks the invariant `function_complexity`" in blocked
     assert "moved or renamed" not in blocked
     assert "architecture-exceptions" not in blocked
+
+
+def test_classifying_a_domain_module_keeps_revisions_comparable() -> None:
+    old, new = snapshot(11), snapshot(18)
+    old["measurement"]["scope"]["domain"] = {"include_modules": ["pkg.models"]}
+    new["measurement"]["scope"]["domain"] = {"include_modules": ["pkg.models", "pkg.findings"]}
+    result = report(old, new)
+    assert result["violations"][0]["status"] == "worsened"  # still judged, not "unverified"
+    assert {"target": "baseline", "metric": "comparability"} not in result["blocked"]
+
+
+def test_a_different_source_root_still_breaks_comparability() -> None:
+    old, new = snapshot(11), snapshot(18)
+    new["measurement"]["scope"] = {**new["measurement"]["scope"], "source_root": "src/other"}
+    assert report(old, new)["violations"][0]["status"] == "unverified"

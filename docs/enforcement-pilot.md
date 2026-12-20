@@ -31,7 +31,9 @@ flags enabled:
 - Existing unchanged findings and improvements do not block.
 - A base that cannot be compared (a language or measurement-scope change in the
   same PR) blocks with a comparability message. Do not weaken the flags to
-  disguise a scope change.
+  disguise a scope change. Editing only the `[domain]` include/exclude lists is
+  not such a change (kit 1.7.3): findings stay comparable and the report warns
+  that the scope changed, marking a boundary for domain counts only.
 
 Aggregate counts are reported in the delta table, not budgeted: `[budgets]`
 keeps only the invariants and the 800-line module ceiling. Dependency contracts,
