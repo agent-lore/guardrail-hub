@@ -683,3 +683,20 @@ details > summary {
   cursor: not-allowed;
   opacity: 0.5;
 }
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.attention-table {
+  font-size: 0.9rem;
+}
+
+.attention-table code {
+  overflow-wrap: anywhere;
+}
+
+.attention-table .nowrap,
+.attention-table td:first-child {
+  white-space: nowrap;
+}

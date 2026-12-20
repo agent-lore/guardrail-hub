@@ -412,7 +412,7 @@ def create_app(
         _measure_in_background(request.app, store, name)
         return RedirectResponse(request.headers.get("referer", f"/repos/{name}"), status_code=303)
 
-    web_attention.register(app, store, templates, lithos)
+    web_attention.register(app, store, templates, lithos, config.server.host)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app
 

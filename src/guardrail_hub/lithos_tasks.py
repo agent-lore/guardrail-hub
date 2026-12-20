@@ -84,6 +84,18 @@ def tool_payload(result: Any) -> dict[str, Any]:
     return value
 
 
+def finding_tasks(payload: Mapping[str, Any]) -> dict[str, TaskRef]:
+    """Open tasks by finding key; malformed entries (Lithos data is untrusted) are skipped."""
+    tasks = payload.get("tasks")
+    found: dict[str, TaskRef] = {}
+    for task in tasks if isinstance(tasks, list) else []:
+        metadata = task.get("metadata") if isinstance(task, dict) else None
+        key = metadata.get(FINDING_KEY) if isinstance(metadata, dict) else None
+        if isinstance(key, str) and isinstance(task.get("id"), str) and task["id"]:
+            found[key] = TaskRef(id=task["id"], title=str(task.get("title", "")))
+    return found
+
+
 def task_arguments(draft: TaskDraft, agent: str) -> dict[str, Any]:
     """``lithos_task_create`` arguments: both project conventions, plus the finding key."""
     tags = [f"project:{draft.project}", FINDING_TAG, *draft.tags]
@@ -119,12 +131,7 @@ class McpLithosTasks:
     async def open_tasks(self) -> dict[str, TaskRef]:
         """The hub's open finding tasks, by finding key."""
         payload = await self._call("lithos_task_list", {"status": "open", "tags": [FINDING_TAG]})
-        found: dict[str, TaskRef] = {}
-        for task in payload.get("tasks", []) or []:
-            key = (task.get("metadata") or {}).get(FINDING_KEY)
-            if isinstance(key, str) and task.get("id"):
-                found[key] = TaskRef(id=str(task["id"]), title=str(task.get("title", "")))
-        return found
+        return finding_tasks(payload)
 
     async def create(self, draft: TaskDraft) -> TaskRef:
         payload = await self._call("lithos_task_create", task_arguments(draft, self._config.agent))

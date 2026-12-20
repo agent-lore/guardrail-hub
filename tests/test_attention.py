@@ -18,7 +18,13 @@ from tests.conftest import commit_files, git, make_measurable_repo
 from guardrail_hub.config import HubConfig, LithosConfig, MeasureConfig, ServerConfig
 from guardrail_hub.errors import LithosError
 from guardrail_hub.findings import ExceptionReview, ExceptionState, Finding
-from guardrail_hub.lithos_tasks import TaskDraft, TaskRef, task_arguments, tool_payload
+from guardrail_hub.lithos_tasks import (
+    TaskDraft,
+    TaskRef,
+    finding_tasks,
+    task_arguments,
+    tool_payload,
+)
 from guardrail_hub.models import RepoEntry
 from guardrail_hub.store import RepoStore
 from guardrail_hub.web import create_app
@@ -41,6 +47,7 @@ class FakeLithos:
     created: list[TaskDraft] = field(default_factory=list)
     existing: dict[str, TaskRef] = field(default_factory=dict)
     fail: bool = False
+    fail_create: bool = False
 
     async def open_tasks(self) -> dict[str, TaskRef]:
         if self.fail:
@@ -48,6 +55,8 @@ class FakeLithos:
         return dict(self.existing)
 
     async def create(self, draft: TaskDraft) -> TaskRef:
+        if self.fail_create:
+            raise LithosError("Lithos refused the call")
         self.created.append(draft)
         ref = TaskRef(id="0123456789abcdef", title=draft.title)
         self.existing[draft.finding_key] = ref
@@ -74,7 +83,8 @@ def _hub(tmp_path: Path, *, project: str = "mini-project", lithos: bool = True) 
     store.backfill()
     fake = FakeLithos()
     app = create_app(config, lambda config: store, lambda config: fake)
-    return Hub(TestClient(app), fake, git(repo, "rev-parse", "HEAD").strip())
+    client = TestClient(app, base_url="http://127.0.0.1:8600")  # the hub's bind address
+    return Hub(client, fake, git(repo, "rev-parse", "HEAD").strip())
 
 
 @pytest.fixture()
@@ -82,7 +92,7 @@ def hub(tmp_path: Path) -> Hub:
     return _hub(tmp_path)
 
 
-ORIGIN = {"origin": "http://testserver"}
+ORIGIN = {"origin": "http://127.0.0.1:8600"}
 FORM = {"repo": "mini", "metric": "function_complexity", "target": "mini.core.route"}
 
 
@@ -190,7 +200,9 @@ def test_no_task_action_without_lithos_or_a_project(tmp_path: Path) -> None:
 
 
 def test_sparkline_scales_to_the_box() -> None:
-    assert sparkline((None, 5, 10)) == "0.0,19.0 48.0,10.0 96.0,1.0"
+    assert sparkline((None, 5, 10)) == "0.0,19.0 48.0,19.0 96.0,1.0"  # 5..10 fills the box
+    assert sparkline((719, 729)) == "0.0,19.0 96.0,1.0"  # a small rise still shows
+    assert sparkline((12, 12)) == "0.0,10.0 96.0,10.0"
     assert sparkline(()) == "0.0,19.0 96.0,19.0"
 
 
@@ -243,3 +255,53 @@ def test_titles_name_the_decision_a_task_asks_for() -> None:
     assert title(finding, None) == "r: Review the new function length of pkg.parse"
     assert title(edge, None) == "r: Review the new dependency Web -> Store"
     assert "http://hub/repos/r" in draft(entry, finding, None, "http://hub/").description
+
+
+def test_dns_rebinding_is_refused_even_with_a_matching_origin(hub: Hub) -> None:
+    rebound = hub.client.post(
+        "/attention/task",
+        data=FORM,
+        headers={"host": "evil.example", "origin": "http://evil.example"},
+    )
+
+    assert rebound.status_code == 403
+    assert hub.lithos.created == []
+
+
+def test_form_body_is_bounded_and_must_be_urlencoded(hub: Hub) -> None:
+    as_json = hub.client.post("/attention/task", json=FORM, headers=ORIGIN)
+    huge = hub.client.post(
+        "/attention/task", data={**FORM, "description": "x" * 70_000}, headers=ORIGIN
+    )
+
+    assert as_json.status_code == 415
+    assert huge.status_code == 413
+    assert hub.lithos.created == []
+
+
+def test_a_failed_create_keeps_the_operators_edits_on_the_form(hub: Hub) -> None:
+    hub.lithos.fail_create = True
+
+    page = hub.client.post(
+        "/attention/task",
+        data={**FORM, "title": "Split the router", "description": "Kept"},
+        headers=ORIGIN,
+    )
+
+    assert page.status_code == 502
+    assert "Lithos is unavailable: Lithos refused the call" in page.text
+    assert 'value="Split the router"' in page.text and ">Kept</textarea>" in page.text
+
+
+def test_malformed_task_lists_from_lithos_are_skipped_not_fatal() -> None:
+    payload = {
+        "tasks": [
+            "not a task",
+            {"id": "a1", "metadata": "not a dict"},
+            {"id": 7, "metadata": {"guardrail_finding": KEY}},
+            {"id": "b2", "title": "ok", "metadata": {"guardrail_finding": KEY}},
+        ]
+    }
+
+    assert finding_tasks(payload) == {KEY: TaskRef(id="b2", title="ok")}
+    assert finding_tasks({"tasks": "nope"}) == {}

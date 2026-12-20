@@ -22,11 +22,11 @@ FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, and 
 
 ### `guardrail_hub.web_attention`
 - def `window` — A supported window; anything else falls back to the default.
-- def `sparkline` — SVG polyline points for a trend; a gap (not a finding then) sits at zero.
+- def `sparkline` — SVG polyline points for a trend, scaled between its own lowest and highest value so a small change shows; a gap (not a finding then) sits at the bottom.
 - def `same_origin` — A state-changing request must come from a page this hub served.
-- def `read_form` — A urlencoded form body, bounded; the last value wins for a repeated field.
+- def `read_form` — A urlencoded form body, bounded while it is read; the last value wins.
 - def `draft` — A task for one finding, as the confirm form pre-fills it.
-- def `register` — Add the Attention routes to ``app``.
+- def `register` — Add the Attention routes to ``app``; ``bind_host`` is the hub's own address.
 - def `attention_page`
 - def `attention_json`
 - def `task_form`

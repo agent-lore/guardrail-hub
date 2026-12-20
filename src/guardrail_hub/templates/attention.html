@@ -14,7 +14,7 @@
 
 {% macro finding_cell(f) -%}
   {%- if f.path -%}
-    <a href="/repos/{{ f.repo }}/file/{{ f.path }}"><code>{{ f.target }}</code></a>
+    <a href="/repos/{{ f.repo | urlencode }}/file/{{ f.path | urlencode }}"><code>{{ f.target }}</code></a>
   {%- else -%}
     <code>{{ f.target }}</code>
   {%- endif %}
@@ -64,7 +64,7 @@
   {% if not board.new_or_worse %}
   <p class="muted">Nothing new or worse in {{ board.days }} days.</p>
   {% else %}
-  <table class="data-table">
+  <div class="table-scroll"><table class="data-table attention-table">
     <thead><tr><th>Repo</th><th>Finding</th><th>Status</th><th class="num">Value</th><th>Trend</th><th>Since</th><th class="num">Score</th><th>Task</th></tr></thead>
     <tbody>
     {% for f in board.new_or_worse %}
@@ -74,13 +74,13 @@
         <td><span class="state state-{{ f.status }}">{{ f.status }}</span>{% if f.status == "worsened" and f.before is not none %} <span class="muted">from {{ f.before }}</span>{% endif %}</td>
         <td class="num">{{ value_cell(f) }}</td>
         <td><svg class="spark" viewBox="0 0 96 20" width="96" height="20" aria-label="trend"><polyline points="{{ sparkline(f.trend) }}"/></svg></td>
-        <td>{{ f.since_date.isoformat() }} <a class="muted" href="/repos/{{ f.repo }}/changes?{{ {'head': f.since_sha} | urlencode }}">{{ f.since_sha | short }}</a></td>
+        <td class="nowrap">{{ f.since_date.isoformat() }}<br><a class="muted" href="/repos/{{ f.repo }}/changes?{{ {'head': f.since_sha} | urlencode }}">{{ f.since_sha | short }}</a></td>
         <td class="num">{{ score_cell(f) }}</td>
         <td>{{ task_cell(f.repo, f.metric, f.target) }}</td>
       </tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
   {% endif %}
 </section>
 
@@ -89,7 +89,7 @@
   {% if not board.exceptions %}
   <p class="muted">Every accepted exception is within its limit and still needed.</p>
   {% else %}
-  <table class="data-table">
+  <div class="table-scroll"><table class="data-table attention-table">
     <thead><tr><th>Repo</th><th>Target</th><th>State</th><th class="num">Now / limit</th><th>File</th><th>Task</th></tr></thead>
     <tbody>
     {% for e in board.exceptions %}
@@ -103,7 +103,7 @@
       </tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
   {% endif %}
 </section>
 
@@ -112,7 +112,7 @@
   {% if not board.hotspots %}
   <p class="muted">No churn recorded yet.</p>
   {% else %}
-  <table class="data-table">
+  <div class="table-scroll"><table class="data-table attention-table">
     <thead><tr><th>Repo</th><th>Module</th><th>Component</th><th class="num">Commits</th><th class="num">Max complexity</th><th class="num">Score</th></tr></thead>
     <tbody>
     {% for h in board.hotspots %}
@@ -126,7 +126,7 @@
       </tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
   {% endif %}
 </section>
 
@@ -136,7 +136,7 @@
     {% if not board.offenders %}
     <p class="muted">No unaccepted findings older than the window.</p>
     {% else %}
-    <table class="data-table">
+    <div class="table-scroll"><table class="data-table attention-table">
       <thead><tr><th>Repo</th><th>Finding</th><th class="num">Value</th><th>First seen</th><th class="num">Score</th><th>Task</th></tr></thead>
       <tbody>
       {% for f in board.offenders %}
@@ -144,13 +144,13 @@
           <td><a href="/repos/{{ f.repo }}">{{ f.repo }}</a></td>
           <td>{{ finding_cell(f) }}</td>
           <td class="num">{{ value_cell(f) }}</td>
-          <td>{{ f.since_date.isoformat() }}</td>
+          <td class="nowrap">{{ f.since_date.isoformat() }}</td>
           <td class="num">{{ score_cell(f) }}</td>
           <td>{{ task_cell(f.repo, f.metric, f.target) }}</td>
         </tr>
       {% endfor %}
       </tbody>
-    </table>
+    </table></div>
     {% endif %}
   </details>
 </section>

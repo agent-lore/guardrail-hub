@@ -45,28 +45,51 @@ def window(days: int) -> int:
 
 
 def sparkline(trend: tuple[int | None, ...], width: int = 96, height: int = 20) -> str:
-    """SVG polyline points for a trend; a gap (not a finding then) sits at zero."""
-    values = [v or 0 for v in trend]
-    if len(values) < 2:
-        values = values * 2 or [0, 0]
-    top = max(values) or 1
-    step = width / (len(values) - 1)
-    return " ".join(
-        f"{i * step:.1f},{height - (v / top) * (height - 2) - 1:.1f}" for i, v in enumerate(values)
-    )
+    """SVG polyline points for a trend, scaled between its own lowest and highest
+    value so a small change shows; a gap (not a finding then) sits at the bottom."""
+    present = [v for v in trend if v is not None]
+    low, high = (min(present), max(present)) if present else (0, 0)
+    points = list(trend) if len(trend) > 1 else [*trend, *trend] or [None, None]
+    step = width / (len(points) - 1)
+
+    def y(value: int | None) -> float:
+        if value is None:
+            return height - 1
+        if high == low:
+            return height / 2
+        return height - 1 - (value - low) / (high - low) * (height - 2)
+
+    return " ".join(f"{i * step:.1f},{y(v):.1f}" for i, v in enumerate(points))
 
 
-def same_origin(request: Request) -> bool:
-    """A state-changing request must come from a page this hub served."""
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def same_origin(request: Request, allowed_hosts: frozenset[str]) -> bool:
+    """A state-changing request must come from a page this hub served.
+
+    The Origin (or Referer) must match the request's own host, and that host
+    must be one the hub answers as: its bind address or loopback. Checking the
+    Host header too closes DNS rebinding, where a hostile page renamed to the
+    hub's address would otherwise send a matching Host and Origin of its own.
+    """
     source = request.headers.get("origin") or request.headers.get("referer") or ""
-    return bool(source) and urlsplit(source).netloc == request.url.netloc
+    host = request.url.hostname or ""
+    return bool(source) and host in allowed_hosts and urlsplit(source).netloc == request.url.netloc
 
 
 async def read_form(request: Request) -> dict[str, str]:
-    """A urlencoded form body, bounded; the last value wins for a repeated field."""
-    body = await request.body()
-    if len(body) > MAX_FORM_BYTES:
+    """A urlencoded form body, bounded while it is read; the last value wins."""
+    if not request.headers.get("content-type", "").startswith("application/x-www-form-urlencoded"):
+        raise HTTPException(status_code=415, detail="expected a urlencoded form")
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_FORM_BYTES:
         raise HTTPException(status_code=413, detail="form too large")
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > MAX_FORM_BYTES:
+            raise HTTPException(status_code=413, detail="form too large")
     fields = parse_qs(body.decode("utf-8", "replace"), keep_blank_values=True)
     return {name: values[-1] for name, values in fields.items()}
 
@@ -171,14 +194,19 @@ class _Deps:
     store: RepoStore
     templates: Jinja2Templates
     lithos: LithosTasks | None
+    allowed_hosts: frozenset[str]
 
 
 def register(
-    app: FastAPI, store: RepoStore, templates: Jinja2Templates, lithos: LithosTasks | None
+    app: FastAPI,
+    store: RepoStore,
+    templates: Jinja2Templates,
+    lithos: LithosTasks | None,
+    bind_host: str,
 ) -> None:
-    """Add the Attention routes to ``app``."""
+    """Add the Attention routes to ``app``; ``bind_host`` is the hub's own address."""
     templates.env.globals["sparkline"] = sparkline
-    app.state.attention = _Deps(store, templates, lithos)
+    app.state.attention = _Deps(store, templates, lithos, LOOPBACK_HOSTS | {bind_host})
     app.include_router(router)
 
 
@@ -286,26 +314,40 @@ async def task_form(request: Request, repo: str, metric: str, target: str) -> HT
     finding, review = await _subject(deps.store, entry, metric, target)
     tasks, lithos_error = await _open_tasks(lithos)
     proposal = draft(entry, finding, review, str(request.base_url))
-    return deps.templates.TemplateResponse(
+    form = {"repo": repo, "metric": metric, "target": target}
+    return _task_page(request, proposal, tasks.get(proposal.finding_key), lithos_error, form)
+
+
+def _task_page(
+    request: Request,
+    proposal: TaskDraft,
+    existing: TaskRef | None,
+    lithos_error: str,
+    form: dict[str, str],
+    status_code: int = 200,
+) -> HTMLResponse:
+    """The confirm form; after a failed create it keeps the operator's edits."""
+    return _deps(request).templates.TemplateResponse(
         request,
         "attention_task.html",
         {
             "active_view": "attention",
             "draft": proposal,
-            "existing": tasks.get(proposal.finding_key),
+            "existing": existing,
             "lithos_error": lithos_error,
-            "repo": repo,
-            "metric": metric,
-            "target": target,
+            "repo": form.get("repo", ""),
+            "metric": form.get("metric", ""),
+            "target": form.get("target", ""),
         },
+        status_code=status_code,
     )
 
 
 @router.post("/attention/task")
 async def task_create(request: Request) -> Response:
-    if not same_origin(request):
-        raise HTTPException(status_code=403, detail="cross-origin request refused")
     deps = _deps(request)
+    if not same_origin(request, deps.allowed_hosts):
+        raise HTTPException(status_code=403, detail="cross-origin request refused")
     form = await read_form(request)
     entry, lithos = _task_target(deps, form.get("repo", ""))
     finding, review = await _subject(
@@ -317,7 +359,7 @@ async def task_create(request: Request) -> Response:
             proposal
         )
     except LithosError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return _task_page(request, proposal, None, str(exc), form, status_code=502)
     query = urlencode({"repo": entry.name, "created": made.id})
     return RedirectResponse(f"/attention?{query}", status_code=303)
 
