@@ -1,0 +1,5 @@
+metric = "function_complexity"
+target = "guardrail_hub.installer._tiers_from_importlinter"
+limit = 17
+reason = "One inference, read as a whole: of the two forbidden contracts, the one with the larger forbidden set names Foundation, modules that are only ever forbidden are Entrypoints, and the other contract's sources are Core. Its branches are the guards that say the convention does not apply and the filter that drops non-string or foreign module names from a pyproject it does not trust. Splitting the three tiers into separate functions would hide that they come from one rule."
+review = "Lithos task 31eb2350; revisit if the installer learns a second layering convention (each convention then gets its own function), or complexity passes 17."
