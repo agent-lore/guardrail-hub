@@ -17,7 +17,7 @@ from __future__ import annotations
 import datetime
 import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from guardrail_hub.hotspots import decay_weight
@@ -50,6 +50,18 @@ class FindingHistory:
     commits: tuple[tuple[str, datetime.date], ...]
     values: Mapping[Identity, tuple[int | None, ...]]
     tip: Mapping[str, Any]
+    # The newest mainline commit, measured or not: when it is not the last
+    # measured one, the findings describe an older commit (see ``current``).
+    head: str = ""
+    # The tip's policy cannot be applied (a malformed threshold, say): no findings.
+    error: str = ""
+    # Where history restarts after a measurement-scope change ("" = it does not).
+    boundary: str = ""
+
+    @property
+    def current(self) -> bool:
+        """Whether the findings describe the newest mainline commit."""
+        return not self.head or (bool(self.commits) and self.commits[-1][0] == self.head)
 
 
 @dataclass(frozen=True)
@@ -117,6 +129,10 @@ class AttentionBoard:
     hotspots: tuple[FleetHotspot, ...]
     offenders: tuple[Finding, ...]
     unmeasured: tuple[str, ...]
+    # Repos whose newest commit is not measured yet: shown, but no task actions.
+    behind: tuple[str, ...] = ()
+    # Repos whose policy cannot be applied, with why.
+    errors: tuple[tuple[str, str], ...] = ()
 
 
 # ── One repo's history ─────────────────────────────────────────────────
@@ -137,24 +153,57 @@ def _rows_at(metrics: Mapping[str, Any], config: Mapping[str, Any]) -> dict[Iden
     return rows
 
 
+_Measured = list[tuple[str, datetime.date, Mapping[str, Any]]]
+
+
+def _incomparable(old: Mapping[str, Any], new: Mapping[str, Any]) -> bool:
+    """A measurement-scope change between two commits (the kit's own rule)."""
+    if not (old.get("measurement") and new.get("measurement")):
+        return False  # no provenance to compare: nothing to say
+    return not engine().comparable(dict(old), dict(new))
+
+
+def _comparable_tail(measured: _Measured) -> tuple[_Measured, str]:
+    """The commits since the last scope change, and the commit history restarts at."""
+    start = next(
+        (
+            i
+            for i in range(len(measured) - 1, 0, -1)
+            if _incomparable(measured[i - 1][2], measured[i][2])
+        ),
+        0,
+    )
+    return measured[start:], measured[start][0] if start else ""
+
+
+def _policy_error(config: Mapping[str, Any]) -> str:
+    try:
+        return "; ".join(engine().policy_errors(dict(config)))
+    except (TypeError, ValueError, AttributeError) as exc:
+        return f"unreadable policy: {exc}"
+
+
 def build_history(
     repo: str, commits: Sequence[tuple[str, datetime.date]], load: Loader
 ) -> FindingHistory | None:
-    """Walk the measured commits once; None when nothing is measured yet."""
-    measured = [(sha, date, m) for sha, date in commits if (m := load(sha)) is not None]
+    """Walk the mainline once (oldest first); None when nothing is measured yet.
+
+    ``commits`` includes unmeasured ones: the newest of them is the ``head``,
+    so a history whose last measured commit is older says it is not current.
+    """
+    measured, boundary = _comparable_tail(
+        [(sha, date, m) for sha, date in commits if (m := load(sha)) is not None]
+    )
     if not measured:
         return None
-    tip = measured[-1][2]
-    config = tip.get("review", {})
-    per_commit = [_rows_at(metrics, config) for _, _, metrics in measured]
-    identities = set().union(*per_commit)
-    values = {key: tuple(rows.get(key) for rows in per_commit) for key in identities}
-    return FindingHistory(
-        repo=repo,
-        commits=tuple((sha, date) for sha, date, _ in measured),
-        values=values,
-        tip=tip,
-    )
+    head, tip = commits[-1][0], measured[-1][2]
+    shas = tuple((sha, date) for sha, date, _ in measured)
+    error = _policy_error(tip.get("review", {}))
+    if error:
+        return FindingHistory(repo, shas, {}, tip, head=head, error=error)
+    per_commit = [_rows_at(metrics, tip.get("review", {})) for _, _, metrics in measured]
+    values = {key: tuple(rows.get(key) for rows in per_commit) for key in set().union(*per_commit)}
+    return FindingHistory(repo, shas, values, tip, head=head, boundary=boundary)
 
 
 def _base_index(history: FindingHistory, start: datetime.date) -> int:
@@ -352,33 +401,58 @@ def _churn(hotspots: Iterable[ModuleHotspot]) -> dict[str, float]:
     return {h.module: h.churn for h in hotspots}
 
 
+@dataclass
+class _Gathered:
+    """Every repo's contribution to one board, before ranking."""
+
+    findings: list[Finding] = field(default_factory=list)
+    exceptions: list[ExceptionReview] = field(default_factory=list)
+    hotspots: list[FleetHotspot] = field(default_factory=list)
+    unmeasured: list[str] = field(default_factory=list)
+    behind: list[str] = field(default_factory=list)
+    errors: list[tuple[str, str]] = field(default_factory=list)
+
+
+def _gather(
+    repos: Sequence[tuple[str, FindingHistory | None, Sequence[ModuleHotspot]]],
+    days: int,
+    today: datetime.date,
+) -> _Gathered:
+    """Sort each repo into unmeasured, invalid policy, behind or current, and collect its rows."""
+    gathered = _Gathered()
+    for name, history, repo_hotspots in repos:
+        gathered.hotspots += [FleetHotspot(name, h) for h in repo_hotspots]
+        if history is None:
+            gathered.unmeasured.append(name)
+            continue
+        if history.error:
+            gathered.errors.append((name, history.error))
+            continue
+        if not history.current:
+            gathered.behind.append(name)
+        gathered.findings += repo_findings(history, days, today, _churn(repo_hotspots))
+        gathered.exceptions += exception_reviews(history)
+    return gathered
+
+
 def attention_board(
     repos: Sequence[tuple[str, FindingHistory | None, Sequence[ModuleHotspot]]],
     days: int,
     today: datetime.date,
 ) -> AttentionBoard:
     """The fleet's findings for one window, each section ranked."""
-    findings: list[Finding] = []
-    exceptions: list[ExceptionReview] = []
-    hotspots: list[FleetHotspot] = []
-    unmeasured: list[str] = []
-    for name, history, repo_hotspots in repos:
-        hotspots += [FleetHotspot(name, h) for h in repo_hotspots]
-        if history is None:
-            unmeasured.append(name)
-            continue
-        findings += repo_findings(history, days, today, _churn(repo_hotspots))
-        exceptions += exception_reviews(history)
-    by_score = sorted(findings, key=lambda f: (-f.score, f.repo, f.target))
+    g = _gather(repos, days, today)
+    by_score = sorted(g.findings, key=lambda f: (-f.score, f.repo, f.target))
+    standing = [f for f in by_score if f.status == "standing" and not f.accepted]
     return AttentionBoard(
         days=days,
         new_or_worse=tuple(f for f in by_score if f.status != "standing"),
-        exceptions=tuple(sorted(exceptions, key=lambda e: (_EXCEPTION_ORDER[e.state], e.repo))),
-        hotspots=tuple(sorted(hotspots, key=lambda h: -h.hotspot.score)[:HOTSPOTS_SHOWN]),
-        offenders=tuple(f for f in by_score if f.status == "standing" and not f.accepted)[
-            :OFFENDERS_SHOWN
-        ],
-        unmeasured=tuple(unmeasured),
+        exceptions=tuple(sorted(g.exceptions, key=lambda e: (_EXCEPTION_ORDER[e.state], e.repo))),
+        hotspots=tuple(sorted(g.hotspots, key=lambda h: -h.hotspot.score)[:HOTSPOTS_SHOWN]),
+        offenders=tuple(standing[:OFFENDERS_SHOWN]),
+        unmeasured=tuple(g.unmeasured),
+        behind=tuple(g.behind),
+        errors=tuple(g.errors),
     )
 
 

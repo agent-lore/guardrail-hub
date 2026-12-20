@@ -407,7 +407,8 @@ class RepoStore:
             cached = self._findings.get(entry.name)
             if cached is not None and cached[0] == key:
                 return cached[1]
-        commits = [(p.sha, p.date) for p in self.history(entry) if p.status == "measured"]
+        # Every mainline point, measured or not: the newest is what "current" means.
+        commits = [(p.sha, p.date) for p in self.history(entry)]
         result = findings.build_history(entry.name, commits, lambda sha: self._full(entry, sha))
         with self._lock:
             self._findings[entry.name] = (key, result)

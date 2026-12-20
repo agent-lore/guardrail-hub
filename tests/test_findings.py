@@ -221,3 +221,66 @@ def test_finding_key_and_over_ratio() -> None:
 
     assert found.key == "repo|function_complexity|pkg.a.run"
     assert found.over == 1.5
+
+
+def _scoped(metrics: dict[str, Any], source_root: str) -> dict[str, Any]:
+    return {
+        **metrics,
+        "measurement": {
+            "definitions": {"complexity": 1},
+            "language": "python",
+            "scope": {"source_root": source_root},
+            "tools": {},
+        },
+    }
+
+
+def test_a_scope_change_restarts_history_instead_of_crediting_the_config_commit() -> None:
+    h = history(
+        (ago(60), _scoped(measured({}), "src/old")),
+        (ago(20), _scoped(measured({"pkg.a.run": 14}), "src/new")),  # same code, new tree
+        (ago(2), _scoped(measured({"pkg.a.run": 14}), "src/new")),
+    )
+
+    assert h.boundary == h.commits[0][0]
+    assert len(h.commits) == 2  # the old scope is not compared with the new one
+    assert by_target(repo_findings(h, 30, TODAY, {}))["pkg.a.run"].status == "standing"
+
+
+def test_a_domain_list_edit_is_not_a_scope_boundary() -> None:
+    old = _scoped(measured({}), "src/pkg")
+    new = _scoped(measured({"pkg.a.run": 14}), "src/pkg")
+    scope = {**new["measurement"]["scope"], "domain": {"include_modules": ["x"]}}
+    new["measurement"] = {**new["measurement"], "scope": scope}
+
+    h = history((ago(60), old), (ago(2), new))
+
+    assert h.boundary == ""
+    assert by_target(repo_findings(h, 30, TODAY, {}))["pkg.a.run"].status == "new"
+
+
+def test_history_knows_when_its_newest_commit_is_not_measured() -> None:
+    tip = measured({"pkg.a.run": 14})
+    shas = [("a" * 40, ago(5)), ("b" * 40, ago(1))]
+
+    behind = build_history("repo", shas, {"a" * 40: tip}.get)
+    current = build_history("repo", shas[:1], {"a" * 40: tip}.get)
+
+    assert behind is not None and current is not None
+    assert (behind.head, behind.current, current.current) == ("b" * 40, False, True)
+    board = attention_board([("repo", behind, [])], 30, TODAY)
+    assert board.behind == ("repo",)
+    assert [f.target for f in board.offenders] == ["pkg.a.run"]  # still shown, flagged as behind
+
+
+def test_a_malformed_policy_becomes_a_per_repo_error() -> None:
+    bad = measured({"pkg.a.run": 14})
+    bad["review"]["limits"] = {**bad["review"]["limits"], "function_length": "75"}
+    good = history((ago(2), measured({"pkg.b": 14})))
+
+    h = history((ago(2), bad))
+    board = attention_board([("bad", h, []), ("good", good, [])], 30, TODAY)
+
+    assert "Invalid threshold" in h.error and h.values == {}
+    assert [name for name, _ in board.errors] == ["bad"]
+    assert [f.target for f in board.offenders] == ["pkg.b"]  # the other repo is unaffected

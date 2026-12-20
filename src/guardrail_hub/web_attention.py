@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import datetime
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
@@ -22,7 +22,7 @@ from fastapi.templating import Jinja2Templates
 
 from guardrail_hub import findings
 from guardrail_hub.errors import LithosError
-from guardrail_hub.findings import AttentionBoard, ExceptionReview, Finding
+from guardrail_hub.findings import AttentionBoard, ExceptionReview, Finding, FindingHistory
 from guardrail_hub.lithos_tasks import LithosTasks, TaskDraft, TaskRef
 from guardrail_hub.models import RepoEntry
 from guardrail_hub.store import RepoStore
@@ -143,6 +143,38 @@ def _facts(finding: Finding | None, review: ExceptionReview | None) -> list[str]
     return lines
 
 
+def _question(finding: Finding | None, review: ExceptionReview | None) -> str:
+    """What the task asks, in terms the kit's exception rules accept."""
+    if review is not None and review.state == "retired":
+        return (
+            f"**Question:** remove `{review.file or 'the inline exception'}`? Its target no longer "
+            + "needs it (the code is gone or back under its threshold)."
+        )
+    if finding is not None and finding.policy != "review":
+        return (
+            f"**Question:** this is an invariant ({finding.metric}), which no exception can "
+            + "accept. Change the code to keep the rule, or revise the architecture explicitly "
+            + "in `docs/architecture.toml` and record why."
+        )
+    if finding is not None and finding.metric == "component_edge":
+        return (
+            "**Question:** is this dependency right? Remove it, or accept it with one file in "
+            + "`docs/architecture-exceptions/` (metric `component_edge`, target, reason, review; "
+            + "a dependency exception has no limit)."
+        )
+    if review is not None:
+        return (
+            "**Question:** is it cleaner to refactor along a real seam, or to change the limit "
+            + f"in `{review.file or 'the exception'}` with its reasoning? Do not split code only "
+            + "to meet a number."
+        )
+    return (
+        "**Question:** is it cleaner to refactor along a real seam, or to accept the finding "
+        + "with one file in `docs/architecture-exceptions/` (metric, target, reason, review, "
+        + "limit)? Do not split code only to meet a number; record the decision and its reasoning."
+    )
+
+
 def draft(
     entry: RepoEntry,
     finding: Finding | None,
@@ -160,10 +192,7 @@ def draft(
             "",
             *_facts(finding, review),
             "",
-            "**Question:** is it cleaner to refactor along a real seam, or to accept the "
-            + "finding with one file in `docs/architecture-exceptions/` (metric, target, "
-            + "reason, review, limit)? Do not split code only to meet a number; record the "
-            + "decision and its reasoning.",
+            _question(finding, review),
             "",
             f"- Repo page: {repo_page}",
             f"- Attention page: {hub_url}attention?repo={quote(entry.name)}",
@@ -195,6 +224,7 @@ class _Deps:
     templates: Jinja2Templates
     lithos: LithosTasks | None
     allowed_hosts: frozenset[str]
+    locks: dict[str, asyncio.Lock] = field(default_factory=dict)
 
 
 def register(
@@ -242,15 +272,29 @@ async def _open_tasks(lithos: LithosTasks | None) -> tuple[dict[str, TaskRef], s
         return {}, str(exc)
 
 
-async def _subject(
-    store: RepoStore, entry: RepoEntry, metric: str, target: str
-) -> tuple[Finding | None, ExceptionReview | None]:
-    """The finding and/or the exception a task would be about, at the tip."""
-    history = await asyncio.to_thread(store.findings_history, entry)
+def _usable(history: FindingHistory | None) -> FindingHistory:
+    """A history a task may be raised from: measured, current, and policy-valid (else 409)."""
     if history is None:
-        return None, None
+        raise HTTPException(status_code=409, detail="this repo is not measured yet")
+    if history.error:
+        raise HTTPException(
+            status_code=409, detail=f"this repo's policy is invalid: {history.error}"
+        )
+    if not history.current:
+        raise HTTPException(
+            status_code=409,
+            detail=f"the newest commit {history.head[:12]} is not measured yet; try again shortly",
+        )
+    return history
+
+
+async def _subject(
+    store: RepoStore, entry: RepoEntry, metric: str, target: str, days: int
+) -> tuple[Finding | None, ExceptionReview | None]:
+    """The finding and/or the exception a task would be about, at the newest commit."""
+    history = _usable(await asyncio.to_thread(store.findings_history, entry))
     churn = {h.module: h.churn for h in await asyncio.to_thread(store.hotspots, entry)}
-    rows = findings.repo_findings(history, findings.DEFAULT_WINDOW, datetime.date.today(), churn)
+    rows = findings.repo_findings(history, days, datetime.date.today(), churn)
     finding = findings.find(rows, f"{entry.name}|{metric}|{target}")
     review = next(
         (
@@ -308,13 +352,15 @@ async def attention_json(
 
 
 @router.get("/attention/task", response_class=HTMLResponse)
-async def task_form(request: Request, repo: str, metric: str, target: str) -> HTMLResponse:
+async def task_form(
+    request: Request, repo: str, metric: str, target: str, days: int = findings.DEFAULT_WINDOW
+) -> HTMLResponse:
     deps = _deps(request)
     entry, lithos = _task_target(deps, repo)
-    finding, review = await _subject(deps.store, entry, metric, target)
+    finding, review = await _subject(deps.store, entry, metric, target, window(days))
     tasks, lithos_error = await _open_tasks(lithos)
     proposal = draft(entry, finding, review, str(request.base_url))
-    form = {"repo": repo, "metric": metric, "target": target}
+    form = {"repo": repo, "metric": metric, "target": target, "days": str(window(days))}
     return _task_page(request, proposal, tasks.get(proposal.finding_key), lithos_error, form)
 
 
@@ -338,6 +384,7 @@ def _task_page(
             "repo": form.get("repo", ""),
             "metric": form.get("metric", ""),
             "target": form.get("target", ""),
+            "days": form.get("days", str(findings.DEFAULT_WINDOW)),
         },
         status_code=status_code,
     )
@@ -349,19 +396,26 @@ async def task_create(request: Request) -> Response:
     if not same_origin(request, deps.allowed_hosts):
         raise HTTPException(status_code=403, detail="cross-origin request refused")
     form = await read_form(request)
+    days = window(int(form["days"]) if form.get("days", "").isdigit() else 0)
     entry, lithos = _task_target(deps, form.get("repo", ""))
     finding, review = await _subject(
-        deps.store, entry, form.get("metric", ""), form.get("target", "")
+        deps.store, entry, form.get("metric", ""), form.get("target", ""), days
     )
     proposal = _confirmed(draft(entry, finding, review, str(request.base_url)), form)
     try:
-        made = (await lithos.open_tasks()).get(proposal.finding_key) or await lithos.create(
-            proposal
-        )
+        made = await _create_once(deps, lithos, proposal)
     except LithosError as exc:
         return _task_page(request, proposal, None, str(exc), form, status_code=502)
-    query = urlencode({"repo": entry.name, "created": made.id})
+    query = urlencode({"repo": entry.name, "days": days, "created": made.id})
     return RedirectResponse(f"/attention?{query}", status_code=303)
+
+
+async def _create_once(deps: _Deps, lithos: LithosTasks, proposal: TaskDraft) -> TaskRef:
+    """One task per finding: overlapping submits (a double click during a slow
+    call) wait on one lock per finding and recheck before creating."""
+    async with deps.locks.setdefault(proposal.finding_key, asyncio.Lock()):
+        existing = (await lithos.open_tasks()).get(proposal.finding_key)
+        return existing or await lithos.create(proposal)
 
 
 def _confirmed(proposal: TaskDraft, form: dict[str, str]) -> TaskDraft:

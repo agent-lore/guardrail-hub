@@ -41,7 +41,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 - class `ExceptionReview` — An accepted exception that needs a decision, and why.
 - class `FleetHotspot`
 - class `AttentionBoard` — Everything the Attention page shows for one window.
-- def `build_history` — Walk the measured commits once; None when nothing is measured yet.
+- def `build_history` — Walk the mainline once (oldest first); None when nothing is measured yet.
 - def `score` — Rank: how far over, times how busy the code is, times how recent.
 - def `repo_findings` — Every finding at the tip, classified against the window's start.
 - def `exception_reviews` — Accepted exceptions that have lapsed, are near their limit, or are stale.

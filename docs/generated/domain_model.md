@@ -10,6 +10,8 @@ classDiagram
   class AttentionBoard {
     +days int
     +unmeasured tuple[str, ...]
+    +behind tuple[str, ...]
+    +errors tuple[tuple[str, str], ...]
   }
   class ExceptionReview {
     +repo str
@@ -45,6 +47,9 @@ classDiagram
     +commits tuple[tuple[str, datetime.date], ...]
     +values Mapping[Identity, tuple[int | None, ...]]
     +tip Mapping[str, Any]
+    +head str
+    +error str
+    +boundary str
   }
   class FleetHotspot {
     +repo str

@@ -5,15 +5,17 @@ Lithos is always a fake here: no test talks to a real Lithos.
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import datetime
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
-from tests.conftest import commit_files, git, make_measurable_repo
+from tests.conftest import commit_files, git, make_measurable_repo, mini_architecture
 
 from guardrail_hub.config import HubConfig, LithosConfig, MeasureConfig, ServerConfig
 from guardrail_hub.errors import LithosError
@@ -48,6 +50,7 @@ class FakeLithos:
     existing: dict[str, TaskRef] = field(default_factory=dict)
     fail: bool = False
     fail_create: bool = False
+    create_delay: float = 0.0
 
     async def open_tasks(self) -> dict[str, TaskRef]:
         if self.fail:
@@ -57,6 +60,7 @@ class FakeLithos:
     async def create(self, draft: TaskDraft) -> TaskRef:
         if self.fail_create:
             raise LithosError("Lithos refused the call")
+        await asyncio.sleep(self.create_delay)  # a slow MCP call
         self.created.append(draft)
         ref = TaskRef(id="0123456789abcdef", title=draft.title)
         self.existing[draft.finding_key] = ref
@@ -68,11 +72,22 @@ class Hub:
     client: TestClient
     lithos: FakeLithos
     route_sha: str
+    repo: Path
 
 
-def _hub(tmp_path: Path, *, project: str = "mini-project", lithos: bool = True) -> Hub:
+def _hub(
+    tmp_path: Path,
+    *,
+    project: str = "mini-project",
+    lithos: bool = True,
+    policy: str = "",
+    measure: bool = True,
+) -> Hub:
     repo, _ = make_measurable_repo(tmp_path)
-    commit_files(repo, {"src/mini/core.py": BRANCHY}, "add a router")
+    files = {"src/mini/core.py": BRANCHY}
+    if policy:
+        files["docs/architecture.toml"] = mini_architecture(with_store=True) + policy
+    commit_files(repo, files, "add a router")
     config = HubConfig(
         repos=(RepoEntry(name="mini", path=repo, family="test", lithos_project=project),),
         server=ServerConfig(),
@@ -80,11 +95,12 @@ def _hub(tmp_path: Path, *, project: str = "mini-project", lithos: bool = True) 
         lithos=LithosConfig(enabled=lithos),
     )
     store = RepoStore(config)
-    store.backfill()
+    if measure:
+        store.backfill()
     fake = FakeLithos()
     app = create_app(config, lambda config: store, lambda config: fake)
     client = TestClient(app, base_url="http://127.0.0.1:8600")  # the hub's bind address
-    return Hub(client, fake, git(repo, "rev-parse", "HEAD").strip())
+    return Hub(client, fake, git(repo, "rev-parse", "HEAD").strip(), repo)
 
 
 @pytest.fixture()
@@ -139,7 +155,7 @@ def test_form_prefills_a_draft_that_creates_one_task(hub: Hub) -> None:
     )
 
     assert made.status_code == 303
-    assert made.headers["location"] == "/attention?repo=mini&created=0123456789abcdef"
+    assert made.headers["location"] == "/attention?repo=mini&days=30&created=0123456789abcdef"
     [draft] = hub.lithos.created
     assert (draft.title, draft.description, draft.project) == (
         "Split the router",
@@ -305,3 +321,111 @@ def test_malformed_task_lists_from_lithos_are_skipped_not_fatal() -> None:
 
     assert finding_tasks(payload) == {KEY: TaskRef(id="b2", title="ok")}
     assert finding_tasks({"tasks": "nope"}) == {}
+
+
+# ── Regressions from the review of #10 ────────────────────────────────
+
+
+def test_an_unmeasured_newest_commit_turns_task_actions_off(hub: Hub) -> None:
+    commit_files(hub.repo, {"src/mini/core.py": "def route(x: int) -> int:\n    return x\n"}, "fix")
+
+    page = hub.client.get("/attention")
+    form = hub.client.get("/attention/task", params=FORM)
+    made = hub.client.post("/attention/task", data=FORM, headers=ORIGIN)
+
+    assert page.status_code == 200
+    assert "Newest commit not measured yet in mini" in page.text
+    assert "Create task" not in page.text
+    assert form.status_code == made.status_code == 409
+    assert "is not measured yet" in form.text
+    assert hub.lithos.created == []
+
+
+def test_a_repo_with_no_measurements_is_409_not_500(tmp_path: Path) -> None:
+    hub = _hub(tmp_path, measure=False)
+
+    assert hub.client.get("/attention/task", params=FORM).status_code == 409
+    assert hub.client.post("/attention/task", data=FORM, headers=ORIGIN).status_code == 409
+
+
+def test_the_selected_window_follows_the_task_through_form_post_and_return(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = (datetime.date.today() - datetime.timedelta(days=45)).isoformat() + "T12:00:00"
+    monkeypatch.setenv("GIT_AUTHOR_DATE", old)
+    monkeypatch.setenv("GIT_COMMITTER_DATE", old)
+    repo, _ = make_measurable_repo(tmp_path)  # the Api -> Store dependency is 45 days old
+    monkeypatch.delenv("GIT_AUTHOR_DATE")
+    monkeypatch.delenv("GIT_COMMITTER_DATE")
+    commit_files(repo, {"src/mini/core.py": BRANCHY}, "add a router")
+    config = HubConfig(
+        repos=(RepoEntry(name="mini", path=repo, family="test", lithos_project="mini-project"),),
+        server=ServerConfig(),
+        measure=MeasureConfig(enabled=True, dir=tmp_path / "cache"),
+        lithos=LithosConfig(enabled=True),
+    )
+    store = RepoStore(config)
+    store.backfill()
+    fake = FakeLithos()
+    client = TestClient(
+        create_app(config, lambda config: store, lambda config: fake),
+        base_url="http://127.0.0.1:8600",
+    )
+    edge = {"repo": "mini", "metric": "component_edge", "target": "Api -> Store"}
+
+    board = client.get("/attention?days=90").text
+    assert "days=90" in board and "target=Api+-%3E+Store" in board
+    assert client.get("/attention/task", params={**edge, "days": 30}).status_code == 404
+    form = client.get("/attention/task", params={**edge, "days": 90})
+    assert form.status_code == 200 and 'name="days" value="90"' in form.text
+    made = client.post(
+        "/attention/task", data={**edge, "days": "90"}, headers=ORIGIN, follow_redirects=False
+    )
+    assert made.headers["location"] == "/attention?repo=mini&days=90&created=0123456789abcdef"
+    assert "accept it with one file" in fake.created[0].description
+    assert "has no limit" in fake.created[0].description  # a dependency exception
+
+
+async def test_overlapping_submits_create_one_task(hub: Hub) -> None:
+    hub.lithos.create_delay = 0.2
+    transport = httpx.ASGITransport(app=hub.client.app)  # type: ignore[arg-type]
+    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8600") as http:
+        first, second = await asyncio.gather(
+            http.post("/attention/task", data=FORM, headers=ORIGIN),
+            http.post("/attention/task", data=FORM, headers=ORIGIN),
+        )
+
+    assert first.status_code == second.status_code == 303
+    assert first.headers["location"] == second.headers["location"]
+    assert len(hub.lithos.created) == 1
+
+
+def test_a_malformed_policy_is_reported_for_its_repo_not_a_500(tmp_path: Path) -> None:
+    hub = _hub(tmp_path, policy='\n[review]\nfunction_length = "75"\n')
+
+    page = hub.client.get("/attention")
+    data = hub.client.get("/attention.json")
+
+    assert page.status_code == data.status_code == 200
+    assert "its policy cannot be applied" in page.text
+    assert [name for name, _ in data.json()["errors"]] == ["mini"]
+    assert hub.client.get("/attention/task", params=FORM).status_code == 409
+
+
+def test_questions_only_offer_exceptions_the_kit_accepts() -> None:
+    entry = RepoEntry(name="r", path=Path("/r"), lithos_project="r")
+    finding = Finding(
+        repo="r", metric="function_complexity", target="pkg.run", path="", module="pkg",
+        value=14, threshold=10, policy="invariant", status="new", before=None,
+        since_sha="a" * 40, since_date=datetime.date(2026, 12, 1), accepted=False,
+        exception_limit=None, trend=(14,), churn=0.0, score=1.0,
+    )  # fmt: skip
+    retired = ExceptionReview(
+        "r", "function_length", "pkg.gone", 90, None, "retired", "gone.toml", ""
+    )
+
+    invariant = draft(entry, finding, None, "http://hub/").description
+    removal = draft(entry, None, retired, "http://hub/").description
+
+    assert "no exception can accept" in invariant and "architecture-exceptions" not in invariant
+    assert "remove `gone.toml`" in removal
