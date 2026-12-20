@@ -29,7 +29,9 @@ Two jobs, two surfaces:
    [--new] [--since 30d] [--json]` lists the same ranked findings in a
    terminal; it exits 3, naming each repo on stderr, when a repo is
    unmeasured, behind its newest commit, or has a policy that cannot be
-   applied, so an incomplete answer never reads as a clean one.
+   applied, so an incomplete answer never reads as a clean one. The same
+   process serves a read-only MCP endpoint at `/mcp` for agents (see "MCP
+   endpoint" below); the `guardrails` skill in `agent-skills/` is its guide.
 
 ## Done Criteria (all must be green)
 
@@ -98,6 +100,18 @@ validated against Lithos's rule when the config loads. Give the hub an id of
 its own: registering sets that id's name and type (and unarchives it), so a
 reused agent's profile would be overwritten after each restart.
 
+**MCP endpoint**: `guardrail-hub serve` also answers MCP at `/mcp`
+(streamable HTTP, stateless, no authentication, same bind address as the
+dashboard). Its tools only read: they group findings into clusters (one file,
+one decision), keep standing findings within 25% of their threshold out of the
+work queue, and return bounded pages. Every answer names the commit it
+describes; when Lithos cannot be asked, task and decision fields are `null`
+with `lithos.state` saying why, never empty. An agent files a task itself from
+the draft `get_finding` returns, and records a decision by completing that
+task: the hub reads the newest completed task per finding back as
+`prior_decision`. A tool refuses with `ToolError`, whose message reaches the
+agent; any other exception reaches it as a bare "Error executing tool".
+
 ## Layout
 
 Strict src layout, flat modules in three layers (import-linter enforced):
@@ -113,10 +127,13 @@ Strict src layout, flat modules in three layers (import-linter enforced):
   HEAD sha + mtimes), `docs_render` (markdown-it + mermaid fences +
   escape-link rewriting), `drift` (normalized AST compare),
   `kit` (canon access), `installer`, `findings` (findings over time: first
-  seen, trend, window status, exception states, ranking), `lithos_tasks` (the
-  ONE Lithos seam)
+  seen, trend, window status, exception states, ranking), `triage` (findings
+  grouped into one cluster per file, and the floor under the work queue),
+  `lithos_tasks` (the ONE Lithos seam)
 - **Entrypoints**: `web` (FastAPI app factory), `web_attention` (the Attention
-  route group, registered by `create_app`), `cli`, `__main__`
+  route group, registered by `create_app`), `web_mcp` (the MCP tools and their
+  endpoint, registered by `create_app`), `mcp_answers` (the pure shaping of
+  what those tools return), `cli`, `__main__`
 
 `kit/` is NOT hub source code — it is the canonical kit payload, excluded from
 pytest/ruff/pyright and shipped in wheels as `guardrail_hub/_kit`. The hub

@@ -1,0 +1,550 @@
+"""The MCP endpoint, over a hub-measured fixture repo.
+
+The tools are called directly, and through ``/mcp`` as an MCP client would.
+Lithos is always a fake here: no test talks to a real Lithos.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from mcp.server.mcpserver.exceptions import ToolError
+from tests.conftest import (
+    LithosStub,
+    commit_files,
+    git,
+    make_measurable_repo,
+    mini_architecture,
+)
+
+from guardrail_hub.config import HubConfig, LithosConfig, MeasureConfig, ServerConfig
+from guardrail_hub.errors import LithosError
+from guardrail_hub.lithos_tasks import (
+    FINDING_KEY,
+    FINDING_TAG,
+    Decision,
+    McpLithosTasks,
+    TaskDraft,
+    TaskRef,
+    finding_decisions,
+)
+from guardrail_hub.mcp_answers import LITHOS_RETRY_S, LithosReader
+from guardrail_hub.models import RepoEntry
+from guardrail_hub.store import RepoStore
+from guardrail_hub.web import create_app
+from guardrail_hub.web_mcp import HubTools, hub_url
+
+# Eleven branches: complexity 12, accepted below by an exception at its limit.
+ROUTE = (
+    "def route(x: int) -> int:\n"
+    + "".join(f"    if x == {i}:\n        return {i}\n" for i in range(11))
+    + "    return -1\n"
+)
+# Forty branches over 82 lines: both too complex and too long.
+SPRAWL = (
+    "def sprawl(x: int) -> int:\n"
+    + "".join(f"    if x == {i}:\n        x += {i}\n" for i in range(40))
+    + "    return x\n"
+)
+CORE = "src/mini/core.py"
+EXCEPTION = """
+[[exceptions]]
+metric = "function_complexity"
+target = "mini.core.route"
+limit = 12
+reason = "one flat dispatch table"
+review = "PR #1"
+"""
+SPRAWL_COMPLEXITY = "mini|function_complexity|mini.core.sprawl"
+URL = "http://hub.test:8600/"
+
+
+@dataclass
+class FakeLithos:
+    """What Lithos holds about findings, or an outage."""
+
+    existing: dict[str, TaskRef] = field(default_factory=dict)
+    decided: dict[str, Decision] = field(default_factory=dict)
+    fail: bool = False
+    asked: int = 0
+
+    async def open_tasks(self) -> dict[str, TaskRef]:
+        self.asked += 1
+        if self.fail:
+            raise LithosError("Lithos at http://lithos is unavailable")
+        return dict(self.existing)
+
+    async def decisions(self) -> dict[str, Decision]:
+        if self.fail:
+            raise LithosError("Lithos at http://lithos is unavailable")
+        return dict(self.decided)
+
+    async def create(self, draft: TaskDraft) -> TaskRef:
+        raise AssertionError("the MCP endpoint never writes to Lithos")
+
+
+@dataclass(frozen=True)
+class Hub:
+    tools: HubTools
+    lithos: FakeLithos
+    store: RepoStore
+    config: HubConfig
+    repo: Path
+    head: str
+
+
+def _hub(root: Path, *, project: str = "mini-project", lithos: bool = True) -> Hub:
+    repo, _ = make_measurable_repo(root)
+    files = {
+        CORE: ROUTE + "\n\n" + SPRAWL,
+        "docs/architecture.toml": mini_architecture(with_store=True) + EXCEPTION,
+    }
+    commit_files(repo, files, "add a router and a sprawl")
+    config = HubConfig(
+        repos=(RepoEntry(name="mini", path=repo, family="test", lithos_project=project),),
+        server=ServerConfig(),
+        measure=MeasureConfig(enabled=True, dir=root / "cache"),
+        lithos=LithosConfig(enabled=lithos),
+    )
+    store = RepoStore(config)
+    store.backfill()
+    fake = FakeLithos()
+    tools = HubTools(store, fake if lithos else None, URL)
+    return Hub(tools, fake, store, config, repo, git(repo, "rev-parse", "HEAD").strip())
+
+
+@pytest.fixture()
+def hub(tmp_path: Path) -> Hub:
+    return _hub(tmp_path)
+
+
+# ── The tools ──────────────────────────────────────────────────────────
+
+
+async def test_fleet_status_counts_what_is_open_and_says_which_commit(hub: Hub) -> None:
+    status = await hub.tools.fleet_status()
+
+    (mini,) = status["repos"]
+    assert status["complete"] is True
+    assert status["not_current"] == []
+    assert mini["coverage"]["state"] == "current"
+    assert mini["coverage"]["measured"] == hub.head
+    assert mini["checkout"] == {"managed": False, "fetched_at": "", "error": ""}
+    # sprawl is too long and too complex, and Api -> Store is new; route is accepted.
+    assert mini["findings"] == {"open": 3, "accepted": 1, "new": 3, "worsened": 0, "marginal": 0}
+    assert mini["clusters"] == {"act": 2, "watch": 0}
+    assert mini["exceptions_needing_decision"] == 1  # route sits at its limit
+    assert mini["gates"] == {
+        "enforce_new": False,
+        "enforce_worsened": False,
+        "enforce_new_edges": False,
+    }
+    assert status["lithos"]["state"] == "ok"
+
+
+async def test_the_queue_is_one_cluster_per_file_ranked_worst_first(hub: Hub) -> None:
+    queue = await hub.tools.work_queue()
+
+    assert [c["cluster"] for c in queue["clusters"]] == [CORE, "dependencies"]
+    core = queue["clusters"][0]
+    assert (core["open_findings"], core["accepted_findings"], core["targets"]) == (2, 1, 2)
+    assert core["worst"]["target"] == "mini.core.sprawl"
+    assert (core["band"], core["status"]) == ("act", "new")
+    assert (core["open_tasks"], core["prior_decisions"]) == (0, 0)
+    assert (queue["total"], queue["next_offset"], queue["below_floor"]) == (2, None, 0)
+
+
+async def test_the_queue_pages(hub: Hub) -> None:
+    first = await hub.tools.work_queue(limit=1)
+    second = await hub.tools.work_queue(limit=1, offset=first["next_offset"])
+
+    assert (first["total"], first["next_offset"]) == (2, 1)
+    assert [c["cluster"] for c in second["clusters"]] == ["dependencies"]
+    assert second["next_offset"] is None
+
+
+async def test_a_cluster_carries_the_evidence_for_its_decision(hub: Hub) -> None:
+    cluster = await hub.tools.get_cluster("mini", CORE)
+
+    assert [t["target"] for t in cluster["targets"]] == ["mini.core.sprawl", "mini.core.route"]
+    sprawl = cluster["targets"][0]["findings"]
+    assert {f["metric"] for f in sprawl} == {"function_complexity", "function_length"}
+    assert all(f["since_sha"] == hub.head and f["trend"][-1] == f["value"] for f in sprawl)
+    assert cluster["module"]["component"] == "Core"
+    assert cluster["module"]["tier"] == "Core"
+    assert cluster["module"]["imported_by_other_components"] == ["mini.api"]
+    assert cluster["policy"]["limits"]["function_complexity"] == 10
+    assert cluster["source"] == {"path": CORE, "revision": hub.head}
+    assert cluster["links"]["repo_page"] == URL + "repos/mini"
+    (exception,) = cluster["exceptions"]
+    assert (exception["target"], exception["state"]) == ("mini.core.route", "near_limit")
+    assert exception["reason"] == "one flat dispatch table"
+
+
+async def test_the_dependencies_cluster_names_the_imports_behind_each_edge(hub: Hub) -> None:
+    cluster = await hub.tools.get_cluster("mini", "dependencies")
+
+    assert [t["target"] for t in cluster["targets"]] == ["Api -> Store"]
+    assert cluster["dependencies"] == [
+        {"dependency": "Api -> Store", "imports": ["mini.api -> mini.store"]}
+    ]
+    assert "module" not in cluster
+
+
+async def test_findings_filter_and_leave_accepted_ones_out_by_default(hub: Hub) -> None:
+    every = await hub.tools.list_findings()
+    complexity = await hub.tools.list_findings(metric="function_complexity", include_accepted=True)
+    elsewhere = await hub.tools.list_findings(path_prefix="src/other/")
+
+    assert every["total"] == 3
+    assert "trend" not in every["findings"][0]  # a list row is compact
+    assert {f["target"] for f in complexity["findings"]} == {"mini.core.sprawl", "mini.core.route"}
+    assert elsewhere["findings"] == []
+
+
+async def test_a_finding_comes_with_a_task_draft_the_agent_files_itself(hub: Hub) -> None:
+    found = await hub.tools.get_finding("mini", "function_complexity", "mini.core.sprawl")
+
+    draft = found["task_draft"]
+    assert "agent" not in draft  # the agent adds its own id
+    assert draft["metadata"][FINDING_KEY] == SPRAWL_COMPLEXITY
+    assert draft["metadata"]["project"] == "mini-project"
+    assert {FINDING_TAG, "project:mini-project"} <= set(draft["tags"])
+    assert URL + "repos/mini" in draft["description"]
+    assert found["finding"]["task"] is None
+
+
+async def test_an_open_task_is_reported_instead_of_a_second_draft(hub: Hub) -> None:
+    hub.lithos.existing[SPRAWL_COMPLEXITY] = TaskRef(id="t-9", title="Reduce sprawl")
+
+    found = await hub.tools.get_finding("mini", "function_complexity", "mini.core.sprawl")
+    queue = await hub.tools.work_queue()
+
+    assert found["finding"]["task"] == {"id": "t-9", "title": "Reduce sprawl"}
+    assert found["task_draft"] is None
+    assert queue["clusters"][0]["open_tasks"] == 1
+
+
+async def test_a_recorded_decision_travels_with_the_finding(hub: Hub) -> None:
+    hub.lithos.decided[SPRAWL_COMPLEXITY] = Decision(
+        id="t-3",
+        title="Reduce sprawl",
+        outcome="decision: leave - one cohesive table",
+        resolved_at="2026-12-01T10:00:00Z",
+    )
+
+    found = await hub.tools.get_finding("mini", "function_complexity", "mini.core.sprawl")
+    queue = await hub.tools.work_queue()
+
+    assert found["finding"]["prior_decision"]["outcome"] == "decision: leave - one cohesive table"
+    assert found["task_draft"] is not None  # a decision can be revisited: no open task
+    assert queue["clusters"][0]["prior_decisions"] == 1
+
+
+async def test_lithos_down_reads_as_unknown_never_as_no_tasks(hub: Hub) -> None:
+    hub.lithos.fail = True
+
+    queue = await hub.tools.work_queue()
+    found = await hub.tools.get_finding("mini", "function_complexity", "mini.core.sprawl")
+
+    assert queue["lithos"]["state"] == "unavailable"
+    assert "could not be asked" in queue["lithos"]["note"]
+    assert queue["clusters"][0]["open_tasks"] is None
+    assert queue["clusters"][0]["prior_decisions"] is None
+    assert found["task_draft"] is None  # nothing to file blind: a task may exist
+    assert len(queue["clusters"]) == 2  # the findings themselves still answer
+
+
+async def test_an_outage_is_not_waited_out_on_every_call_and_ends_when_lithos_is_back() -> None:
+    fake, now = FakeLithos(fail=True), [0.0]
+    reader = LithosReader(fake, clock=lambda: now[0])
+
+    first, second = await reader.view(), await reader.view()
+    fake.fail = False
+    still_backing_off = await reader.view()
+    now[0] = LITHOS_RETRY_S
+    back = await reader.view()
+    fake.existing[SPRAWL_COMPLEXITY] = TaskRef(id="t-1", title="just filed")
+    fresh = await reader.view()
+
+    assert (first.state, second.state, still_backing_off.state) == ("unavailable",) * 3
+    assert back.state == "ok"
+    assert fake.asked == 3  # the outage once, then twice more: an answer is never reused
+    assert SPRAWL_COMPLEXITY in fresh.open
+
+
+async def test_without_lithos_or_a_project_there_is_no_draft(tmp_path: Path) -> None:
+    off = _hub(tmp_path / "off", lithos=False)
+    unmapped = _hub(tmp_path / "unmapped", project="")
+
+    for hub in (off, unmapped):
+        found = await hub.tools.get_finding("mini", "function_complexity", "mini.core.sprawl")
+        assert found["task_draft"] is None
+    assert (await off.tools.work_queue())["lithos"]["state"] == "disabled"
+
+
+async def test_exceptions_list_with_their_state_and_filter_to_decisions(hub: Hub) -> None:
+    listed = await hub.tools.list_exceptions(needs_decision=True)
+
+    (row,) = listed["exceptions"]
+    assert (row["repo"], row["state"], row["value"], row["limit"]) == ("mini", "near_limit", 12, 12)
+    assert listed["complete"] is True
+
+
+async def test_policy_names_the_thresholds_gates_and_kit_state(hub: Hub) -> None:
+    policy = await hub.tools.repo_policy("mini")
+
+    assert policy["limits"] == {
+        "function_complexity": 10,
+        "function_length": 75,
+        "module_lines": 800,
+    }
+    assert set(policy["gates"]) == {"enforce_new", "enforce_worsened", "enforce_new_edges"}
+    assert policy["exceptions"] == 1
+    assert policy["kit"]["canonical"]
+    assert policy["kit"]["drifted_files"]  # the fixture repo never had the kit applied
+
+
+async def test_source_is_read_at_the_measured_commit_in_bounded_slices(hub: Hub) -> None:
+    commit_files(hub.repo, {CORE: "# rewritten since\n"}, "rewrite, not measured yet")
+
+    source = await hub.tools.get_source("mini", CORE, start=2, limit=2)
+
+    assert source["revision"] == hub.head  # the code the numbers were taken from
+    assert (source["start"], source["end"]) == (2, 3)
+    assert source["text"] == "    if x == 0:\n        return 0"
+    assert source["total_lines"] > 80
+
+
+@pytest.mark.parametrize("path", ["../outside.txt", ".git/config", "/etc/passwd", "missing.py"])
+async def test_source_outside_the_project_is_refused_with_a_reason(hub: Hub, path: str) -> None:
+    with pytest.raises(ToolError, match="cannot read"):
+        await hub.tools.get_source("mini", path)
+
+
+async def test_a_binary_file_is_refused_as_not_text(hub: Hub) -> None:
+    (hub.repo / "src/mini/logo.bin").write_bytes(b"\x89PNG\xff\xfe\x00")
+    git(hub.repo, "add", "-A")
+    git(hub.repo, "commit", "-q", "-m", "add a binary")
+    hub.store.backfill()
+
+    with pytest.raises(ToolError, match="not a text file"):
+        await hub.tools.get_source("mini", "src/mini/logo.bin")
+
+
+async def test_a_newer_unmeasured_commit_makes_every_answer_say_so(hub: Hub) -> None:
+    commit_files(hub.repo, {"src/mini/extra.py": "X = 1\n"}, "not measured yet")
+    newest = git(hub.repo, "rev-parse", "HEAD").strip()
+
+    queue = await hub.tools.work_queue()
+    found = await hub.tools.get_finding("mini", "function_complexity", "mini.core.sprawl")
+
+    assert queue["complete"] is False
+    (behind,) = queue["not_current"]
+    assert (behind["state"], behind["head"], behind["measured"]) == ("behind", newest, hub.head)
+    assert found["coverage"]["state"] == "behind"
+    assert found["task_draft"] is None  # the finding may already be gone
+
+
+async def test_an_unmeasured_repo_is_incomplete_not_clean(tmp_path: Path) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    config = HubConfig(
+        repos=(RepoEntry(name="mini", path=repo),),
+        server=ServerConfig(),
+        measure=MeasureConfig(enabled=True, dir=tmp_path / "cache"),
+    )
+    tools = HubTools(RepoStore(config), None, URL)
+
+    status = await tools.fleet_status()
+    queue = await tools.work_queue()
+
+    assert status["complete"] is False
+    assert status["repos"][0]["coverage"]["state"] == "unmeasured"
+    assert queue["clusters"] == []
+    assert queue["not_current"][0]["note"].startswith("no hub measurement yet")
+    with pytest.raises(ToolError, match="no hub measurement yet"):  # not "it is gone"
+        await tools.get_cluster("mini", CORE)
+    with pytest.raises(ToolError, match="no hub measurement yet"):
+        await tools.get_finding("mini", "function_complexity", "mini.core.sprawl")
+    assert (await tools.get_source("mini", CORE))["coverage"] == "unmeasured"
+
+
+async def test_a_fleet_keeps_each_repo_s_answer_with_its_own_coverage(tmp_path: Path) -> None:
+    measured, _ = make_measurable_repo(tmp_path / "a")
+    commit_files(measured, {CORE: SPRAWL}, "add a sprawl")
+    unmeasured, _ = make_measurable_repo(tmp_path / "b")
+    invalid, _ = make_measurable_repo(tmp_path / "c")
+    broken = mini_architecture(with_store=True) + '\n[review]\nfunction_length = "75"\n'
+    commit_files(invalid, {CORE: SPRAWL, "docs/architecture.toml": broken}, "break the policy")
+    config = HubConfig(
+        repos=(
+            RepoEntry(name="measured", path=measured),
+            RepoEntry(name="unmeasured", path=unmeasured),
+            RepoEntry(name="invalid", path=invalid),
+        ),
+        server=ServerConfig(),
+        measure=MeasureConfig(enabled=True, dir=tmp_path / "cache"),
+    )
+    store = RepoStore(config)
+    store.backfill("measured")
+    store.backfill("invalid")
+    tools = HubTools(store, None, URL)
+
+    status = await tools.fleet_status()
+    queue = await tools.work_queue()
+    exceptions = await tools.list_exceptions()
+    policy = await tools.repo_policy("unmeasured")
+
+    states = {r["repo"]: r["coverage"]["state"] for r in status["repos"]}
+    assert states == {"measured": "current", "unmeasured": "unmeasured", "invalid": "invalid"}
+    opened = {r["repo"]: r["findings"]["open"] for r in status["repos"]}
+    assert opened == {"measured": 3, "unmeasured": 0, "invalid": 0}
+    assert status["complete"] is False
+    assert [c["repo"] for c in status["not_current"]] == ["unmeasured", "invalid"]
+    assert {c["repo"] for c in queue["clusters"]} == {"measured"}
+    assert [c["repo"] for c in queue["not_current"]] == ["unmeasured", "invalid"]
+    assert (exceptions["complete"], exceptions["exceptions"]) == (False, [])
+    assert (policy["coverage"]["state"], policy["limits"]) == ("unmeasured", {})
+    with pytest.raises(ToolError, match="policy cannot be applied"):
+        await tools.get_cluster("invalid", CORE)
+
+
+async def test_unknown_names_are_refused_with_what_exists(hub: Hub) -> None:
+    with pytest.raises(ToolError, match="the hub knows: mini"):
+        await hub.tools.work_queue(repo="nope")
+    with pytest.raises(ToolError, match=r"no cluster 'src/nope\.py'"):
+        await hub.tools.get_cluster("mini", "src/nope.py")
+    with pytest.raises(ToolError, match="no finding"):
+        await hub.tools.get_finding("mini", "function_complexity", "mini.core.gone")
+
+
+# ── Over the wire ──────────────────────────────────────────────────────
+
+HEADERS = {"accept": "application/json, text/event-stream", "content-type": "application/json"}
+
+
+def _rpc(client: TestClient, method: str, params: dict[str, Any] | None = None) -> Any:
+    body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
+    return client.post("/mcp", headers=HEADERS, json=body)
+
+
+def _client(hub: Hub) -> TestClient:
+    app = create_app(hub.config, lambda config: hub.store, lambda config: hub.lithos)
+    return TestClient(app, base_url="http://127.0.0.1:8600")  # the hub's bind address
+
+
+def test_the_endpoint_lists_read_only_tools_with_readable_descriptions(hub: Hub) -> None:
+    with _client(hub) as client:
+        tools = _rpc(client, "tools/list").json()["result"]["tools"]
+
+    assert [t["name"] for t in tools] == [
+        "fleet_status",
+        "work_queue",
+        "get_cluster",
+        "list_findings",
+        "get_finding",
+        "list_exceptions",
+        "repo_policy",
+        "get_source",
+    ]
+    assert all(t["annotations"]["readOnlyHint"] for t in tools)
+    assert all("\n    " not in t["description"] for t in tools)  # docstrings arrive dedented
+    assert "outputSchema" not in tools[0]  # one JSON text block, not the answer twice
+
+
+def test_a_tool_call_over_http_answers_with_json(hub: Hub) -> None:
+    with _client(hub) as client:
+        params = {"name": "work_queue", "arguments": {"repo": "mini", "limit": 1}}
+        result = _rpc(client, "tools/call", params).json()["result"]
+
+    answer = json.loads(result["content"][0]["text"])
+    assert result.get("isError") is not True
+    assert answer["clusters"][0]["cluster"] == CORE
+    assert "structuredContent" not in result
+
+
+def test_a_refusal_over_http_tells_the_agent_why(hub: Hub) -> None:
+    with _client(hub) as client:
+        params = {"name": "work_queue", "arguments": {"repo": "nope"}}
+        result = _rpc(client, "tools/call", params).json()["result"]
+
+    assert result["isError"] is True
+    assert "the hub knows: mini" in result["content"][0]["text"]
+
+
+def test_a_loopback_hub_refuses_a_request_sent_to_another_host_name(hub: Hub) -> None:
+    with _client(hub) as client:
+        headers = {**HEADERS, "host": "hub.evil.example"}  # DNS rebinding
+        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+        refused = client.post("/mcp", headers=headers, json=body)
+
+    assert 400 <= refused.status_code < 500
+
+
+def test_the_dashboard_still_serves_beside_the_endpoint(hub: Hub) -> None:
+    with _client(hub) as client:
+        assert client.get("/health").json()["ok"] is True
+        assert client.get("/attention").status_code == 200
+
+
+def test_links_name_this_machine_when_the_hub_listens_on_every_interface(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("guardrail_hub.web_mcp.socket.gethostname", lambda: "samsara")
+
+    assert hub_url(ServerConfig(host="0.0.0.0", port=8600)) == "http://samsara:8600/"
+    assert hub_url(ServerConfig(host="127.0.0.1", port=8601)) == "http://127.0.0.1:8601/"
+    assert hub_url(ServerConfig(host="::1", port=8600)) == "http://[::1]:8600/"
+
+
+# ── Decisions, read from Lithos ────────────────────────────────────────
+
+
+def _task(task_id: str, resolved_at: str, outcome: str | None = "decision: accept") -> dict:
+    return {
+        "id": task_id,
+        "title": f"task {task_id}",
+        "outcome": outcome,
+        "resolved_at": resolved_at,
+        "metadata": {FINDING_KEY: SPRAWL_COMPLEXITY},
+    }
+
+
+def test_the_newest_completed_task_is_the_finding_s_decision() -> None:
+    payload = {
+        "tasks": [
+            _task("old", "2026-11-01T00:00:00Z", "decision: leave"),
+            _task("new", "2026-12-01T00:00:00Z", "decision: refactor"),
+            "not a task",
+            {"id": "x", "metadata": "not a dict"},
+            {"id": 7, "metadata": {FINDING_KEY: "other|m|t"}},
+        ]
+    }
+
+    assert finding_decisions(payload) == {
+        SPRAWL_COMPLEXITY: Decision("new", "task new", "decision: refactor", "2026-12-01T00:00:00Z")
+    }
+    assert finding_decisions({"tasks": "nope"}) == {}
+
+
+def test_a_decision_without_an_outcome_is_kept_and_a_long_one_is_cut() -> None:
+    silent = finding_decisions({"tasks": [_task("a", "2026-12-01T00:00:00Z", None)]})
+    wordy = finding_decisions({"tasks": [_task("b", "2026-12-01T00:00:00Z", "x" * 5000)]})
+
+    assert silent[SPRAWL_COMPLEXITY].outcome == ""
+    assert len(wordy[SPRAWL_COMPLEXITY].outcome) == 1000
+
+
+async def test_decisions_ask_lithos_for_completed_finding_tasks() -> None:
+    stub = LithosStub(answers={"lithos_task_list": [{"tasks": [_task("t-1", "2026-12-01")]}]})
+    lithos = McpLithosTasks(LithosConfig(enabled=True), http_client=stub.http_client)
+
+    decided = await lithos.decisions()
+
+    assert decided[SPRAWL_COMPLEXITY].id == "t-1"
+    assert stub.calls == [("lithos_task_list", {"status": "completed", "tags": [FINDING_TAG]})]

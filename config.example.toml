@@ -9,6 +9,10 @@
 
 log_level = "info"
 
+# The dashboard and its read-only MCP endpoint (/mcp) share this address and
+# have no authentication. Keep the loopback default unless agents on other
+# machines need the endpoint; then use "0.0.0.0" (or one interface's address)
+# on a network you trust: the hub serves the registered repos' source.
 [server]
 host = "127.0.0.1"
 port = 8600

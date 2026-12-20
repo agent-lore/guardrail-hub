@@ -3,7 +3,7 @@
 
 # History
 
-The time-series layer: the hub's own per-commit measurements (canonical analyzer, cached), the metric history built from them, plus the hotspot derivation, the budget-change ledger, change-coupling mining, and findings over time (when each finding appeared, how it moved, which exceptions need a decision).
+The time-series layer: the hub's own per-commit measurements (canonical analyzer, cached), the metric history built from them, plus the hotspot derivation, the budget-change ledger, change-coupling mining, findings over time (when each finding appeared, how it moved, which exceptions need a decision), and triage (findings grouped into one decision per file, with a floor under which nothing is queued).
 
 **Tier:** Core
 
@@ -19,6 +19,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 | `guardrail_hub.hotspots` | S | 0 | 2 |
 | `guardrail_hub.measure` | M | 0 | 4 |
 | `guardrail_hub.review` | S | 0 | 8 |
+| `guardrail_hub.triage` | S | 1 | 3 |
 
 ## Public API
 
@@ -82,6 +83,12 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 - def `untouched_warning` — Why a monorepo commit shows no change here: it did not touch this project.
 - def `compare` — Compare two revisions; an empty ``base`` means "the one before ``head``".
 - def `current_report` — Current violations/evidence without claiming a historical improvement.
+
+### `guardrail_hub.triage`
+- def `marginal` — Standing and barely over: not worth a refactor or an exception on its own.
+- class `Cluster` — Every finding in one file (or every new dependency in one repo).
+- def `cluster_findings` — Group findings into clusters, the highest-scoring cluster first.
+- def `work_queue` — The clusters worth a decision; ``include_watch`` adds those below the floor.
 
 ## Dependencies
 

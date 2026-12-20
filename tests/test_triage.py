@@ -1,0 +1,134 @@
+"""Findings grouped into decisions: one cluster per file, and a floor under the queue."""
+
+from __future__ import annotations
+
+import dataclasses
+import datetime
+
+from guardrail_hub.findings import Finding
+from guardrail_hub.triage import DEPENDENCIES, cluster_findings, marginal, work_queue
+
+
+def _finding(**changes: object) -> Finding:
+    base = Finding(
+        repo="r", metric="function_complexity", target="pkg.mod.run", path="src/pkg/mod.py",
+        module="pkg.mod", value=30, threshold=10, policy="review", status="standing", before=30,
+        since_sha="a" * 40, since_date=datetime.date(2026, 6, 1), accepted=False,
+        exception_limit=None, trend=(30,), churn=0.0, score=5.0,
+    )  # fmt: skip
+    return dataclasses.replace(base, **changes)  # type: ignore[arg-type]
+
+
+def test_a_long_and_complex_function_is_one_target_in_one_cluster() -> None:
+    rows = [
+        _finding(metric="function_complexity", score=5.0),
+        _finding(metric="function_length", value=200, threshold=75, score=7.0),
+        _finding(target="pkg.mod.other", score=2.0),
+    ]
+
+    (cluster,) = cluster_findings(rows)
+
+    assert (cluster.repo, cluster.id, cluster.module) == ("r", "src/pkg/mod.py", "pkg.mod")
+    assert list(cluster.targets) == ["pkg.mod.run", "pkg.mod.other"]  # worst target first
+    assert [f.metric for f in cluster.targets["pkg.mod.run"]] == [
+        "function_length",
+        "function_complexity",
+    ]
+    assert cluster.score == 7.0
+    assert cluster.worst.metric == "function_length"
+
+
+def test_a_standing_finding_just_over_its_threshold_is_below_the_floor() -> None:
+    barely = _finding(value=12)  # 1.2x its threshold
+    at_the_floor = _finding(value=25, threshold=20)  # exactly 1.25x
+    well_over = _finding(value=13)
+
+    assert marginal(barely)
+    assert marginal(at_the_floor)
+    assert not marginal(well_over)
+
+
+def test_a_finding_that_is_new_or_growing_is_never_below_the_floor() -> None:
+    assert not marginal(_finding(value=11, status="new"))
+    assert not marginal(_finding(value=11, status="worsened"))
+
+
+def test_a_dependency_has_no_threshold_so_it_is_never_marginal() -> None:
+    edge = _finding(metric="component_edge", target="Api -> Store", value=None, threshold=None)
+
+    assert not marginal(edge)
+
+
+def test_the_queue_leaves_out_clusters_whose_open_findings_are_all_marginal() -> None:
+    quiet = _finding(path="src/pkg/quiet.py", module="pkg.quiet", value=11, score=1.0)
+    loud = _finding(path="src/pkg/loud.py", module="pkg.loud", value=40, score=9.0)
+    clusters = cluster_findings([quiet, loud])
+
+    assert [c.band for c in clusters] == ["act", "watch"]
+    assert [c.id for c in work_queue(clusters)] == ["src/pkg/loud.py"]
+    assert [c.id for c in work_queue(clusters, include_watch=True)] == [
+        "src/pkg/loud.py",
+        "src/pkg/quiet.py",
+    ]
+
+
+def test_one_finding_over_the_floor_queues_the_whole_file() -> None:
+    rows = [_finding(value=11, score=1.0), _finding(target="pkg.mod.big", value=40, score=9.0)]
+
+    (cluster,) = cluster_findings(rows)
+
+    assert cluster.band == "act"
+    assert len(cluster.open) == 2  # the marginal one is read in the same pass
+
+
+def test_a_cluster_an_exception_fully_covers_is_never_queued() -> None:
+    (cluster,) = cluster_findings([_finding(accepted=True, exception_limit=35)])
+
+    assert cluster.band == "accepted"
+    assert cluster.score == 0.0
+    assert work_queue([cluster], include_watch=True) == []
+
+
+def test_an_accepted_finding_does_not_raise_its_files_rank_or_urgency() -> None:
+    rows = [
+        _finding(accepted=True, status="worsened", score=50.0),
+        _finding(target="pkg.mod.other", value=13, score=2.0),
+    ]
+
+    (cluster,) = cluster_findings(rows)
+
+    assert (cluster.score, cluster.status) == (2.0, "standing")
+    assert cluster.worst.target == "pkg.mod.other"
+
+
+def test_a_cluster_is_as_urgent_as_its_most_urgent_open_finding() -> None:
+    rows = [_finding(), _finding(target="pkg.mod.fresh", status="new", before=None)]
+
+    (cluster,) = cluster_findings(rows)
+
+    assert cluster.status == "new"
+
+
+def test_a_repos_new_dependencies_are_one_cluster() -> None:
+    edges = [
+        _finding(metric="component_edge", target=name, path="", module="", status="new",
+                 value=None, threshold=None, before=None, score=1.3)
+        for name in ("Api -> Store", "Api -> Cache")
+    ]  # fmt: skip
+
+    (cluster,) = cluster_findings(edges)
+
+    assert (cluster.id, cluster.path, cluster.band) == (DEPENDENCIES, "", "act")
+    assert sorted(cluster.targets) == ["Api -> Cache", "Api -> Store"]
+
+
+def test_clusters_rank_by_score_across_repos_and_never_merge_them() -> None:
+    rows = [
+        _finding(repo="a", score=3.0),
+        _finding(repo="b", score=8.0),  # the same path in another repo
+        _finding(repo="a", path="src/pkg/z.py", module="pkg.z", score=8.0),
+    ]
+
+    ranked = [(c.repo, c.id) for c in cluster_findings(rows)]
+
+    assert ranked == [("a", "src/pkg/z.py"), ("b", "src/pkg/mod.py"), ("a", "src/pkg/mod.py")]

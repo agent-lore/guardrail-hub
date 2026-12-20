@@ -18,7 +18,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from guardrail_hub import docs_render, web_attention
+from guardrail_hub import docs_render, web_attention, web_mcp
 from guardrail_hub.budget_ledger import raise_counts
 from guardrail_hub.config import HubConfig, LithosConfig, load_config
 from guardrail_hub.drift import compare_repo
@@ -155,7 +155,8 @@ def create_app(
             ]
         if store.measuring:
             app.state.measure_tasks.add(asyncio.create_task(_measure_after(fetches, store)))
-        yield
+        async with web_mcp.running(app):
+            yield
         store.stop()  # a running measuring pass finishes its commit and returns
 
     app = FastAPI(title="Guardrail Hub", lifespan=_lifespan)
@@ -449,6 +450,7 @@ def create_app(
         return RedirectResponse(request.headers.get("referer", f"/repos/{name}"), status_code=303)
 
     web_attention.register(app, store, templates, lithos, config.server.host)
+    web_mcp.register(app, store, lithos, config.server)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app
 
