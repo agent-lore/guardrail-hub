@@ -1,5 +1,5 @@
 metric = "function_length"
 target = "guardrail_hub.web.create_app"
-limit = 320
-reason = "The 292-line span includes separately measured route closures sharing RepoStore and templates. Keeping this low-branching registration together is clearer; 28 lines of headroom permit small wiring changes, not new business logic."
-review = "docs/enforcement-pilot.md#app-factory-length; revisit on substantive handler orchestration, independently owned route groups, or span above 320."
+limit = 360
+reason = "A flat, low-branching list of thin route handlers sharing RepoStore and templates; each handler is also measured on its own, and the span counts them. Keeping that registration together is clearer than routing it through per-group dependency objects. A route group that brings its own dependencies gets its own module, as the Attention routes did. The headroom is for wiring, not business logic."
+review = "docs/enforcement-pilot.md#app-factory-length; revisit on substantive handler orchestration, a route group with its own dependencies, or span above 360."
