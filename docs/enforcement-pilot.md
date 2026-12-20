@@ -186,8 +186,9 @@ Decisions:
    until a multi-author sample (the next ten fleet pull requests, agent-written
    ones included) has been reviewed the same way.
 
-Still open:
+3. `create_app` keeps its routes together: its exception is raised to 360
+   lines (#15), and a route group that brings its own dependencies gets its
+   own module, as the Attention routes did.
 
-- Whether a new dependency into a Foundation-tier component should need an
-  exception file. This would be a kit change.
-- How to keep `create_app` within its exception (4 lines of headroom remain).
+Still open: whether a new dependency into a Foundation-tier component should
+need an exception file. This would be a kit change.
