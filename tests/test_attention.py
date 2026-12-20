@@ -15,12 +15,20 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from tests.conftest import commit_files, git, make_measurable_repo, mini_architecture
+from tests.conftest import (
+    LithosStub,
+    commit_files,
+    git,
+    make_measurable_repo,
+    mini_architecture,
+)
 
 from guardrail_hub.config import HubConfig, LithosConfig, MeasureConfig, ServerConfig
 from guardrail_hub.errors import LithosError, LithosRefusal
 from guardrail_hub.findings import ExceptionReview, ExceptionState, Finding
 from guardrail_hub.lithos_tasks import (
+    LithosTasks,
+    McpLithosTasks,
     TaskDraft,
     TaskRef,
     finding_tasks,
@@ -85,6 +93,7 @@ def _hub(
     lithos: bool = True,
     policy: str = "",
     measure: bool = True,
+    lithos_client: LithosTasks | None = None,
 ) -> Hub:
     repo, _ = make_measurable_repo(tmp_path)
     files = {"src/mini/core.py": BRANCHY}
@@ -101,7 +110,7 @@ def _hub(
     if measure:
         store.backfill()
     fake = FakeLithos()
-    app = create_app(config, lambda config: store, lambda config: fake)
+    app = create_app(config, lambda config: store, lambda config: lithos_client or fake)
     client = TestClient(app, base_url="http://127.0.0.1:8600")  # the hub's bind address
     return Hub(client, fake, git(repo, "rev-parse", "HEAD").strip(), repo)
 
@@ -320,6 +329,28 @@ def test_a_refused_create_shows_lithos_reason_and_can_be_retried(hub: Hub) -> No
 
     assert page.status_code == 502
     assert "Lithos refused the task: refused with agent_not_registered" in page.text
+    assert '<button type="submit">Create Lithos task</button>' in page.text
+
+
+def test_a_refusal_through_the_mcp_sdk_reaches_the_form_with_a_retry(tmp_path: Path) -> None:
+    refused = {
+        "status": "error",
+        "code": "agent_not_registered",
+        "message": "Agent id 'guardrail-hub' is not registered.",
+        "similar_ids": [],
+    }
+    stub = LithosStub(answers={"lithos_agent_register": [refused]})
+    config = LithosConfig(enabled=True, url="http://lithos.test/mcp")
+    hub = _hub(tmp_path, lithos_client=McpLithosTasks(config, http_client=stub.http_client))
+
+    page = hub.client.post("/attention/task", data=FORM, headers=ORIGIN)
+
+    assert page.status_code == 502
+    assert (
+        "Lithos refused the task: Agent id &#39;guardrail-hub&#39; is not registered. "
+        + "The hub&#39;s id is [lithos] agent in its config."
+    ) in page.text
+    assert "Lithos is unavailable" not in page.text
     assert '<button type="submit">Create Lithos task</button>' in page.text
 
 

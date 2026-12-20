@@ -1,6 +1,7 @@
 """The hub registers its Lithos agent id before writing, and reads Lithos's refusals.
 
-A scripted session stands in for the MCP endpoint: never a real Lithos.
+A scripted session stands in for the MCP session, and ``LithosStub`` for the
+endpoint under the real MCP SDK client: never a real Lithos.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from tests.conftest import LithosStub
 
 from guardrail_hub.config import LithosConfig
 from guardrail_hub.errors import LithosError, LithosRefusal
@@ -35,9 +37,12 @@ class ScriptedLithos:
 
     answers: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
+    register_delay: float = 0.0
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
         self.calls.append((name, arguments))
+        if name == "lithos_agent_register":
+            await asyncio.sleep(self.register_delay)  # a slow round trip
         queued = self.answers.get(name) or []
         default = {
             "lithos_agent_register": {"success": True, "created": True},
@@ -151,3 +156,62 @@ def test_refusals_carry_lithos_message_and_point_at_the_config(
     error = refusal({"status": "error", **envelope})
 
     assert (str(error), error.code) == (expected, envelope["code"])
+
+
+def test_overlapping_first_writes_register_once() -> None:
+    lithos = ScriptedLithos(register_delay=0.05)
+    client = _client(lithos)
+    other = TaskDraft("Shorten it", "why", "mini-project", "mini|function_length|r")
+
+    async def run() -> None:
+        await asyncio.gather(client.create(DRAFT), client.create(other))
+
+    asyncio.run(run())
+
+    assert lithos.tools().count("lithos_agent_register") == 1
+    assert lithos.tools().count("lithos_task_create") == 2
+
+
+# ── Through the MCP SDK's own session ──────────────────────────────────
+
+
+def _sdk_client(stub: LithosStub) -> McpLithosTasks:
+    config = LithosConfig(enabled=True, url="http://lithos.test/mcp", agent="guardrail-hub")
+    return McpLithosTasks(config, http_client=stub.http_client)
+
+
+def test_the_sdk_session_registers_then_creates() -> None:
+    stub = LithosStub()
+
+    made = asyncio.run(_sdk_client(stub).create(DRAFT))
+
+    assert made.id == "stub-task-1"
+    assert stub.tools() == ["lithos_agent_register", "lithos_task_create"]
+
+
+@pytest.mark.parametrize("tool", ["lithos_agent_register", "lithos_task_create"])
+def test_a_refusal_through_the_sdk_session_keeps_lithos_reason(tool: str) -> None:
+    envelope = {
+        "status": "error",
+        "code": "invalid_agent_id",
+        "message": "Agent id is not valid.",
+        "suggested_id": "guardrail-hub-2",
+    }
+    stub = LithosStub(answers={tool: [envelope]})
+
+    with pytest.raises(LithosRefusal) as raised:
+        asyncio.run(_sdk_client(stub).create(DRAFT))
+
+    assert raised.value.code == "invalid_agent_id"
+    assert str(raised.value) == (
+        "Agent id is not valid. The hub's id is [lithos] agent in its config. "
+        + "Lithos suggests 'guardrail-hub-2'."
+    )
+
+
+def test_a_refused_read_through_the_sdk_session_is_a_refusal_too() -> None:
+    refused = {"status": "error", "code": "invalid_input", "message": "bad filter"}
+    stub = LithosStub(answers={"lithos_task_list": [refused]})
+
+    with pytest.raises(LithosRefusal, match="bad filter"):
+        asyncio.run(_sdk_client(stub).open_tasks())

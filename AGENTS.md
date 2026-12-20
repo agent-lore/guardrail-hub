@@ -94,7 +94,9 @@ confirm form, a same-origin POST, one open task per finding (recognised by
 Lithos refuses writes by unregistered agent ids, so the hub registers its
 `[lithos] agent` id (name "Guardrail Hub", type `guardrail-hub`) in the
 session of its first write, and again if Lithos reports it unknown; the id is
-validated against Lithos's rule when the config loads.
+validated against Lithos's rule when the config loads. Give the hub an id of
+its own: registering sets that id's name and type (and unarchives it), so a
+reused agent's profile would be overwritten after each restart.
 
 ## Layout
 
