@@ -6,6 +6,7 @@ from pathlib import Path
 
 from tests.conftest import git, make_metrics, make_monorepo, make_repo
 
+from guardrail_hub import gitio
 from guardrail_hub.budget_ledger import mine_ledger, raise_counts
 from guardrail_hub.models import RepoEntry
 
@@ -161,3 +162,77 @@ def test_subdir_entry_reads_its_own_exceptions_dir(tmp_path: Path) -> None:
     events = mine_ledger(entry, "main")
 
     assert [(e.source, e.kind) for e in events][-1] == ("exception", "added")
+
+
+def _commit_raw(repo: Path, rel: str, raw: bytes | None, message: str = "edit") -> None:
+    target = repo / rel
+    if raw is None:
+        target.unlink()
+    else:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(raw)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", message, "--no-verify")
+
+
+EXC = "docs/architecture-exceptions/parser-length.toml"
+
+
+def _kinds(repo: Path) -> list[tuple[str, int | None, int | None, str]]:
+    events = mine_ledger(RepoEntry(name="fixture", path=repo), "main")
+    return [(e.key, e.old, e.new, e.kind) for e in events if e.source == "exception"]
+
+
+def test_unreadable_file_between_two_limits_is_one_raise_not_remove_and_add(
+    tmp_path: Path,
+) -> None:
+    repo = make_repo(tmp_path)
+    _commit_raw(repo, EXC, _length_exception(100).encode())
+    _commit_raw(repo, EXC, b"not [ valid toml")
+    _commit_raw(repo, EXC, _length_exception(110).encode())
+
+    key = "function_length: pkg.cli.build_parser"
+    assert _kinds(repo) == [(key, None, 100, "added"), (key, 100, 110, "raise")]
+
+
+def test_undecodable_history_never_breaks_the_scan(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path)
+    _commit_raw(repo, EXC, _length_exception(100).encode())
+    cp1252 = _length_exception(100).replace("flat declarations", "café").encode("cp1252")
+    _commit_raw(repo, EXC, cp1252)  # not UTF-8: a gap, its last state carries over
+    _commit_raw(repo, "docs/architecture.toml", b'[budgets]\nnote = "caf\xe9"\n')  # skipped
+    _commit_raw(repo, EXC, _length_exception(100).encode())
+
+    assert _kinds(repo) == [("function_length: pkg.cli.build_parser", None, 100, "added")]
+
+
+def test_only_direct_children_count_like_the_kit_reads_them(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path)
+    _commit_raw(repo, "docs/architecture-exceptions/café.toml", _length_exception(100).encode())
+    (repo / "docs/architecture-exceptions/archive").mkdir()
+    git(
+        repo,
+        "mv",
+        "docs/architecture-exceptions/café.toml",
+        "docs/architecture-exceptions/archive/",
+    )
+    git(repo, "commit", "-q", "-m", "archive it", "--no-verify")
+
+    key = "function_length: pkg.cli.build_parser"
+    assert _kinds(repo) == [(key, None, 100, "added"), (key, 100, None, "removed")]
+
+
+def test_each_blob_is_parsed_once_per_scan(tmp_path: Path, monkeypatch) -> None:
+    repo = make_repo(tmp_path)
+    for n in range(5):
+        _commit_raw(
+            repo,
+            f"docs/architecture-exceptions/f{n}.toml",
+            _length_exception(100 + n).replace("build_parser", f"f{n}").encode(),
+        )
+    reads: list[str] = []
+    real = gitio.blob_bytes
+    monkeypatch.setattr(gitio, "blob_bytes", lambda path, oid: reads.append(oid) or real(path, oid))
+
+    assert len(_kinds(repo)) == 5
+    assert len(reads) == len(set(reads)) == 6  # five exception files and one architecture.toml

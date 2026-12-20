@@ -6,12 +6,18 @@ budget), and a falling one is locked-in improvement. Since kit 1.7 a finding
 is accepted by one file under ``docs/architecture-exceptions/``, so the ledger
 reads those files (and any inline ``[[exceptions]]``) as well as ``[budgets]``.
 Mined from first-parent history of the default branch.
+
+Files are read the way the kit reads them: direct children ending in
+``.toml``, UTF-8. Each blob is parsed once per scan, by object id. A file that
+cannot be read at some commit is a gap, not a deletion: its last readable
+state carries over, so ``100 -> unreadable -> 110`` is one raise.
 """
 
 from __future__ import annotations
 
 import datetime
 import tomllib
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from guardrail_hub import gitio
@@ -23,6 +29,8 @@ EXCEPTIONS_DIR = "docs/architecture-exceptions"
 
 # key -> accepted value; an exception without a numeric limit maps to None.
 Limits = dict[str, int | None]
+# One exception file, parsed: ("metric: target", limit).
+Entry = tuple[str, int | None]
 
 
 def _scoped(entry: RepoEntry, rel: str) -> str:
@@ -43,50 +51,88 @@ def _is_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def _exception_limits(tables: list[Any]) -> Limits:
-    """``metric: target`` -> limit for every well-formed exception table."""
-    limits: Limits = {}
-    for table in tables:
-        if not isinstance(table, dict):
-            continue
-        metric, target = table.get("metric"), table.get("target")
-        if isinstance(metric, str) and isinstance(target, str):
-            limit = table.get("limit")
-            limits[f"{metric}: {target}"] = limit if _is_int(limit) else None
-    return limits
-
-
-def _exception_tables(entry: RepoEntry, sha: str) -> list[Any]:
-    """The exception files present at one commit; unreadable files are skipped."""
-    try:
-        paths = gitio.tree_files(entry.path, sha, exceptions_path(entry))
-    except RepoAccessError:
-        return []
-    tables: list[Any] = []
-    for path in paths:
-        if not path.endswith(".toml"):
-            continue
-        try:
-            tables.append(tomllib.loads(gitio.show_file(entry.path, sha, path)))
-        except (RepoAccessError, tomllib.TOMLDecodeError):
-            continue
-    return tables
-
-
-def _limits_at(entry: RepoEntry, sha: str) -> tuple[Limits, Limits] | None:
-    """``(budgets, exceptions)`` at one commit, or None when architecture.toml is
-    unreadable or malformed there (that commit is skipped, not a break)."""
-    try:
-        raw = tomllib.loads(gitio.show_file(entry.path, sha, architecture_path(entry)))
-    except (RepoAccessError, tomllib.TOMLDecodeError):
+def _exception_entry(table: Any) -> Entry | None:
+    if not isinstance(table, dict):
         return None
-    budgets = raw.get("budgets", {})
+    metric, target, limit = table.get("metric"), table.get("target"), table.get("limit")
+    if not (isinstance(metric, str) and isinstance(target, str)):
+        return None
+    return f"{metric}: {target}", limit if _is_int(limit) else None
+
+
+def _inline_exceptions(arch: dict[str, Any]) -> Limits:
+    """``[[exceptions]]`` written in architecture.toml itself (the pre-1.7 form)."""
+    inline = arch.get("exceptions", [])
+    entries = map(_exception_entry, inline if isinstance(inline, list) else [])
+    return dict(entry for entry in entries if entry is not None)
+
+
+def _toml(raw: bytes) -> dict[str, Any] | None:
+    try:
+        return tomllib.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return None
+
+
+def _split_listing(
+    listing: list[tuple[str, str]], arch_rel: str
+) -> tuple[str | None, list[tuple[str, str]]]:
+    """architecture.toml's blob id, and the exception files (``*.toml``) beside it."""
+    arch_oid = next((oid for path, oid in listing if path == arch_rel), None)
+    files = [(path, oid) for path, oid in listing if path != arch_rel and path.endswith(".toml")]
+    return arch_oid, files
+
+
+def _numeric_budgets(arch: dict[str, Any] | None) -> Limits | None:
+    """The integer ``[budgets]`` values, or None when the table is unusable."""
+    budgets = arch.get("budgets") if arch else None
     if not isinstance(budgets, dict):
         return None
-    inline = raw.get("exceptions", [])
-    tables = (list(inline) if isinstance(inline, list) else []) + _exception_tables(entry, sha)
-    numeric: Limits = {key: value for key, value in budgets.items() if _is_int(value)}
-    return numeric, _exception_limits(tables)
+    return {key: value for key, value in budgets.items() if _is_int(value)}
+
+
+@dataclass
+class _Scan:
+    """One history walk: parsed blobs by object id, and the last readable files."""
+
+    entry: RepoEntry
+    blobs: dict[str, Any] = field(default_factory=dict)
+    files: dict[str, Entry] = field(default_factory=dict)
+
+    def parsed(self, oid: str) -> dict[str, Any] | None:
+        if oid not in self.blobs:
+            try:
+                self.blobs[oid] = _toml(gitio.blob_bytes(self.entry.path, oid))
+            except RepoAccessError:
+                return None  # not cached: a transient failure may not repeat
+        return self.blobs[oid]
+
+    def exception_files(self, listing: list[tuple[str, str]]) -> dict[str, Entry]:
+        """The exception files at one commit; an unreadable one keeps its last state."""
+        files: dict[str, Entry] = {}
+        for path, oid in listing:
+            parsed = _exception_entry(self.parsed(oid)) or self.files.get(path)
+            if parsed is not None:
+                files[path] = parsed
+        return files
+
+    def limits_at(self, sha: str) -> tuple[Limits, Limits] | None:
+        """``(budgets, exceptions)`` at one commit, or None when architecture.toml is
+        missing or unreadable there (that commit is skipped, not a break)."""
+        arch_rel = architecture_path(self.entry)
+        try:
+            listing = gitio.tree_blobs(
+                self.entry.path, sha, arch_rel, exceptions_path(self.entry) + "/"
+            )
+        except RepoAccessError:
+            return None
+        arch_oid, exception_blobs = _split_listing(listing, arch_rel)
+        arch = self.parsed(arch_oid) if arch_oid else None
+        budgets = _numeric_budgets(arch)
+        if arch is None or budgets is None:
+            return None
+        self.files = self.exception_files(exception_blobs)
+        return budgets, {**_inline_exceptions(arch), **dict(self.files.values())}
 
 
 def _changes(
@@ -120,14 +166,15 @@ def mine_ledger(entry: RepoEntry, ref: str) -> tuple[BudgetEvent, ...]:
     """One BudgetEvent per budget or exception change between mainline commits.
 
     The first commit with a parseable architecture.toml is the baseline
-    (adopting the kit is not an "event"); malformed or missing snapshots are
-    skipped, matching the metric history walker.
+    (adopting the kit is not an "event"); commits where it is missing or
+    unreadable are skipped, matching the metric history walker.
     """
+    scan = _Scan(entry)
     events: list[BudgetEvent] = []
     previous: tuple[Limits, Limits] | None = None
     log = gitio.first_parent_log(entry.path, ref, architecture_path(entry), exceptions_path(entry))
     for sha, date_str in log:
-        current = _limits_at(entry, sha)
+        current = scan.limits_at(sha)
         if current is None:
             continue
         if previous is not None:

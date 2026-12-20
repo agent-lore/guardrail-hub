@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import tomllib
 from typing import Any
 
@@ -450,29 +451,59 @@ def _cell(value: Any) -> str:
     )
 
 
+def _code(text: Any) -> str:
+    """``text`` verbatim in a Markdown code span, so it can be copied exactly.
+
+    Inside a code span nothing is interpreted (no entities, no emphasis), so
+    a repo-supplied name like ``pkg.Model.__init__`` or ``Web -> Store``
+    renders and copies as itself; the fence outgrows any backtick run inside.
+    """
+    text = str(text).replace("\n", " ")
+    fence = "`" * (max((len(run) for run in re.findall(r"`+", text)), default=0) + 1)
+    pad = " " if text[:1] in ("`", " ") or text[-1:] in ("`", " ") else ""
+    return f"{fence}{pad}{text}{pad}{fence}"
+
+
+def _toml_assignment(key: str, value: Any) -> str:
+    """One TOML line a contributor can paste: JSON strings are TOML basic strings."""
+    rendered = json.dumps(value, ensure_ascii=False) if isinstance(value, str) else str(value)
+    return _code(f"{key} = {rendered}")
+
+
+def _exception_eligible(row: dict) -> bool:
+    """A review finding on a function, module or dependency: one an exception may accept."""
+    return row.get("policy") == "review" and (
+        row.get("metric") in ENTITY_LIMITS or row.get("metric") == EDGE_METRIC
+    )
+
+
 def _remedy(row: dict) -> str:
     """What a contributor can do about one blocked finding."""
-    metric, target = _cell(row.get("metric")), _cell(row.get("target"))
-    if row.get("target") == "baseline":
+    metric, target = row.get("metric"), row.get("target")
+    if target == "baseline":
         return (
-            f"{metric}: the base and head were not measured comparably (a different "
+            f"{_code(metric)}: the base and head were not measured comparably (a different "
             + "analyzer, scope or definitions). Re-run the comparison against a base "
             + "measured the same way."
         )
-    if row.get("target") == "measurement":
-        return f"Invariant budget {metric} has no supported measurement: fix the key in [budgets]."
-    if row.get("target") == "repository" or row.get("policy") == "invariant":
+    if target == "measurement":
+        return f"Invariant budget {_code(metric)} has no supported measurement: fix the key in [budgets]."
+    if not _exception_eligible(row):
+        subject = "The repository" if target == "repository" else _code(target)
         return (
-            f"{target} breaks the invariant {metric}. Keep the rule, or revise the "
-            + "architecture explicitly in docs/architecture.toml and explain why in the PR."
+            f"{subject} breaks the invariant {_code(metric)}. Keep the rule, or revise "
+            + "the architecture explicitly in docs/architecture.toml and explain why in the PR."
         )
-    exception = f'one file in {EXCEPTIONS_DIR} with metric = "{metric}", target = "{target}", reason, review'
-    if row.get("metric") == EDGE_METRIC:
-        return f"New dependency {target}: remove it, or accept it with {exception}."
+    exception = (
+        f"one file in {_code(EXCEPTIONS_DIR)} containing {_toml_assignment('metric', metric)}, "
+        + f"{_toml_assignment('target', target)}, a reason and a review reference"
+    )
+    if metric == EDGE_METRIC:
+        return f"New dependency {_code(target)}: remove it, or accept it with {exception}."
     return (
-        f"{target} {metric} is {_cell(row.get('status'))} at {_cell(row.get('after'))} "
-        + f"(threshold {_cell(row.get('limit'))}): refactor along a real seam, or accept it "
-        + f"with {exception} and limit >= {_cell(row.get('after'))}."
+        f"{_code(target)} {_code(metric)} is {row.get('status')} at {row.get('after')} "
+        + f"(threshold {row.get('limit')}): refactor along a real seam, or accept it with "
+        + f"{exception}, and {_toml_assignment('limit', row.get('after'))} or more."
     )
 
 
@@ -482,7 +513,12 @@ def blocked_guidance(blocked: list[dict]) -> list[str]:
         return []
     lines = ["", "#### Why this change is blocked", ""]
     lines.extend(f"- {_remedy(row)}" for row in blocked)
-    if any(row.get("status") == "new" and row.get("metric") != EDGE_METRIC for row in blocked):
+    if any(
+        row.get("status") == "new"
+        and row.get("metric") in ENTITY_LIMITS
+        and _exception_eligible(row)
+        for row in blocked
+    ):
         lines.append(
             "- A moved or renamed function or module counts as new: if an exception "
             + "already covers it, change that exception's target instead of adding one."

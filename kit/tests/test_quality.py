@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import tomllib
 from copy import deepcopy
 
 from scripts.quality import (
@@ -201,7 +203,7 @@ def test_enforced_new_dependency_blocks_until_an_exception_accepts_it() -> None:
     # the Markdown report escapes the arrow, so repo-supplied names cannot inject markup
     rendered = render_report(report(old, new))
     assert "new dependency Web -&gt; Store (review; unaccepted)" in rendered
-    assert 'metric = "component_edge", target = "Web -&gt; Store"' in rendered
+    assert '`target = "Web -> Store"`' in rendered  # verbatim, so it can be pasted
 
     new["review"]["exceptions"] = [_edge_exception()]
     assert not policy_errors(new["review"])
@@ -281,9 +283,9 @@ def test_unreadable_or_duplicate_exception_file_fails_validation() -> None:
 def test_blocked_report_names_each_finding_and_its_exception_file() -> None:
     rendered = render_report(report(snapshot(11), snapshot(18)))
     assert "#### Why this change is blocked" in rendered
-    assert "pkg.work function_complexity is worsened at 18 (threshold 10)" in rendered
-    assert 'metric = "function_complexity", target = "pkg.work"' in rendered
-    assert "limit >= 18" in rendered
+    assert "`pkg.work` `function_complexity` is worsened at 18 (threshold 10)" in rendered
+    assert '`metric = "function_complexity"`' in rendered
+    assert "`limit = 18` or more" in rendered
     # a worsened finding is not a move, so the rename hint stays out of it
     assert "moved or renamed" not in rendered
 
@@ -308,5 +310,60 @@ def test_invariant_breach_guidance_never_offers_an_exception() -> None:
     )
     new["review"]["actuals"] = {"module_cycles": 1}
     rendered = render_report(report(old, new))
-    assert "breaks the invariant module_cycles" in rendered
+    assert "The repository breaks the invariant `module_cycles`" in rendered
     assert "architecture-exceptions" not in rendered.split("Why this change is blocked")[1]
+
+
+_CODE_SPAN = re.compile(r"(`+) ?(.*?) ?\1")
+
+
+def _pasted_exception(rendered: str) -> dict:
+    """The TOML a contributor copies out of the guidance, as an exception table."""
+    lines = [
+        span
+        for _, span in _CODE_SPAN.findall(rendered.split("Why this change is blocked")[1])
+        if span.startswith(("metric = ", "target = ", "limit = "))
+    ]
+    return {**tomllib.loads("\n".join(lines)), "reason": "kept whole", "review": "PR #9"}
+
+
+def test_copied_dependency_exception_accepts_the_finding() -> None:
+    old, new = _edge_snapshots(enforce_new_edges=True)
+    exception = _pasted_exception(render_report(report(old, new)))
+    assert exception["target"] == "Web -> Store"
+    new["review"]["exceptions"] = [exception]
+    assert not policy_errors(new["review"])
+    assert not report(old, new)["blocked"]
+
+
+def test_copied_function_exception_accepts_the_finding_and_keeps_dunder_names() -> None:
+    old, new = snapshot(3), snapshot(18)
+    new["functions"] = {"pkg.Model.__init__": new["functions"].pop("pkg.work")}
+    new["review"] = policy_config({"review": {"enforce_new": True}})
+    rendered = render_report(report(old, new))
+    assert "`pkg.Model.__init__`" in rendered  # a code span, so never bold "init"
+    exception = _pasted_exception(rendered)
+    assert exception == {**exception, "target": "pkg.Model.__init__", "limit": 18}
+    new["review"]["exceptions"] = [exception]
+    assert not policy_errors(new["review"])
+    assert not report(old, new)["blocked"]
+
+
+def test_code_span_outgrows_backticks_in_a_name() -> None:
+    old, new = snapshot(3), snapshot(18)
+    new["functions"] = {"pkg.`odd`": new["functions"].pop("pkg.work")}
+    new["review"] = policy_config({"review": {"enforce_new": True}})
+    rendered = render_report(report(old, new))
+    assert '``target = "pkg.`odd`"``' in rendered
+
+
+def test_invariant_function_gets_no_exception_or_rename_hint() -> None:
+    old, new = snapshot(3), snapshot(18)
+    new["review"] = policy_config(
+        {"review": {"enforce_new": True}, "policies": {"function_complexity": "invariant"}}
+    )
+    rendered = render_report(report(old, new))
+    blocked = rendered.split("Why this change is blocked")[1]
+    assert "`pkg.work` breaks the invariant `function_complexity`" in blocked
+    assert "moved or renamed" not in blocked
+    assert "architecture-exceptions" not in blocked

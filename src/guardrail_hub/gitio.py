@@ -10,6 +10,7 @@ on failure.
 from __future__ import annotations
 
 import io
+import re
 import subprocess
 import tarfile
 from pathlib import Path
@@ -18,7 +19,19 @@ from guardrail_hub.errors import RepoAccessError
 
 _TIMEOUT_S = 30
 _FETCH_TIMEOUT_S = 120
+_OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _CLONE_TIMEOUT_S = 600
+
+
+def _access_error(repo: Path, args: tuple[str, ...], exc: Exception) -> RepoAccessError:
+    if isinstance(exc, FileNotFoundError):  # git itself missing
+        return RepoAccessError("git executable not found")
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return RepoAccessError(f"git {' '.join(args)} timed out in {repo}")
+    detail = getattr(exc, "stderr", None) or getattr(exc, "stdout", None) or ""
+    if isinstance(detail, bytes):
+        detail = detail.decode("utf-8", "replace")
+    return RepoAccessError(f"git {' '.join(args)} failed in {repo}: {detail.strip()}")
 
 
 def _git(repo: Path, *args: str, timeout: int = _TIMEOUT_S) -> str:
@@ -31,14 +44,19 @@ def _git(repo: Path, *args: str, timeout: int = _TIMEOUT_S) -> str:
             check=True,
             timeout=timeout,
         )
-    except FileNotFoundError as exc:  # git itself missing
-        raise RepoAccessError("git executable not found") from exc
-    except subprocess.TimeoutExpired as exc:
-        raise RepoAccessError(f"git {' '.join(args)} timed out in {repo}") from exc
-    except subprocess.CalledProcessError as exc:
-        raise RepoAccessError(
-            f"git {' '.join(args)} failed in {repo}: {exc.stderr.strip() or exc.stdout.strip()}"
-        ) from exc
+    except (FileNotFoundError, subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
+        raise _access_error(repo, args, exc) from exc
+    return result.stdout
+
+
+def _git_bytes(repo: Path, *args: str, timeout: int = _TIMEOUT_S) -> bytes:
+    """Raw stdout, for content whose encoding the caller must judge (repo files)."""
+    try:
+        result = subprocess.run(
+            ["git", *args], cwd=repo, capture_output=True, check=True, timeout=timeout
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
+        raise _access_error(repo, args, exc) from exc
     return result.stdout
 
 
@@ -260,6 +278,29 @@ def resolve_commit(repo: Path, ref: str) -> str:
     if not ref or len(ref) > 200 or ref.startswith("-") or any(c.isspace() for c in ref):
         raise RepoAccessError("invalid revision")
     return _git(repo, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}").strip()
+
+
+def tree_blobs(repo: Path, sha: str, *paths: str) -> list[tuple[str, str]]:
+    """``(path, blob id)`` for each file listed at ``sha`` under ``paths``.
+
+    A directory given with a trailing ``/`` lists its direct children only;
+    subdirectories are skipped. NUL-delimited, so no file name is quoted.
+    """
+    listing = _git_bytes(repo, "ls-tree", "-z", sha, "--", *paths)
+    blobs: list[tuple[str, str]] = []
+    for record in listing.split(b"\0"):
+        meta, tab, path = record.partition(b"\t")
+        fields = meta.split()
+        if tab and len(fields) == 3 and fields[1] == b"blob":
+            blobs.append((path.decode("utf-8", "surrogateescape"), fields[2].decode("ascii")))
+    return blobs
+
+
+def blob_bytes(repo: Path, oid: str) -> bytes:
+    """A blob's raw content by object id (as ``tree_blobs`` reports it)."""
+    if not _OBJECT_ID.fullmatch(oid):
+        raise RepoAccessError("invalid object id")
+    return _git_bytes(repo, "cat-file", "blob", oid)
 
 
 def tree_files(repo: Path, sha: str, prefix: str) -> list[str]:
