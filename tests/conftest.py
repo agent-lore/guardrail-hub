@@ -7,6 +7,7 @@ user's real checkouts.
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -15,6 +16,7 @@ from typing import Any
 import httpx2
 import pytest
 
+from guardrail_hub.kit import kit_root, load_manifest
 from guardrail_hub.models import RepoEntry
 
 _METRICS_TEMPLATE: dict[str, Any] = {
@@ -142,6 +144,20 @@ def make_repo(root: Path, snapshots: list[dict[str, Any] | str] | None = None) -
     for i, snapshot in enumerate(snapshots if snapshots is not None else [make_metrics()]):
         commit_snapshot(repo, snapshot, message=f"snapshot {i}")
     return repo
+
+
+def apply_core_kit(repo: Path, *, layering_at_alt: bool = False) -> None:
+    """Copy the canonical core kit files into a fixture repo verbatim."""
+    for kit_file in load_manifest():
+        if kit_file.role.startswith("adapter-"):
+            continue
+        dest_rel = kit_file.path
+        if layering_at_alt and kit_file.alt_paths and "layering" in kit_file.path:
+            dest_rel = kit_file.alt_paths[0]
+        dest = repo / dest_rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(kit_root() / kit_file.path, dest)
+    (repo / "tests" / "guardrail" / "KIT_VERSION").write_text("1.0.0\n", encoding="utf-8")
 
 
 def make_monorepo(

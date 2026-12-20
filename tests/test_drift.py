@@ -5,30 +5,16 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from tests.conftest import make_monorepo, make_repo
+from tests.conftest import apply_core_kit, make_monorepo, make_repo
 
 from guardrail_hub.drift import compare_repo, installed_version, normalized_ast_dump
-from guardrail_hub.kit import kit_root, load_manifest
+from guardrail_hub.kit import kit_root
 from guardrail_hub.models import RepoEntry
-
-
-def _apply_core_kit(repo: Path, *, layering_at_alt: bool = False) -> None:
-    """Copy the canonical core kit files into a fixture repo verbatim."""
-    for kit_file in load_manifest():
-        if kit_file.role.startswith("adapter-"):
-            continue
-        dest_rel = kit_file.path
-        if layering_at_alt and kit_file.alt_paths and "layering" in kit_file.path:
-            dest_rel = kit_file.alt_paths[0]
-        dest = repo / dest_rel
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(kit_root() / kit_file.path, dest)
-    (repo / "tests" / "guardrail" / "KIT_VERSION").write_text("1.0.0\n", encoding="utf-8")
 
 
 def _kitted_repo(tmp_path: Path, **kwargs: bool) -> RepoEntry:
     repo = make_repo(tmp_path)
-    _apply_core_kit(repo, **kwargs)
+    apply_core_kit(repo, **kwargs)
     return RepoEntry(name="fixture", path=repo, family="test")
 
 
@@ -231,7 +217,7 @@ def test_cpp_adapter_file_without_cpp_language_is_extra(tmp_path: Path) -> None:
 
 def test_subdir_entry_compares_kit_under_subdir(tmp_path: Path) -> None:
     repo = make_monorepo(tmp_path, subdir="sub")
-    _apply_core_kit(repo / "sub")
+    apply_core_kit(repo / "sub")
     entry = RepoEntry(name="mono", path=repo, family="test", subdir="sub")
 
     report = compare_repo(entry)

@@ -1,0 +1,117 @@
+"""``guardrail-hub drift`` as a command: what it prints and how it exits.
+
+The drift engine itself is covered by ``test_drift.py``; these pin the
+command's two renderings and its exit status over fixture repos.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from tests.conftest import apply_core_kit, make_repo
+
+from guardrail_hub.cli import main
+from guardrail_hub.kit import kit_version
+
+GUARDRAIL = "tests/guardrail"
+DIFFERS = "logic differs from canonical (formatting/docstrings already ignored)"
+EXTRA = "repo-local addition on top of the kit (fine)"
+
+
+@pytest.fixture()
+def config(tmp_path: Path) -> Path:
+    """A registry of three repos: one clean, one drifted, one with only a local addition."""
+    clean = make_repo(tmp_path / "clean")
+    drifted = make_repo(tmp_path / "drifted")
+    extended = make_repo(tmp_path / "extended")
+    for repo in (clean, drifted, extended):
+        apply_core_kit(repo)
+    (drifted / GUARDRAIL / "_index.py").write_text("def changed():\n    return 1\n")
+    (drifted / GUARDRAIL / "_common.py").unlink()
+    for repo in (drifted, extended):
+        (repo / GUARDRAIL / "test_local.py").write_text("def test_x():\n    assert True\n")
+    path = tmp_path / "config.toml"
+    path.write_text(
+        "".join(
+            f'[[repos]]\nname = "{name}"\npath = "{repo}"\n'
+            for name, repo in (("clean", clean), ("drifted", drifted), ("extended", extended))
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def _drift(config: Path, *args: str) -> int:
+    return main(["drift", "--config", str(config), *args])
+
+
+def test_text_lists_each_repo_and_only_the_files_that_are_not_the_same(
+    config: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    status = _drift(config)
+
+    assert status == 1
+    assert capsys.readouterr().out == (
+        f"clean: kit 1.0.0 (canonical {kit_version()}) — clean\n"
+        + f"drifted: kit 1.0.0 (canonical {kit_version()}) — 3 finding(s)\n"
+        + f"  missing  {GUARDRAIL}/_common.py [core]\n"
+        + f"  differs  {GUARDRAIL}/_index.py [core] — {DIFFERS}\n"
+        + f"  extra    {GUARDRAIL}/test_local.py [repo-local] — {EXTRA}\n"
+        + f"extended: kit 1.0.0 (canonical {kit_version()}) — 1 finding(s)\n"
+        + f"  extra    {GUARDRAIL}/test_local.py [repo-local] — {EXTRA}\n"
+    )
+
+
+def test_a_clean_repo_exits_zero(config: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert _drift(config, "--repo", "clean") == 0
+    assert capsys.readouterr().out == f"clean: kit 1.0.0 (canonical {kit_version()}) — clean\n"
+
+
+def test_a_repo_local_addition_is_listed_but_is_not_drift(
+    config: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _drift(config, "--repo", "extended") == 0
+    assert "1 finding(s)" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("fmt", ["text", "json"])
+def test_drift_exits_one_in_either_format(
+    config: Path, capsys: pytest.CaptureFixture[str], fmt: str
+) -> None:
+    assert _drift(config, "--repo", "drifted", "--format", fmt) == 1
+    assert capsys.readouterr().out
+
+
+def test_json_carries_every_file_of_every_selected_repo(
+    config: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    status = _drift(config, "--format", "json")
+
+    out = capsys.readouterr().out
+    reports = json.loads(out)
+    assert status == 1
+    assert out.startswith("[\n  {\n") and out.endswith("]\n")  # indented, newline-terminated
+    assert [r["repo"] for r in reports] == ["clean", "drifted", "extended"]
+    assert set(reports[0]) == {"repo", "kit_version", "installed_version", "files"}
+    assert (reports[1]["kit_version"], reports[1]["installed_version"]) == (kit_version(), "1.0.0")
+    files = {f["path"]: f for f in reports[1]["files"]}
+    assert files[f"{GUARDRAIL}/_index.py"] == {
+        "path": f"{GUARDRAIL}/_index.py",
+        "role": "core",
+        "status": "differs",
+        "detail": DIFFERS,
+    }
+    assert files[f"{GUARDRAIL}/_common.py"]["status"] == "missing"
+    assert files[f"{GUARDRAIL}/conftest.py"]["status"] == "same"  # unlike text, "same" is listed
+    assert {f["status"] for f in reports[0]["files"]} == {"same"}
+
+
+def test_an_unregistered_repo_is_an_error_not_an_empty_report(
+    config: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _drift(config, "--repo", "ghost") == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "guardrail-hub: repo 'ghost' is not in the registry\n"
