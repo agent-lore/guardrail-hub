@@ -35,6 +35,7 @@
   "cd36e4c080ae4b27"
  ],
  "scripts/quality.py": [
+  "14e0ff4773e3c875",
   "1906b9c0ef94e9d5",
   "230f48283d87c792",
   "29eaa56015c2af99",
@@ -125,6 +126,7 @@
   "87e160b8bbcb48c9"
  ],
  "tests/guardrail/_shape.py": [
+  "4ba55a84a305c4f5",
   "fad7f94b8b29a440"
  ],
  "tests/guardrail/_tool_catalog.py": [
@@ -199,6 +201,7 @@
   "1243bcd0dd55409d",
   "22ffe5ab68dbebe9",
   "4a8bc9303ec37915",
+  "8c84c2fc8a664b26",
   "a984a287b0e20e0b",
   "a9b77a2519c25d07",
   "b81ecf4b3dc05a0e",

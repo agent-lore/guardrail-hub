@@ -105,6 +105,7 @@ forbidden_modules = [
   "guardrail_hub.drift",
   "guardrail_hub.kit",
   "guardrail_hub.installer",
+  "guardrail_hub.upgrade",
   "guardrail_hub.web",
   "guardrail_hub.web_attention",
   "guardrail_hub.web_mcp",
@@ -136,6 +137,7 @@ source_modules = [
   "guardrail_hub.drift",
   "guardrail_hub.kit",
   "guardrail_hub.installer",
+  "guardrail_hub.upgrade",
 ]
 forbidden_modules = [
   "guardrail_hub.web",

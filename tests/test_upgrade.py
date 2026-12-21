@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import tomllib
 from pathlib import Path
 
@@ -64,8 +65,12 @@ def behind(installed: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (installed / SHAPE).unlink()
     (installed / CONFIG).write_text(OLD_CONFIG, encoding="utf-8")
     commit(installed, "as an older kit left it")
-    known = {**upgrade._history(), INDEX: frozenset({upgrade.digest(INDEX, EARLIER)})}
-    monkeypatch.setattr(upgrade, "_history", lambda: known)
+    # The history the hub ships, plus the state this fixture calls an earlier kit version.
+    known = json.loads(upgrade.HISTORY_FILE.read_text(encoding="utf-8"))
+    known[INDEX] = [*known[INDEX], upgrade.digest(INDEX, EARLIER)]
+    history = installed.parent / "kit_history.json"
+    history.write_text(json.dumps(known), encoding="utf-8")
+    monkeypatch.setattr(upgrade, "HISTORY_FILE", history)
     return installed
 
 
@@ -118,9 +123,9 @@ def test_upgrading_replaces_adds_migrates_and_a_second_run_finds_nothing(behind:
     # Text, not a rewrite: comments, order and the other table's key are as written.
     assert "# cycles are the architecture; keep them at zero\ncomponent_cycles = 0\n" in text
     assert config["notes"]["max_module_lines"].startswith("a key of the same name")
-    assert text == OLD_CONFIG.replace("max_module_lines = 950  # raised for the parser\n", "").replace(
-        'max_module_lines = "review"\n', ""
-    )
+    assert text == OLD_CONFIG.replace(
+        "max_module_lines = 950  # raised for the parser\n", ""
+    ).replace('max_module_lines = "review"\n', "")
     commit(behind, "the upgrade")
     again = upgrade.plan(behind)
     assert not again.writes and not again.blocked
@@ -128,7 +133,9 @@ def test_upgrading_replaces_adds_migrates_and_a_second_run_finds_nothing(behind:
 
 def test_a_reformatted_port_is_the_same_kit_and_is_left_alone(installed: Path) -> None:
     source = (installed / INDEX).read_text(encoding="utf-8")
-    (installed / INDEX).write_text("# reflowed for an 88-column repo\n\n" + source, encoding="utf-8")
+    (installed / INDEX).write_text(
+        "# reflowed for an 88-column repo\n\n" + source, encoding="utf-8"
+    )
     commit(installed, "reformat")
 
     planned = upgrade.plan(installed)
@@ -211,10 +218,13 @@ def test_the_command_writes_only_without_dry_run_and_exits_1_when_refused(
     assert "Nothing was committed, pushed or run." in done
     assert (behind / INDEX).read_bytes() == canonical(INDEX)
 
-    # The upgrade itself is now uncommitted: a second run must not pile onto it.
-    (behind / GUARDRAIL / "KIT_VERSION").write_text("1.0.0\n", encoding="utf-8")
+    # Run again on its own uncommitted result: everything is canonical, nothing to do.
+    assert main(["upgrade", "--config", str(config), "--repo", "fixture"]) == 0
+    assert f"fixture: kit {kit_version()}, nothing to do" in capsys.readouterr().out
+    # A kit file somebody then edits is refused, and the command says so with its exit status.
+    (behind / INDEX).write_text("def patched_here():\n    return 3\n", encoding="utf-8")
     assert main(["upgrade", "--config", str(config), "--repo", "fixture"]) == 1
-    assert "REFUSED, uncommitted changes" in capsys.readouterr().out
+    assert "REFUSED, edited in this repo" in capsys.readouterr().out
     assert main(["upgrade", "--config", str(config), "--repo", "missing"]) == 1
     assert "'missing' is not in the registry" in capsys.readouterr().err
 

@@ -14,8 +14,13 @@ Two jobs, two surfaces:
    project instead (quoted-`#include` graph, no compiler needed; Python-only
    views omitted/zeroed). `guardrail-hub drift` reports every registered
    repo's divergence from the canon (AST-normalized, so formatting/docstring
-   differences don't count). Monorepos register one entry per kit instance
-   via the config's `subdir` field.
+   differences don't count). `guardrail-hub upgrade --repo R` (or `--all`,
+   with `--dry-run` to only say what would change) brings an installed kit up
+   to the canon in the working copy: it replaces a kit file only when its
+   logic is a state the canonical kit has had (`kit_history.json`), refuses
+   one edited in the repo, deletes config keys the kit removed, and never
+   commits, pushes or runs anything there. Monorepos register one entry per
+   kit instance via the config's `subdir` field.
 2. **Dashboard** — `guardrail-hub serve` renders repo cards, budget
    traffic-lights, metric trends (the hub measures every mainline commit of
    each repo itself — see "Hub measurement" below), Mermaid diagrams, the
@@ -155,6 +160,10 @@ never patch the applied files.
 1. **Kit changes happen in `kit/`**, get a `kit/VERSION` bump, must keep
    `kit/manifest.toml` in closure (`tests/test_kit_manifest.py`), and are
    re-applied to `tests/guardrail/` so the dogfood byte-identity test passes.
+   Then `make kit-history` records the new state, so `upgrade` recognises a
+   repo on this kit version later (`tests/test_upgrade.py` fails until it is
+   run and committed). A kit version that changes what `architecture.toml`
+   may contain adds a step to `upgrade.MIGRATIONS`.
 2. **All git access goes through `gitio`, the analyzer child process
    through `measure`, and Lithos through `lithos_tasks`** — no `subprocess`
    or outside-service client elsewhere. The analyzer is always the

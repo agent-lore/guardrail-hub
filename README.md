@@ -45,6 +45,8 @@ make run                      # serve the dashboard on http://127.0.0.1:8600
 uv run guardrail-hub drift    # kit drift report in the terminal
 uv run guardrail-hub measure  # measure new mainline commits now (serve does it in the background)
 uv run guardrail-hub apply ~/src/new-project   # port the kit to a new repo
+uv run guardrail-hub upgrade --all --dry-run   # what a kit upgrade would change in each registered repo
+uv run guardrail-hub upgrade --repo lithos     # do it, in that working copy only (no commit, no push)
 uv run guardrail-hub apply ~/src/robot/client --language cpp --root-package agent
 ```
 

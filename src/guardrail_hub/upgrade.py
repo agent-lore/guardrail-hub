@@ -26,7 +26,6 @@ import shutil
 import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import lru_cache
 from pathlib import Path
 
 from guardrail_hub import gitio
@@ -47,7 +46,6 @@ def digest(path: str, text: str) -> str:
     return hashlib.sha256(subject.encode("utf-8")).hexdigest()[:16]
 
 
-@lru_cache(maxsize=1)
 def _history() -> dict[str, frozenset[str]]:
     recorded = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
     return {path: frozenset(digests) for path, digests in recorded.items()}
@@ -77,7 +75,6 @@ def record() -> list[str]:
         json.dumps({path: sorted(recorded[path]) for path in sorted(recorded)}, indent=1) + "\n",
         encoding="utf-8",
     )
-    _history.cache_clear()
     return added
 
 
