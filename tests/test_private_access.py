@@ -256,6 +256,71 @@ def test_seams_metrics_zeroed_for_non_python(monkeypatch: pytest.MonkeyPatch) ->
     }
 
 
+# --- names are read in their own scope ---------------------------------------- #
+REMOTE = """
+    def send(client: Server):
+        return client._emit()
+"""
+LOCAL = """
+    def store(client: Deep):
+        return client._save()
+"""
+
+
+@pytest.mark.parametrize("functions", [REMOTE + LOCAL, LOCAL + REMOTE])
+def test_two_functions_reusing_a_parameter_name_keep_their_own_annotations(
+    functions: str,
+) -> None:
+    header = "from pkg.server import Server\nfrom pkg.sub.deep import Deep\n"
+
+    hits = scan(header + textwrap.dedent(functions))
+
+    # One reach into each class, whichever function is written first.
+    assert hits == Counter({"pkg.server.Server._emit": 1, "pkg.sub.deep.Deep._save": 1})
+
+
+@pytest.mark.parametrize("first, second", [("pkg.b", "pkg.sub"), ("pkg.sub", "pkg.b")])
+def test_two_functions_importing_under_one_alias_reach_into_different_modules(
+    first: str, second: str
+) -> None:
+    hits = scan(
+        f"""
+        def one():
+            import {first} as m
+            return m._x
+
+        def two():
+            import {second} as m
+            return m._y
+        """
+    )
+
+    assert hits == Counter({f"{first}._x": 1, f"{second}._y": 1})
+
+
+def test_a_parameter_or_a_local_variable_hides_the_outer_name() -> None:
+    hits = scan(
+        """
+        import pkg.b as helper
+        from pkg.server import Server
+
+        client: Server
+
+        def unannotated(client, helper):
+            return client._emit(), helper._x  # two parameters: neither is the module's
+
+        def reassigned():
+            client = object()
+            return client._emit()
+
+        def outer():
+            return client._emit(), helper._x  # the module's own
+        """
+    )
+
+    assert hits == Counter({"pkg.server.Server._emit": 1, "pkg.b._x": 1})
+
+
 # --- a module that spans several files ([seams.modules]) --------------------- #
 SEARCH = {"search": ["pkg.sub", "pkg._util"]}  # pkg.sub is a package: it covers pkg.sub.deep
 

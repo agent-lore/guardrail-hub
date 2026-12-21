@@ -789,6 +789,17 @@ def test_a_malformed_seams_table_says_what_is_wrong() -> None:
     assert policy_errors(_seams("on")) == ["Unknown [seams] settings: ['']"]
 
 
+def test_a_module_must_be_named_as_a_dotted_name_not_a_path() -> None:
+    for wrong in ("mini/store.py", "mini..store", ".mini", "mini.store.py ", "mini-store"):
+        errors = policy_errors(_seams({"modules": {"rows": ["mini.core", wrong]}}))
+        assert errors == [
+            f"[seams.modules] rows: {wrong!r} is not a dotted module name "
+            + "(write pkg.module, not a file path)"
+        ], wrong
+    # Well formed but absent is not a policy error: the measurement reports it as a warning.
+    assert policy_errors(_seams({"modules": {"rows": ["mini.core", "mini._missing"]}})) == []
+
+
 def test_declaring_a_module_shows_in_the_report_as_a_configuration_change() -> None:
     old, new = snapshot(), snapshot()
     new["review"] = policy_config({"seams": {"modules": {"search": ["pkg.search", "pkg._index"]}}})

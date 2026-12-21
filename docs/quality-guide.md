@@ -157,9 +157,14 @@ retrieval = ["pkg.retrieval", "pkg._retrieval_index"]
   changes no behaviour, whichever module the name belongs to. Test through the
   interface.
 - A file belongs to at most one entry. A file in two, an entry that is not a list
-  of names, and an unknown `[seams]` setting are policy errors; an entry that
-  matches no source file fails `test_declared_multi_file_modules_name_real_files`
-  and is a warning in the report.
+  of dotted module names (`pkg.store`, never `pkg/store.py`), and an unknown
+  `[seams]` setting are policy errors; a well-formed name that matches no source
+  file fails `test_declared_multi_file_modules_name_real_files` and is a warning
+  in the report.
+- A declaration applies to the revision that holds it. Measuring an older tree
+  with a config supplied from outside (`measure.py --config`, as the hub does for
+  commits from before the kit) ignores it, so declaring a module later never
+  rewrites an earlier commit's count.
 - Declaring or changing an entry appears in the pull-request report as a
   configuration change (`seam_modules`), so the exemption is reviewed, never
   silent. A repo that declares nothing measures exactly what it measured before.
