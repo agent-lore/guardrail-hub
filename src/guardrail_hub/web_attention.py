@@ -188,8 +188,9 @@ def _finding_question(finding: Finding) -> str:
     if finding.accepted:
         return (
             "**Question:** an exception already accepts this finding. Does that decision still "
-            + "hold? If not, change the code and remove the exception file; the kit allows one "
-            + "exception per target, so never add a second."
+            + "hold? If not, change the code and remove the exception file. The kit allows one "
+            + "exception per metric and target, so never add a second for this metric; another "
+            + "metric on the same target is a finding of its own, with a file of its own."
         )
     if finding.metric == "component_edge":
         return (

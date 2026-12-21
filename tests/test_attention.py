@@ -596,6 +596,17 @@ def test_an_accepted_dependency_asks_whether_the_decision_holds_not_for_a_second
     assert "accept it with one file" not in text
 
 
+def test_an_accepted_finding_s_task_leaves_room_for_the_target_s_other_metric() -> None:
+    complex_and_accepted = _finding(accepted=True, exception_limit=19)
+
+    text = draft(ENTRY, complex_and_accepted, None, "http://hub/").description
+
+    # The kit keys an exception by metric and target: its length needs a second file.
+    assert "one exception per metric and target" in text
+    assert "never add a second for this metric" in text
+    assert "a file of its own" in text and "per target," not in text
+
+
 def test_unused_headroom_asks_to_lower_the_limit() -> None:
     roomy = ExceptionReview(
         "r", "function_length", "pkg.run", 200, 90, "unused_headroom", "run.toml", ""

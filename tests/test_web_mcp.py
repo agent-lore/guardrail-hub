@@ -367,6 +367,23 @@ async def test_one_task_for_a_file_covers_every_finding_still_to_decide(hub: Hub
     assert again["finding"]["prior_decision"]["value"] == 82
 
 
+async def test_a_draft_for_an_accepted_finding_does_not_forbid_the_exceptions_it_covers(
+    hub: Hub,
+) -> None:
+    # route's complexity is accepted with room to spare, so no exception decision is
+    # pending; the same task covers sprawl's two open findings.
+    roomy = mini_architecture(with_store=True) + EXCEPTION.replace("limit = 12", "limit = 14")
+    commit_files(hub.repo, {"docs/architecture.toml": roomy}, "give route some room")
+    hub.store.backfill()
+    found = await hub.tools.get_finding("mini", "function_complexity", "mini.core.route")
+    draft = found["task_draft"]
+
+    assert found["finding"]["accepted"] is True
+    assert "mini|function_length|mini.core.sprawl" in draft["metadata"]["guardrail_covers"]
+    assert "one exception per metric and target" in draft["description"]
+    assert "exception per target" not in draft["description"]
+
+
 async def test_one_task_covering_two_findings_is_counted_once(hub: Hub) -> None:
     found = await hub.tools.get_finding("mini", "function_complexity", "mini.core.sprawl")
     task = {"id": "t-9", "title": "Sprawl", "metadata": found["task_draft"]["metadata"]}

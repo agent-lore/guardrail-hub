@@ -37,7 +37,8 @@ FINDING_KEY = "guardrail_finding"
 COVERS_KEY = "guardrail_covers"
 MAX_COVERED = 50  # a cluster's findings; anything longer is not a hub draft
 # What each finding the task decides measured when the task was drafted, by
-# finding key: the baseline a later measurement is compared with.
+# finding key (whoever completes the task after changing the code corrects it):
+# what a later measurement is compared with once no history reaches back.
 VALUES_KEY = "guardrail_values"
 # How the hub appears in Lithos's agent registry.
 AGENT_NAME = "Guardrail Hub"
@@ -72,7 +73,8 @@ class Decision:
     title: str
     outcome: str
     resolved_at: str
-    # What the finding measured when the task was drafted (None: not recorded).
+    # What the task says the finding measured: at the draft, unless corrected
+    # when the task was completed (None: not recorded).
     value: int | None = None
 
 
@@ -149,7 +151,7 @@ def _finding_tasks(payload: Mapping[str, Any]) -> Iterator[tuple[str, dict[str, 
 
 
 def _baseline(task: Mapping[str, Any], key: str) -> int | None:
-    """What the task says the finding measured when it was drafted (untrusted)."""
+    """What the task says the finding measured (untrusted)."""
     values = task["metadata"].get(VALUES_KEY)
     value = values.get(key) if isinstance(values, dict) else None
     return value if isinstance(value, int) and not isinstance(value, bool) else None

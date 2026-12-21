@@ -178,13 +178,13 @@ def _decided_then(*days: tuple[int, int], decided_days_ago: int, value: int | No
 
 def test_a_finding_that_grew_after_its_decision_stays_open_as_the_history_slides() -> None:
     grew = ((80, 14), (60, 20), (40, 20), (20, 20))  # decided at 14, 70 days ago
+    out_of_view = ["grew", *["unverified"] * 3]
 
-    # With the value the task recorded, the answer never depends on what is kept.
-    assert _decided_then(*grew, decided_days_ago=70, value=14) == ["grew"] * 4
-    # Without it the rise scrolls out of view, and the hub says it cannot tell.
-    assert _decided_then(*grew, decided_days_ago=70, value=None) == ["grew", *["unverified"] * 3]
+    # Once the rise scrolls out of view the hub cannot tell, and never says "stands".
+    assert _decided_then(*grew, decided_days_ago=70, value=14) == out_of_view
+    assert _decided_then(*grew, decided_days_ago=70, value=None) == out_of_view
     # Only the tip measured (a backfill in progress) is the same question.
-    assert _decided_then((20, 20), decided_days_ago=70, value=14) == ["grew"]
+    assert _decided_then((20, 20), decided_days_ago=70, value=14) == ["unverified"]
     assert _decided_then((20, 20), decided_days_ago=70, value=None) == ["unverified"]
 
 
@@ -194,6 +194,35 @@ def test_a_flat_finding_keeps_its_decision_as_the_history_slides() -> None:
     assert _decided_then(*flat, decided_days_ago=70, value=14) == ["stands"] * 4
     # An older task recorded no value: it stands while the history reaches back to it.
     assert _decided_then(*flat, decided_days_ago=70, value=None) == ["stands", *["unverified"] * 3]
+
+
+def test_a_refactored_function_that_grows_back_is_not_hidden_by_its_task() -> None:
+    # Drafted at 20, refactored 60 days ago, task completed 50 days ago, grown back since.
+    back_as_new = ((80, 20), (60, 8), (40, 16), (20, 16))  # 8 is under the threshold: gone
+    back_as_worse = ((80, 20), (60, 13), (40, 16), (20, 16))
+    seen_then_not = ["grew", "grew", "unverified", "unverified"]
+
+    for regrown in (back_as_new, back_as_worse):
+        # The draft's 20 is more than today's 16, and proves nothing about growth since.
+        assert _decided_then(*regrown, decided_days_ago=50, value=20) == seen_then_not
+        # Corrected to the refactored value or not recorded at all, the answer is the same.
+        assert _decided_then(*regrown, decided_days_ago=50, value=None) == seen_then_not
+    assert _decided_then(*back_as_worse, decided_days_ago=50, value=13) == seen_then_not
+
+
+def test_a_rise_before_the_decision_never_reads_as_growth_after_it() -> None:
+    # Drafted at 14, grown to 20 while the task was open, completed at 20, 50 days ago.
+    rose_first = ((80, 14), (60, 20), (40, 20), (20, 20))
+
+    # The draft's value is stale: beyond the history that is "cannot tell", not "grew".
+    assert _decided_then(*rose_first, decided_days_ago=50, value=14) == [
+        "stands",
+        "stands",
+        "unverified",
+        "unverified",
+    ]
+    # Corrected when the task was completed, it vouches however much history is kept.
+    assert _decided_then(*rose_first, decided_days_ago=50, value=20) == ["stands"] * 4
 
 
 def test_the_commit_s_own_timestamp_dates_a_rise_when_the_store_supplies_it() -> None:

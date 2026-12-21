@@ -195,16 +195,27 @@ def test_a_decision_older_than_the_history_is_unverified_not_standing() -> None:
     assert decision_state(_finding(grew_at=None), older) == "unverified"  # no history at all
 
 
-def test_the_value_a_task_recorded_decides_it_however_much_history_is_kept() -> None:
+def test_beyond_the_history_the_recorded_value_vouches_only_for_an_unchanged_finding() -> None:
     older = "2026-01-10T09:00:00Z"  # before the oldest commit kept
     flat = _finding(value=14, grew_at=None, history_from=KEPT_FROM)
-    grown = _finding(value=20, grew_at=None, history_from=KEPT_FROM)
+    now_20 = _finding(value=20, grew_at=None, history_from=KEPT_FROM)
 
     assert settled(flat, {KEY: Recorded(older, value=14)})  # 14 then, 14 now
-    assert settled(flat, {KEY: Recorded(older, value=18)})  # it shrank since
-    assert not settled(grown, {KEY: Recorded(older, value=14)})  # 14 then, 20 now
-    # A finding no bigger than it was then has not grown, whatever the history says.
-    assert settled(_finding(value=14), {KEY: Recorded("2026-05-01T00:00:00Z", value=14)})
+    # Any other number changed after the draft, on a side of the decision nobody can see.
+    assert decision_state(flat, {KEY: Recorded(older, value=18)}) == "unverified"
+    assert decision_state(now_20, {KEY: Recorded(older, value=14)}) == "unverified"
+    assert decision_state(_finding(value=14), {KEY: Recorded("", value=14)}) == "stands"
+    assert decision_state(_finding(value=20), {KEY: Recorded("", value=14)}) == "unverified"
+
+
+def test_a_rise_the_history_shows_after_the_decision_outranks_the_recorded_value() -> None:
+    # Drafted at 20, refactored, decided in May; it grew back to 16 on 1 June.
+    regrown = _finding(value=16)
+    in_may = "2026-05-01T00:00:00Z"
+
+    assert decision_state(regrown, {KEY: Recorded(in_may, value=20)}) == "grew"  # 16 is under 20
+    assert decision_state(regrown, {KEY: Recorded(in_may, value=16)}) == "grew"
+    assert not settled(regrown, {KEY: Recorded(in_may, value=20)})
 
 
 def test_a_rise_between_the_draft_and_the_decision_does_not_reopen_it() -> None:

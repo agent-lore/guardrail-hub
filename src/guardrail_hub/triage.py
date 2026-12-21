@@ -36,9 +36,9 @@ DEPENDENCIES = "dependencies"
 # finding. accepted: an exception already covers every finding.
 Band = Literal["act", "watch", "decided", "accepted"]
 
-# none: nobody recorded a decision. stands: one was, and the finding is no
-# bigger than it was then. grew: the value rose after it. unverified: the hub
-# cannot tell, because the history it keeps starts after the decision.
+# none: nobody recorded a decision. stands: one was, and the finding has not
+# grown since. grew: the history shows it rising after the decision. unverified:
+# the hub cannot tell, because the history it keeps starts after the decision.
 DecisionState = Literal["none", "stands", "grew", "unverified"]
 
 
@@ -46,9 +46,10 @@ DecisionState = Literal["none", "stands", "grew", "unverified"]
 class Recorded:
     """A finding's newest recorded decision, as much as the rule needs.
 
-    ``at`` is when it was recorded (an ISO timestamp; one without an offset is
-    read as UTC). ``value`` is what the finding measured when its task was
-    drafted, where the task says so.
+    ``at`` is when its task was completed (an ISO timestamp; one without an
+    offset is read as UTC). ``value`` is what the task says the finding
+    measured: filled in when the task was drafted, so it describes the code
+    before a refactor unless whoever completed the task corrected it.
     """
 
     at: str
@@ -75,47 +76,49 @@ def _instant(stamp: str) -> datetime.datetime | None:
     return when.replace(tzinfo=datetime.UTC) if when.tzinfo is None else when
 
 
-def _grown(finding: Finding, recorded: Recorded) -> bool | None:
-    """Whether the finding measures more than when its decision's task was drafted.
+def _measured(finding: Finding, when: datetime.datetime | None) -> DecisionState | None:
+    """What the history says of a decision recorded at ``when``; None when it cannot.
 
-    None when the task recorded no value, or the finding has none (a dependency).
+    A rise or a reappearance after the decision is growth. A decision recorded
+    at or after the last rise (``grew_at``) was made about the code as it is.
+    With no rise in the history that holds only from where the history starts
+    (``history_from``): a rise before that start cannot be seen.
     """
-    if recorded.value is None or finding.value is None:
+    if when is None:
         return None
-    return finding.value > recorded.value
-
-
-def _made_since(finding: Finding, when: datetime.datetime | None) -> bool:
-    """The decision was recorded at or after the point the history vouches from."""
-    since = finding.grew_at or finding.history_from
-    return when is not None and since is not None and when >= since
+    if finding.grew_at is not None:
+        return "grew" if finding.grew_at > when else "stands"
+    reaches_back = finding.history_from is not None and when >= finding.history_from
+    return "stands" if reaches_back else None
 
 
 def decision_state(finding: Finding, decided: Mapping[str, Recorded]) -> DecisionState:
     """Whether the finding's recorded decision still describes the code.
 
-    A decision stands while the finding has not grown since: code that grew
-    after it was decided is a new question. Two pieces of evidence show that,
-    and either is enough.
+    A decision stands while the finding has not grown since it was recorded:
+    code that grew afterwards is a new question.
 
-    The value the task recorded: a finding no bigger than that has not grown,
-    however much history the hub keeps.
+    Where the history reaches back to the decision, the measurements answer
+    and the value in the task is not consulted. That value was written when
+    the task was drafted: a function refactored from 20 to 8 and grown back to
+    16 is under the 20 its task recorded, and has still grown since.
 
-    The history: a decision recorded at or after the last rise (``grew_at``)
-    was made about the code as it is. With no rise in the history, that holds
-    only for a decision recorded since the history starts (``history_from``).
-    A rise before that start is invisible, so an older decision is
-    ``unverified``, not standing: a finding decided at 14 that has measured 20
-    for longer than the history is kept must not look decided.
+    Where the history starts after the decision, the value is all there is,
+    and it vouches for one case only: a finding that still measures exactly
+    that. Any other number means the code changed after the draft, on a side
+    of the decision the hub cannot see, so the decision is ``unverified``, not
+    standing and not grown: a finding decided at 14 that has measured 20 for
+    longer than the history is kept must not look decided, and one that rose
+    to 20 before it was decided must not look grown.
     """
     recorded = decided.get(finding.key)
     if recorded is None:
         return "none"
-    grown, when = _grown(finding, recorded), _instant(recorded.at)
-    if grown is False or _made_since(finding, when):
-        return "stands"
-    seen_rising = finding.grew_at is not None and when is not None
-    return "grew" if grown or seen_rising else "unverified"
+    measured = _measured(finding, _instant(recorded.at))
+    if measured is not None:
+        return measured
+    unchanged = recorded.value is not None and finding.value == recorded.value
+    return "stands" if unchanged else "unverified"
 
 
 def settled(finding: Finding, decided: Mapping[str, Recorded]) -> bool:

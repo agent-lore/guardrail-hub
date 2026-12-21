@@ -410,12 +410,15 @@ class HubTools:
         repo has no Lithos project, or when the finding describes an older
         commit than the newest one. `prior_decision` is the outcome of the
         newest completed task about this finding, and `decision_state` says
-        whether it still describes the code: `stands`, `grew` (the value rose
-        after it), `unverified` (the hub's history starts after the decision,
-        at `history_from`, so it cannot tell) or `none`. Only `stands` keeps
-        the finding out of the queue. Read it before deciding again. The
-        draft's `metadata.guardrail_values` records what each finding measures
-        now, so a later answer does not depend on how much history is kept.
+        whether it still describes the code: `stands`, `grew` (the history
+        shows the value rising after it), `unverified` (the hub's history
+        starts after the decision, at `history_from`, and the finding no
+        longer measures what the task recorded, so it cannot tell) or `none`.
+        Only `stands` keeps the finding out of the queue. Read it before
+        deciding again. The draft's `metadata.guardrail_values` records what
+        each finding measures now: the only evidence left once the history
+        no longer reaches back to the decision, so correct it before
+        completing a task whose code changed after the draft.
         """
         evidence = await self._evidence(repo, days)
         key = f"{repo}|{metric}|{target}"

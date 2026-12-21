@@ -80,7 +80,7 @@ lithos_task_create(**task_draft, agent="<your-id>")
 lithos_task_claim(task_id=..., aspect="guardrail decision", agent="<your-id>", ttl_minutes=120)
 ```
 
-The draft's tags, `metadata.guardrail_finding`, `metadata.guardrail_covers` and `metadata.guardrail_values` are how the hub and other agents recognise the task, what it decides and what each finding measured when it was decided: do not edit them. If your decision does not hold for one of the covered findings (you refactor one function and leave another), take that key out of `guardrail_covers` before filing and decide it in a task of its own. A draft covers at most 50 other findings; for a larger file its description says how many are left for a second task. `task_draft` is `null` when a task is already open or when `lithos.state` is not `ok`. **Never file a task while Lithos is `unavailable`**: one may already exist.
+The draft's tags, `metadata.guardrail_finding` and `metadata.guardrail_covers` are how the hub and other agents recognise the task and what it decides: do not edit them. `metadata.guardrail_values` is what each finding measures now; file it as drafted (step 7 corrects it if the code changes before you complete the task). If your decision does not hold for one of the covered findings (you refactor one function and leave another), take that key out of `guardrail_covers` before filing and decide it in a task of its own. A draft covers at most 50 other findings; for a larger file its description says how many are left for a second task. `task_draft` is `null` when a task is already open or when `lithos.state` is not `ok`. **Never file a task while Lithos is `unavailable`**: one may already exist.
 
 ### 6. Do it
 
@@ -101,7 +101,17 @@ If a check fails, fix it and run all three again; do not push a red branch for C
 
 ### 7. Record the decision
 
-Complete the task with an outcome in this form, so the next agent reads it as `prior_decision` instead of deciding again:
+If a covered finding no longer measures what the draft recorded (your refactor landed, or someone else's change moved it while the task was open), correct the record first. The task should say what the code measured when you decided, not when you started:
+
+```
+lithos_task_update(task_id=..., agent="<your-id>", metadata={"guardrail_values": {
+    "<every key the draft listed>": <what it measures now>,
+}})
+```
+
+Take the numbers from your `make metrics-diff` report. Send every key, changed or not: the update replaces the whole map. A finding now under its threshold keeps its key, with its new number. For a leave or an accept completed straight away, nothing changed and there is nothing to correct. The hub falls back on these numbers only once its history no longer reaches back to your decision; a number that is wrong then makes the decision `unverified`, and the file returns to the queue.
+
+Then complete the task with an outcome in this form, so the next agent reads it as `prior_decision` instead of deciding again:
 
 ```
 lithos_task_complete(task_id=..., agent="<your-id>", outcome="""
@@ -112,7 +122,7 @@ revisit: <what would change this decision>
 """)
 ```
 
-Afterwards the cluster should be gone from `work_queue`. If it is still there, `undecided_findings` says how many findings your task did not cover and `worst` names the first of them: `get_cluster` shows `decision_state` per finding. `unverified` there means the hub's history starts after an older decision, so it cannot tell whether the code grew since: read the code and record the decision again.
+Afterwards the cluster should be gone from `work_queue`. If it is still there, `undecided_findings` says how many findings your task did not cover and `worst` names the first of them: `get_cluster` shows `decision_state` per finding. `grew` means the history shows the finding rising, or coming back, after the task was completed. `unverified` means the hub's history starts after an older decision and the finding no longer measures what that task recorded, so it cannot tell whether the code grew before the decision or after it: read the code and record the decision again.
 
 For a **leave**, file the task and complete it straight away. Without Lithos, the decision lives in the pull request or the exception file; tell the user a "leave" was not recorded anywhere.
 

@@ -68,18 +68,18 @@ Compact rows (no trend). `metric` is `function_complexity`, `function_length`, `
 
 ## get_finding(repo, metric, target, days=30)
 
-One finding in full, plus `task_draft`: the arguments for `lithos_task_create`, minus `agent`. Its `metadata.guardrail_covers` lists the other findings in the same file that still wait for a decision (at most 50, worst first; the description says how many a larger file leaves), so one task decides the file. `metadata.guardrail_values` records what each of them measures now. `null` when a task is open, when Lithos is not `ok`, when the repo has no Lithos project, or when the repo is not `current`.
+One finding in full, plus `task_draft`: the arguments for `lithos_task_create`, minus `agent`. Its `metadata.guardrail_covers` lists the other findings in the same file that still wait for a decision (at most 50, worst first; the description says how many a larger file leaves), so one task decides the file. `metadata.guardrail_values` records what each of them measures now (correct it before completing a task whose code changed after the draft: SKILL.md step 7). `null` when a task is open, when Lithos is not `ok`, when the repo has no Lithos project, or when the repo is not `current`.
 
-`prior_decision` is the newest completed task about the finding, or covering it: `id`, `title`, `outcome` (up to 1000 characters, as its author wrote it), `resolved_at`, and `value` (what the finding measured when the task was drafted; `null` for a task that did not record it).
+`prior_decision` is the newest completed task about the finding, or covering it: `id`, `title`, `outcome` (up to 1000 characters, as its author wrote it), `resolved_at`, and `value` (what the task says the finding measured: the draft's number, unless whoever completed the task corrected it; `null` for a task that did not record it).
 
 `decision_state` is whether that decision still describes the code. Only `stands` keeps a finding out of the queue.
 
 | `decision_state` | Meaning |
 |---|---|
 | `none` | no completed task covers the finding |
-| `stands` | the finding is no bigger than the task recorded, or the history shows no rise since the task was completed |
-| `grew` | the finding is bigger than the task recorded, or it rose after the task was completed: a new question |
-| `unverified` | the task recorded no value and was completed before `history_from`, so the hub cannot tell. Read the code and record the decision again |
+| `stands` | the history shows no rise since the task was completed. For a task completed before `history_from`: the finding still measures exactly the `value` the task recorded |
+| `grew` | the history shows the finding rising, or coming back, after the task was completed: a new question, whatever the task recorded |
+| `unverified` | the task was completed before `history_from` and the finding does not measure what the task recorded (or it recorded nothing), so the hub cannot tell whether it changed before the decision or after. Read the code and record the decision again |
 | `null` | Lithos cannot be asked |
 
 ## list_exceptions(repo="", needs_decision=False)
