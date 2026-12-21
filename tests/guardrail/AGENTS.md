@@ -150,7 +150,9 @@ Decisions are read before they are made again. An exception file is a recorded
 decision; so is an architecture decision record, where the project keeps them
 (`docs/adr/`). An architecture review does not re-propose a split that an
 exception file declined, and a guardrail finding does not reopen what an ADR
-settled, unless the condition either one names has come true.
+settled, as if either were new. Reopening one is its own decision: name the
+record, and say what has changed (the condition it names has come true, or
+there is evidence it did not have). Until it is revised it stays in force.
 
 `[policies]` assigns `invariant`, `review`, or `context` to budget keys and
 entity metrics (`function_complexity`, `function_length`, `module_lines`,

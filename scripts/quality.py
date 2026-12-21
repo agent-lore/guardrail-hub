@@ -528,13 +528,18 @@ def report(old: dict, new: dict) -> dict:
         f"Review removing exception {e['metric']} for {e['target']}." for e in retired
     )
     warnings.extend(threshold_warnings(config))
+    # A snapshot measured by an older kit may still carry a count for a key
+    # that is no longer a budget: it is not one, whatever was stored.
+    actuals = {
+        key: value for key, value in config.get("actuals", {}).items() if key not in REMOVED_BUDGETS
+    }
     budgets = [
         {
             "key": key,
             "limit": limit,
-            "actual": config.get("actuals", {}).get(key),
+            "actual": actuals.get(key),
             "policy": policy_mode(config, key),
-            "state": budget_state(config.get("actuals", {}).get(key), limit),
+            "state": budget_state(actuals.get(key), limit),
         }
         for key, limit in sorted(config.get("budgets", {}).items())
     ]

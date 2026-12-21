@@ -107,9 +107,12 @@ one decision), keep standing findings within 25% of their threshold out of the
 work queue, and return bounded pages. Every answer names the commit it
 describes; when Lithos cannot be asked, task and decision fields are `null`
 with `lithos.state` saying why, never empty. An agent files a task itself from
-the draft `get_finding` returns, and records a decision by completing that
-task: the hub reads the newest completed task per finding back as
-`prior_decision`. A tool refuses with `ToolError`, whose message reaches the
+the draft `get_finding` returns, which covers every finding in the file still
+to decide (`metadata.guardrail_covers`), and records a decision by completing
+that task: the hub reads the newest completed task per finding back as
+`prior_decision`, and a cluster whose open findings are all decided leaves the
+work queue until one of them grows again. The queue pages by a cursor into the
+ranking, never by offset, so a decision recorded between pages skips nothing. A tool refuses with `ToolError`, whose message reaches the
 agent; any other exception reaches it as a bare "Error executing tool".
 
 ## Layout

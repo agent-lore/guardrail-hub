@@ -20,7 +20,7 @@ dates of the recorded decisions).
 from __future__ import annotations
 
 import datetime
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -54,13 +54,15 @@ def settled(finding: Finding, decided: Mapping[str, str]) -> bool:
     ``decided`` maps a finding's key to when its newest decision was recorded
     (an ISO timestamp; one without an offset is read as UTC). The decision
     stands while the value has not risen since: code that grew after it was
-    decided is a new question. A decision whose time cannot be read settles
-    nothing.
+    decided is a new question. When the retained history shows no rise at all
+    (``grew_at`` is None), any recorded decision stands. Otherwise a decision
+    whose time cannot be read settles nothing.
     """
-    if finding.grew_at is None:
-        return False
+    recorded = decided.get(finding.key)
+    if recorded is None or finding.grew_at is None:
+        return recorded is not None
     try:
-        when = datetime.datetime.fromisoformat(decided.get(finding.key, ""))
+        when = datetime.datetime.fromisoformat(recorded)
     except ValueError:
         return False
     if when.tzinfo is None:
@@ -86,28 +88,37 @@ class Cluster:
         return tuple(f for f in self.findings if not f.accepted)
 
     @property
+    def pending(self) -> tuple[Finding, ...]:
+        """The open findings still waiting for a decision."""
+        return tuple(f for f in self.open if f.key not in self.settled)
+
+    @property
     def band(self) -> Band:
         if not self.open:
             return "accepted"
-        undecided = [f for f in self.open if f.key not in self.settled]
-        if not undecided:
+        if not self.pending:
             return "decided"
-        return "watch" if all(marginal(f) for f in undecided) else "act"
+        return "watch" if all(marginal(f) for f in self.pending) else "act"
 
     @property
     def status(self) -> Status:
-        """The most urgent status among the open findings."""
-        rows = self.open or self.findings
+        """The most urgent status among the findings still to decide."""
+        rows = self.pending or self.open or self.findings
         return min((f.status for f in rows), key=_STATUS_ORDER.__getitem__)
 
     @property
     def score(self) -> float:
-        """The cluster ranks as its worst open finding does."""
+        """The cluster ranks as its worst open finding does.
+
+        Decided findings count too, so recording a decision never reorders
+        the ranking under someone who is paging through it.
+        """
         return max((f.score for f in self.open), default=0.0)
 
     @property
     def worst(self) -> Finding:
-        rows = self.open or self.findings
+        """The finding to look at first: the worst still to decide."""
+        rows = self.pending or self.open or self.findings
         return max(rows, key=lambda f: f.score)
 
     @property
@@ -160,3 +171,21 @@ def work_queue(
     wanted = {"act"} | ({"watch"} if include_watch else set())
     wanted |= {"decided"} if include_decided else set()
     return [c for c in clusters if c.band in wanted]
+
+
+def ranked_after(
+    ranked: Sequence[Cluster], queue: Sequence[Cluster], repo: str, cluster_id: str
+) -> list[Cluster] | None:
+    """The queue's clusters that rank below the named one.
+
+    ``ranked`` is every cluster, as ``cluster_findings`` ordered them. The
+    named cluster marks a position in that ranking, whether or not it is still
+    in the queue: a decision recorded between two pages takes a cluster out of
+    the queue without moving the ones below it. None when it is not ranked any
+    more (its findings are gone, or the hub measured a newer commit).
+    """
+    position = next((i for i, c in enumerate(ranked) if (c.repo, c.id) == (repo, cluster_id)), None)
+    if position is None:
+        return None
+    below = {(c.repo, c.id) for c in ranked[position + 1 :]}
+    return [c for c in queue if (c.repo, c.id) in below]

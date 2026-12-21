@@ -59,6 +59,7 @@ class FakeLithos:
     existing: dict[str, TaskRef] = field(default_factory=dict)
     decided: dict[str, Decision] = field(default_factory=dict)
     fail: bool = False
+    fail_decisions: bool = False
     fail_create: bool = False
     refuse_create: str = ""  # a Lithos error code create answers with
     create_delay: float = 0.0
@@ -69,6 +70,8 @@ class FakeLithos:
         return dict(self.existing)
 
     async def decisions(self) -> dict[str, Decision]:
+        if self.fail_decisions:
+            raise LithosError("Lithos at http://lithos timed out listing completed tasks")
         return dict(self.decided)
 
     async def create(self, draft: TaskDraft) -> TaskRef:
@@ -223,6 +226,34 @@ def test_a_decision_made_before_the_code_last_grew_does_not_hide_the_task_action
 
     assert "decided <code>" not in page.text
     assert "Create task" in page.text
+
+
+def test_an_accepted_finding_s_decision_shows_in_every_window(tmp_path: Path) -> None:
+    accepted = (
+        '\n[[exceptions]]\nmetric = "function_complexity"\ntarget = "mini.core.route"\n'
+        + 'limit = 12\nreason = "one flat dispatch table"\nreview = "PR #1"\n'
+    )
+    hub = _hub(tmp_path, policy=accepted)  # near its limit: listed under exceptions
+    hub.lithos.decided[KEY] = Decision(
+        id="deadbeefcafe0000", title="Keep", outcome="x", resolved_at="2999-01-01T00:00:00Z"
+    )
+
+    week = hub.client.get("/attention", params={"days": 7}).text
+    month = hub.client.get("/attention", params={"days": 30}).text
+
+    assert "decided <code>deadbeef</code>" in week
+    assert "decided <code>deadbeef</code>" in month
+
+
+def test_decisions_that_cannot_be_read_are_said_so_not_shown_as_none(hub: Hub) -> None:
+    hub.lithos.fail_decisions = True
+
+    page = hub.client.get("/attention")
+
+    assert page.status_code == 200
+    assert "Recorded decisions could not be read from Lithos" in page.text
+    assert "timed out listing completed tasks" in page.text
+    assert "Create task" in page.text  # the findings and their actions still show
 
 
 def test_cross_origin_post_is_refused(hub: Hub) -> None:

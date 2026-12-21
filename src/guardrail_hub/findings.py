@@ -88,8 +88,10 @@ class Finding:
     # The accepted exception's own words (empty when there is none).
     reason: str = ""
     review: str = ""
-    # When the value last rose, or the finding first appeared (UTC): a decision
-    # recorded since then was made about the code as it is now.
+    # When the value last rose, or the finding appeared (UTC): a decision
+    # recorded since then was made about the code as it is now. None when the
+    # history the hub retains shows neither: the finding is older than that
+    # history and has not grown in it.
     grew_at: datetime.datetime | None = None
 
     @property
@@ -231,13 +233,18 @@ def _streak_start(series: tuple[int | None, ...]) -> int:
     return i
 
 
-def _last_rise(series: tuple[int | None, ...]) -> int:
-    """The newest commit at which the value went up, or appeared."""
+def _last_rise(series: tuple[int | None, ...]) -> int | None:
+    """The newest commit at which the value went up, or appeared.
+
+    None when the series shows neither: the finding was already there at the
+    first commit kept and has not grown since. That is not a rise at the first
+    commit: the window of commits kept moves on, and its start means nothing.
+    """
     for i in range(len(series) - 1, 0, -1):
         before, after = series[i - 1], series[i]
         if after is not None and (before is None or after > before):
             return i
-    return 0
+    return None
 
 
 def _committed_at(history: FindingHistory, index: int) -> datetime.datetime:
@@ -255,6 +262,11 @@ def _committed_at(history: FindingHistory, index: int) -> datetime.datetime:
     if at.tzinfo is None:
         at = at.replace(tzinfo=datetime.UTC)
     return at.astimezone(datetime.UTC)
+
+
+def _grew_at(history: FindingHistory, series: tuple[int | None, ...]) -> datetime.datetime | None:
+    rose = _last_rise(series)
+    return None if rose is None else _committed_at(history, rose)
 
 
 def _worsened_at(series: tuple[int | None, ...], base: int) -> int:
@@ -343,7 +355,7 @@ def _finding(ctx: _Context, identity: Identity, status: Status, since: int) -> F
         score=score(over, churn, (ctx.today - since_date).days, accepted),
         reason=str(exc.get("reason", "")),
         review=str(exc.get("review", "")),
-        grew_at=_committed_at(ctx.history, _last_rise(series)),
+        grew_at=_grew_at(ctx.history, series),
     )
 
 

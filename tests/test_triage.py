@@ -6,7 +6,14 @@ import dataclasses
 import datetime
 
 from guardrail_hub.findings import Finding
-from guardrail_hub.triage import DEPENDENCIES, cluster_findings, marginal, settled, work_queue
+from guardrail_hub.triage import (
+    DEPENDENCIES,
+    cluster_findings,
+    marginal,
+    ranked_after,
+    settled,
+    work_queue,
+)
 
 GREW = datetime.datetime(2026, 6, 1, 12, 0, tzinfo=datetime.UTC)
 
@@ -161,7 +168,14 @@ def test_a_decision_s_time_is_compared_as_an_instant_whatever_its_offset() -> No
     assert settled(finding, {KEY: "2026-06-01T12:00:00"})  # no offset reads as UTC
     assert not settled(finding, {KEY: ""})  # a decision with no time settles nothing
     assert not settled(finding, {KEY: "last tuesday"})
-    assert not settled(dataclasses.replace(finding, grew_at=None), {KEY: "2026-11-30T09:00:00Z"})
+
+
+def test_a_finding_that_never_grew_in_the_history_kept_stays_decided() -> None:
+    old = _finding(grew_at=None)  # older than the history, flat throughout it
+
+    assert settled(old, {KEY: "2020-01-01T00:00:00Z"})
+    assert settled(old, {KEY: ""})  # nothing to compare a time against
+    assert not settled(old, {})
 
 
 def test_a_cluster_whose_open_findings_are_all_decided_leaves_the_queue() -> None:
@@ -191,3 +205,39 @@ def test_without_decisions_nothing_is_decided() -> None:
     (cluster,) = cluster_findings([_finding()])
 
     assert cluster.band == "act" and cluster.settled == frozenset()
+
+
+def test_the_worst_finding_named_is_the_worst_still_to_decide() -> None:
+    decided = {KEY: "2026-11-30T09:00:00Z"}
+    length = _finding(metric="function_length", value=200, threshold=75, score=3.0)
+
+    (cluster,) = cluster_findings([_finding(score=9.0), length], decided)
+
+    assert [f.metric for f in cluster.pending] == ["function_length"]
+    assert cluster.worst.metric == "function_length"
+    assert cluster.score == 9.0  # the rank does not move when a decision is recorded
+
+
+def _three() -> list[Finding]:
+    return [
+        _finding(target=f"pkg.{name}.run", path=f"src/pkg/{name}.py", score=score)
+        for name, score in (("a", 9.0), ("b", 6.0), ("c", 3.0))
+    ]
+
+
+def test_paging_resumes_by_place_in_the_ranking_not_by_count() -> None:
+    ranked = cluster_findings(_three())
+    assert [c.id for c in ranked_after(ranked, work_queue(ranked), "r", "src/pkg/a.py") or []] == [
+        "src/pkg/b.py",
+        "src/pkg/c.py",
+    ]
+
+    # A is decided after its page was read: B is still next, not C.
+    ranked = cluster_findings(_three(), {"r|function_complexity|pkg.a.run": "2026-11-30T09:00:00Z"})
+    queue = work_queue(ranked)
+    resumed = ranked_after(ranked, queue, "r", "src/pkg/a.py")
+
+    assert [c.id for c in queue] == ["src/pkg/b.py", "src/pkg/c.py"]
+    assert [c.id for c in resumed or []] == ["src/pkg/b.py", "src/pkg/c.py"]
+    assert ranked_after(ranked, queue, "r", "src/pkg/c.py") == []
+    assert ranked_after(ranked, queue, "r", "src/pkg/gone.py") is None

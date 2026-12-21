@@ -67,21 +67,27 @@ For a `component_edge` finding (`dependencies` cluster), `get_cluster` lists the
 
 ## Checks against gaming the number
 
-After a refactor, before you call it an improvement, look for these. Each one means the number moved and the design did not.
+After a refactor, before you call it an improvement, look for these. Each one is a reason to look again, not a verdict: it is what a change made for the number usually looks like, and a good change can show one or two of them.
 
 | Sign | What it means |
 |---|---|
 | An extracted function takes five or more parameters | You cut across the data flow, not along a seam |
 | An extracted function is called from exactly one place, and deleting it would just move its code back | The code moved; nothing was separated |
 | A function was extracted so a test could reach it, and the test calls it directly | The test now tests past the interface; the caller is still untested |
-| A new module is imported by exactly one other module | A forwarding layer |
+| A new module is imported by exactly one other module | Possibly a forwarding layer. Ask what would move back into that caller if the module were deleted: a module that hides real detail earns its place with one caller |
 | The new names say where the code came from (`_process_part_two`, `_handle_rest`) | There was no concept to name |
-| Total lines grew noticeably | Signatures and plumbing replaced nothing |
+| Total lines grew noticeably | Possibly signatures and plumbing that replaced nothing. An interface with a production adapter and a test adapter also adds lines, and hides the transport from every caller |
 | Function count rose but the maximum complexity only moved to a neighbour | The complexity was renamed |
-| New cross-component edges appeared | The split created coupling |
+| New cross-component edges appeared | Possibly coupling the split created. A dependency on a new seam that several callers now share is the point of it |
 | Tests changed in the same commit as the code they cover | The behavior was not pinned first |
 
-`make metrics-diff` lists added functions, added modules and added edges, so most of these can be read from its report. If two or more apply, revert and choose **accept** instead.
+`make metrics-diff` lists added functions, added modules and added edges, so most of these can be read from its report. When any apply, do not count them: answer three questions about the code as it now is.
+
+1. **What must a caller know now?** Less than before (fewer names, fewer ordering rules, fewer error cases), or the same things under more names?
+2. **Where will the next change be made?** In one place, or in the old place and the new one?
+3. **What can be tested through the interface?** Behavior that could only be reached before by calling internals, or nothing new?
+
+If the answers are "the same", "both" and "nothing", the number moved and the design did not: revert and choose **accept**. If callers know less and the change has one home, keep it, and say so in the pull request.
 
 The reverse check, for a merge: the merged module's callers and tests should need to know *less* than before. If they still reach for the same pieces under longer names, it was a concatenation, not a deepening.
 

@@ -138,10 +138,10 @@ def test_a_finding_remembers_when_its_value_last_rose() -> None:
 
     found = by_target(repo_findings(h, 30, TODAY, {}))
 
-    grew = {target: f.grew_at.date() for target, f in found.items() if f.grew_at}
+    grew = {target: f.grew_at.date() if f.grew_at else None for target, f in found.items()}
     assert grew == {
         "pkg.a.run": ago(40),  # the later drop is not a rise
-        "pkg.a.steady": ago(90),  # never moved since it appeared
+        "pkg.a.steady": None,  # there from the first commit kept, and flat since
         "pkg.a.late": ago(20),
     }
     # Only the day is known here, so the end of it is used: a decision recorded
@@ -149,6 +149,16 @@ def test_a_finding_remembers_when_its_value_last_rose() -> None:
     assert found["pkg.a.late"].grew_at == datetime.datetime.combine(
         ago(20), datetime.time.max, datetime.UTC
     )
+
+
+def test_history_sliding_past_a_flat_finding_never_reads_as_growth() -> None:
+    points = [(ago(days), measured({"pkg.a.run": 12})) for days in (60, 40, 20)]
+
+    whole = by_target(repo_findings(history(*points), 30, TODAY, {}))["pkg.a.run"]
+    slid = by_target(repo_findings(history(*points[1:]), 30, TODAY, {}))["pkg.a.run"]
+
+    # The first commit kept is not when it grew, wherever the window starts.
+    assert whole.grew_at is None and slid.grew_at is None
 
 
 def test_the_commit_s_own_timestamp_dates_a_rise_when_the_store_supplies_it() -> None:

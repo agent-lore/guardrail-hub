@@ -33,6 +33,9 @@ from guardrail_hub.errors import LithosError, LithosRefusal
 
 FINDING_TAG = "guardrail-finding"
 FINDING_KEY = "guardrail_finding"
+# Other findings the same task decides (a file's findings are one decision).
+COVERS_KEY = "guardrail_covers"
+MAX_COVERED = 50  # a cluster's findings; anything longer is not a hub draft
 # How the hub appears in Lithos's agent registry.
 AGENT_NAME = "Guardrail Hub"
 AGENT_TYPE = "guardrail-hub"
@@ -118,15 +121,26 @@ def refusal(envelope: Mapping[str, Any]) -> LithosRefusal:
     return LithosRefusal(message, code)
 
 
+def _covered(metadata: Mapping[str, Any]) -> list[str]:
+    """The other finding keys a task says it decides (untrusted: strings only, capped)."""
+    listed = metadata.get(COVERS_KEY)
+    keys = [key for key in listed if isinstance(key, str)] if isinstance(listed, list) else []
+    return keys[:MAX_COVERED]
+
+
 def _finding_tasks(payload: Mapping[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:
-    """Each listed task that names a finding, by key; malformed entries (Lithos
-    data is untrusted) are skipped."""
+    """Each listed task by every finding it is about: the one it names and any
+    it covers. Malformed entries (Lithos data is untrusted) are skipped."""
     tasks = payload.get("tasks")
     for task in tasks if isinstance(tasks, list) else []:
         metadata = task.get("metadata") if isinstance(task, dict) else None
-        key = metadata.get(FINDING_KEY) if isinstance(metadata, dict) else None
+        if not isinstance(metadata, dict):
+            continue
+        key = metadata.get(FINDING_KEY)
         if isinstance(key, str) and isinstance(task.get("id"), str) and task["id"]:
             yield key, task
+            for other in _covered(metadata):
+                yield other, task
 
 
 def finding_tasks(payload: Mapping[str, Any]) -> dict[str, TaskRef]:

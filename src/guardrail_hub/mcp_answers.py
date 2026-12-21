@@ -72,6 +72,12 @@ class LithosView:
         """When each finding's newest decision was recorded (empty when Lithos is unknown)."""
         return {key: found.resolved_at for key, found in self.decided.items()}
 
+    def stands(self, finding: Finding) -> bool | None:
+        """Whether a recorded decision still covers the finding (None: Lithos is unknown)."""
+        if self.state != "ok":
+            return None
+        return triage.settled(finding, self.decided_on())
+
     def count(self, known: Mapping[str, Any], keys: Sequence[str]) -> int | None:
         """How many of ``keys`` Lithos has (None: it could not be asked)."""
         return sum(key in known for key in keys) if self.state == "ok" else None
@@ -174,6 +180,7 @@ def finding_detail(finding: Finding, lithos: LithosView) -> Payload:
         "exception_review": finding.review,
         "task": lithos.task(finding.key),
         "prior_decision": lithos.decision(finding.key),
+        "decision_stands": lithos.stands(finding),
     }
 
 
@@ -193,6 +200,7 @@ def cluster_row(cluster: Cluster, lithos: LithosView) -> Payload:
         "score": cluster.score,
         "churn": worst.churn,
         "open_findings": len(cluster.open),
+        "undecided_findings": len(cluster.pending),
         "accepted_findings": len(cluster.findings) - len(cluster.open),
         "targets": len(cluster.targets),
         "worst": {
@@ -204,6 +212,32 @@ def cluster_row(cluster: Cluster, lithos: LithosView) -> Payload:
         },
         "open_tasks": lithos.count(lithos.open, keys),
         "prior_decisions": lithos.count(lithos.decided, keys),
+    }
+
+
+def queue_page(
+    ranked: Sequence[Cluster], queue: Sequence[Cluster], after: str, limit: int
+) -> tuple[Sequence[Cluster], Payload] | None:
+    """One page of the work queue, and the cursor for the next.
+
+    ``after`` is the ``next_after`` of the page before (``"<repo>|<cluster>"``),
+    empty for the first page. It marks a place in the ranking, not a count, so
+    a cluster that leaves the queue between two pages shifts nothing. None
+    when ``after`` names a cluster that is not ranked any more.
+    """
+    rest = queue
+    if after:
+        repo, _, cluster_id = after.partition("|")
+        found = triage.ranked_after(ranked, queue, repo, cluster_id)
+        if found is None:
+            return None
+        rest = found
+    page = rest[: min(max(limit, 1), MAX_PAGE)]
+    more = len(rest) > len(page)
+    return page, {
+        "total": len(queue),
+        "remaining": len(rest) - len(page),
+        "next_after": f"{page[-1].repo}|{page[-1].id}" if more else None,
     }
 
 

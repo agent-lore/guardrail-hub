@@ -37,7 +37,7 @@ from guardrail_hub.drift import compare_repo
 from guardrail_hub.errors import RepoAccessError
 from guardrail_hub.findings import Coverage, Finding, FindingHistory
 from guardrail_hub.kit import kit_version
-from guardrail_hub.lithos_tasks import LithosTasks, task_arguments
+from guardrail_hub.lithos_tasks import COVERS_KEY, LithosTasks, task_arguments
 from guardrail_hub.mcp_answers import (
     LithosReader,
     LithosView,
@@ -54,6 +54,7 @@ from guardrail_hub.mcp_answers import (
     module_evidence,
     paged,
     policy_payload,
+    queue_page,
     repo_status,
 )
 from guardrail_hub.models import RepoEntry
@@ -108,6 +109,31 @@ class _Evidence:
     history: FindingHistory | None
     rows: list[Finding]
     covered: Coverage
+
+
+def _also_covered(rows: list[Finding], finding: Finding, lithos: LithosView) -> list[Finding]:
+    """The other findings in the same file that one task for ``finding`` decides too:
+    still waiting for a decision, and with no task of their own."""
+    clusters = triage.cluster_findings(rows, lithos.decided_on())
+    cluster = next((c for c in clusters if finding in c.findings), None)
+    if cluster is None:
+        return []
+    return [f for f in cluster.pending if f.key != finding.key and f.key not in lithos.open]
+
+
+def _covering(arguments: dict[str, Any], covered: list[Finding]) -> Payload:
+    """A task's arguments as an agent files them: no ``agent``, and deciding ``covered`` too."""
+    draft = {name: value for name, value in arguments.items() if name != "agent"}
+    if not covered:
+        return draft
+    listed = "\n".join(f"- `{f.target}` {f.metric}: {f.value}" for f in covered)
+    return {
+        **draft,
+        "metadata": {**draft["metadata"], COVERS_KEY: [f.key for f in covered]},
+        "description": draft["description"]
+        + "\n\nOne decision for the file. This task also covers:\n"
+        + listed,
+    }
 
 
 class HubTools:
@@ -185,15 +211,15 @@ class HubTools:
         repo: str = "",
         days: int = findings.DEFAULT_WINDOW,
         limit: int = DEFAULT_PAGE,
-        offset: int = 0,
+        after: str = "",
         include_watch: bool = False,
         include_decided: bool = False,
     ) -> Payload:
         """The ranked list of decisions to make, one cluster per file.
 
         A cluster is every finding in one file (or every new cross-component
-        dependency of one repo, cluster `dependencies`): one read of the code,
-        one decision, at most one pull request. Ranked by the worst open
+        dependency of one repo, cluster `dependencies`): one read of the code
+        and one decision. Ranked by the worst open
         finding: how far over, how busy the code is, how recent.
 
         Clusters whose open findings are all standing and within 25% of their
@@ -205,9 +231,14 @@ class HubTools:
         cluster is back in the queue. `include_decided` lists them, to review
         old decisions. When Lithos cannot be asked, no cluster counts as
         decided, so the queue is longer, never shorter.
+        `undecided_findings` is how many of a cluster's open findings still
+        wait for a decision, and `worst` is the worst of those.
         `open_tasks` and `prior_decisions` count what Lithos already holds for
         the cluster's findings (null when Lithos cannot be asked). Leave `repo`
-        empty for the whole fleet; page with `offset` and `next_offset`.
+        empty for the whole fleet. For the next page pass `next_after` back as
+        `after`, until it is null: it marks a place in the ranking, not a
+        count, so a decision recorded between two pages (yours or another
+        agent's) takes its cluster out without skipping the one below it.
         `not_current` lists repos whose findings are missing or out of date.
         """
         rows, covered = await self._fleet(repo, days)
@@ -216,7 +247,14 @@ class HubTools:
         queue = triage.work_queue(
             clusters, include_watch=include_watch, include_decided=include_decided
         )
-        page, where = paged(queue, offset, limit)
+        found = queue_page(clusters, queue, after, limit)
+        if found is None:
+            raise ToolError(
+                f"cannot resume after {after!r}: that cluster is no longer measured (its "
+                + "findings were resolved, or the hub measured a newer commit). Start the "
+                + "queue again without `after`."
+            )
+        page, where = found
         return {
             **completeness(covered),
             "days": window(days),
@@ -343,11 +381,15 @@ class HubTools:
         `task_draft` holds the arguments for Lithos's `lithos_task_create`
         (add your own `agent` id): its tags and metadata are what let the hub
         and other agents recognise the task as this finding's, so file it
-        unchanged. It is null when a task is already open (`task`), when the
+        unchanged. The draft also covers the other findings in the same file
+        that still wait for a decision (`metadata.guardrail_covers`): one
+        file is one decision, so completing this one task settles them all.
+        It is null when a task is already open (`task`), when the
         repo has no Lithos project, or when the finding describes an older
         commit than the newest one. `prior_decision` is the outcome of the
-        newest completed task about this finding: read it before deciding
-        again.
+        newest completed task about this finding, and `decision_stands` says
+        whether it still does (false once the finding has grown since): read
+        it before deciding again.
         """
         evidence = await self._evidence(repo, days)
         key = f"{repo}|{metric}|{target}"
@@ -384,7 +426,7 @@ class HubTools:
             None,
         )
         arguments = task_arguments(draft(entry, finding, review, self._url, days), agent="")
-        return {name: value for name, value in arguments.items() if name != "agent"}
+        return _covering(arguments, _also_covered(evidence.rows, finding, lithos))
 
     async def list_exceptions(self, repo: str = "", needs_decision: bool = False) -> Payload:
         """The accepted exceptions (docs/architecture-exceptions/), with their state.

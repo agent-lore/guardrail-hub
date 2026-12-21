@@ -439,6 +439,18 @@ def test_a_removed_ceiling_says_what_replaced_it_and_blocks_nothing() -> None:
     assert not set(REMOVED_BUDGETS) & set(BUDGET_ACTUALS)
 
 
+def test_a_count_an_older_kit_stored_for_a_removed_ceiling_is_ignored() -> None:
+    new = snapshot(3)
+    new["review"] = policy_config({"budgets": {"max_module_lines": 800}})
+    new["review"]["actuals"] = {"max_module_lines": 595}  # as kit 1.7.4 measured it
+
+    result = report(snapshot(3), new)
+
+    assert result["suggestions"] == []  # never "lower it to 595"
+    assert [(row["actual"], row["state"]) for row in result["budgets"]] == [(None, "unmeasured")]
+    assert any("was removed in kit 1.7.5" in w for w in result["warnings"])
+
+
 def test_a_removed_ceiling_declared_invariant_blocks_with_the_way_out() -> None:
     new = snapshot(3)
     new["review"] = policy_config(

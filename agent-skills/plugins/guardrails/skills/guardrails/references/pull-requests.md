@@ -19,10 +19,11 @@ If the behavior cannot be pinned (it depends on a live service, hardware or timi
 
 ## Scope
 
-- **One cluster per pull request.** A reviewer should be able to hold the whole change in their head.
+- **One decision per pull request.** Usually that is one cluster. When the decision is about several files at once (two modules that should be one, a piece that moves between them), it is still one decision: make it in one pull request, and list every cluster it touches. Splitting it per file would leave the code half-changed between merges. A reviewer should be able to hold the whole decision in their head.
+- **The exceptions a change needs go with it.** A merge that puts a module over its threshold, or a new dependency on a seam you introduced, is accepted in the same pull request as the change, with the reason.
 - **No behavior changes.** A bug found on the way gets its own pull request, first if the refactor depends on it.
-- **No drive-by cleanup** of neighbouring code, formatting or naming outside the seam.
-- **An accept is its own pull request**: the exception file, nothing else. Several exceptions for one repo can share a pull request when the reason is the same kind (say, three flat registration functions).
+- **No drive-by cleanup** of neighbouring code, formatting or naming outside the decision.
+- **An accept that changes no code is its own pull request**: the exception file, nothing else. Several exceptions for one repo can share a pull request when the reason is the same kind (say, three flat registration functions).
 
 Branch `guardrail/<short-name>`; commit and pull request titles follow the repo's convention (`refactor: ...` for a refactor, `chore: ...` for an exception).
 
@@ -34,7 +35,11 @@ make diagrams               # then: git status docs/generated/ ; commit any chan
 make metrics-diff CHECK=1   # what CI will say
 ```
 
-Read the comparison, not just its exit status. Confirm the finding you set out to address shows as `resolved` or `improved`, that nothing shows as `new`, and go through the checks against gaming the number in `decision-rubric.md` (added functions, added modules, added dependencies are all in the report).
+Read the comparison, not just its exit status.
+
+- **After a split**, the finding you set out to address should show as `resolved` or `improved`, and nothing should show as `new` that you did not intend.
+- **After a merge**, a `new` or `worsened` review finding is expected: the merged module is bigger than either part was. The comparison keeps calling it `new` even once an exception accepts it; what matters is that the run is not blocked and that the exception file in the same pull request says why. What you owe instead of a smaller number is evidence: callers and tests need to know less than before, and the behavior held.
+- **Either way**, an invariant (a cycle, a layering contract) is never accepted, and go through the checks in `decision-rubric.md` (added functions, added modules and added dependencies are all in the report).
 
 ## The pull request description
 
@@ -43,7 +48,7 @@ State the decision so a reviewer can disagree with it:
 ```markdown
 ## Guardrail decision
 
-- **Cluster:** `src/pkg/retrieve.py` (3 findings)
+- **Clusters:** `src/pkg/retrieve.py` (3 findings)
 - **Decision:** refactor
 - **Why:** `_run_retrieve` mixed query planning with result ranking; they change
   for different reasons (planner changes: #410, #433; ranking: #421).

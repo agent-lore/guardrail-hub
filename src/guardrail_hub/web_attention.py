@@ -307,22 +307,24 @@ async def _open_tasks(lithos: LithosTasks | None) -> tuple[dict[str, TaskRef], s
         return {}, str(exc)
 
 
-async def _decisions(lithos: LithosTasks | None, board: AttentionBoard) -> dict[str, Decision]:
-    """The recorded decisions that still stand for the board's findings.
+async def _decisions(deps: _Deps, repo: str, days: int) -> tuple[dict[str, Decision], str]:
+    """The recorded decisions that still stand, by finding, and why they are unknown.
 
     The same rule as the agents' work queue (``triage.settled``): a decision
-    stops counting once its finding grows again. Lithos being down hides the
-    decisions, which the page already says, and never a finding.
+    stops counting once its finding grows again. Every finding at the tip is
+    checked, accepted ones included, so a row reads the same in every window
+    and whichever list it appears in.
     """
-    if lithos is None:
-        return {}
+    if deps.lithos is None:
+        return {}, ""
     try:
-        recorded = await lithos.decisions()
-    except LithosError:
-        return {}
+        recorded = await deps.lithos.decisions()
+    except LithosError as exc:
+        return {}, str(exc)
     decided_on = {key: found.resolved_at for key, found in recorded.items()}
-    rows = (*board.new_or_worse, *board.offenders)
-    return {f.key: recorded[f.key] for f in rows if triage.settled(f, decided_on)}
+    name = repo if deps.store.entry(repo) is not None else None
+    rows, _ = await asyncio.to_thread(deps.store.fleet_findings, name, days)
+    return {f.key: recorded[f.key] for f in rows if triage.settled(f, decided_on)}, ""
 
 
 def _usable(history: FindingHistory | None) -> FindingHistory:
@@ -377,7 +379,9 @@ async def attention_page(
     deps = _deps(request)
     board = await _board(deps.store, window(days), repo)
     tasks, lithos_error = await _open_tasks(deps.lithos)
-    decisions = {} if lithos_error else await _decisions(deps.lithos, board)
+    decisions, decisions_error = (
+        ({}, "") if lithos_error else await _decisions(deps, repo, window(days))
+    )
     return deps.templates.TemplateResponse(
         request,
         "attention.html",
@@ -385,6 +389,7 @@ async def attention_page(
             "active_view": "attention",
             "board": board,
             "decisions": decisions,
+            "decisions_error": decisions_error,
             "windows": findings.WINDOWS,
             "repo": repo,
             "repos": [e.name for e in deps.store.entries],

@@ -156,7 +156,7 @@ async def test_the_queue_is_one_cluster_per_file_ranked_worst_first(hub: Hub) ->
     assert core["worst"]["target"] == "mini.core.sprawl"
     assert (core["band"], core["status"]) == ("act", "new")
     assert (core["open_tasks"], core["prior_decisions"]) == (0, 0)
-    assert (queue["total"], queue["next_offset"], queue["below_floor"]) == (2, None, 0)
+    assert (queue["total"], queue["next_after"], queue["below_floor"]) == (2, None, 0)
 
 
 async def test_every_list_names_the_commit_it_describes_rows_or_not(hub: Hub) -> None:
@@ -185,11 +185,28 @@ async def test_a_task_on_an_accepted_finding_still_marks_its_file_as_being_worke
 
 async def test_the_queue_pages(hub: Hub) -> None:
     first = await hub.tools.work_queue(limit=1)
-    second = await hub.tools.work_queue(limit=1, offset=first["next_offset"])
+    second = await hub.tools.work_queue(limit=1, after=first["next_after"])
 
-    assert (first["total"], first["next_offset"]) == (2, 1)
+    assert (first["total"], first["remaining"], first["next_after"]) == (2, 1, f"mini|{CORE}")
     assert [c["cluster"] for c in second["clusters"]] == ["dependencies"]
-    assert second["next_offset"] is None
+    assert (second["remaining"], second["next_after"]) == (0, None)
+
+
+async def test_a_decision_recorded_between_two_pages_skips_nothing(hub: Hub) -> None:
+    first = await hub.tools.work_queue(limit=1)
+    # The agent decides the file it just read, as the skill tells it to, then pages on.
+    _decide(hub, "function_complexity", "function_length")
+
+    second = await hub.tools.work_queue(limit=1, after=first["next_after"])
+
+    assert [c["cluster"] for c in first["clusters"]] == [CORE]
+    assert [c["cluster"] for c in second["clusters"]] == ["dependencies"]  # not skipped
+    assert (second["total"], second["next_after"]) == (1, None)
+
+
+async def test_a_cursor_for_a_cluster_that_is_gone_is_refused_with_what_to_do(hub: Hub) -> None:
+    with pytest.raises(ToolError, match="Start the queue again without `after`"):
+        await hub.tools.work_queue(after="mini|src/mini/gone.py")
 
 
 async def test_a_cluster_carries_the_evidence_for_its_decision(hub: Hub) -> None:
@@ -311,6 +328,47 @@ async def test_a_decision_older_than_the_code_or_covering_half_of_it_decides_not
     assert [c["cluster"] for c in stale["clusters"]] == [CORE, "dependencies"]
     assert [c["cluster"] for c in partial["clusters"]] == [CORE, "dependencies"]
     assert stale["decided"] == partial["decided"] == 0
+    # What is left to decide is named: the half that was decided is not the worst.
+    core = partial["clusters"][0]
+    assert (core["open_findings"], core["undecided_findings"]) == (2, 1)
+    assert core["worst"]["metric"] == "function_length"
+
+
+async def test_one_task_for_a_file_covers_every_finding_still_to_decide(hub: Hub) -> None:
+    found = await hub.tools.get_finding("mini", "function_complexity", "mini.core.sprawl")
+    draft = found["task_draft"]
+
+    assert draft["metadata"][FINDING_KEY] == SPRAWL_COMPLEXITY
+    assert draft["metadata"]["guardrail_covers"] == ["mini|function_length|mini.core.sprawl"]
+    assert "also covers" in draft["description"] and "function_length" in draft["description"]
+    assert found["finding"]["decision_stands"] is False
+
+    # Lithos lists that one task, completed: the hub reads it for both findings.
+    task = {
+        "id": "t-9",
+        "title": "Leave sprawl",
+        "outcome": "decision: leave",
+        "resolved_at": "2999-01-01T00:00:00Z",
+        "metadata": draft["metadata"],
+    }
+    hub.lithos.decided.update(finding_decisions({"tasks": [task]}))
+    queue = await hub.tools.work_queue()
+    again = await hub.tools.get_finding("mini", "function_length", "mini.core.sprawl")
+
+    assert [c["cluster"] for c in queue["clusters"]] == ["dependencies"]
+    assert again["finding"]["decision_stands"] is True
+    assert again["finding"]["prior_decision"]["id"] == "t-9"
+
+
+def test_what_a_task_covers_is_untrusted_and_bounded() -> None:
+    task = _task("t-1", "2026-12-01T00:00:00Z")
+    task["metadata"]["guardrail_covers"] = ["r|function_length|pkg.f", 7, None, *["x"] * 80]
+
+    decided = finding_decisions({"tasks": [task]})
+
+    assert "r|function_length|pkg.f" in decided
+    assert all(isinstance(key, str) for key in decided)
+    assert finding_decisions({"tasks": [{**task, "metadata": {"guardrail_covers": ["a"]}}]}) == {}
 
 
 async def test_lithos_down_reads_as_unknown_never_as_no_tasks(hub: Hub) -> None:

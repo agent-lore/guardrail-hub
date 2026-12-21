@@ -48,7 +48,7 @@ Without the hub, in the repo: `make metrics-diff` shows what your branch changes
 
 ### 2. Take one cluster
 
-`work_queue(repo="<name>")` ranks **clusters**: every finding in one file, or every new dependency in one repo. One cluster is one read of the code, one decision, at most one pull request. Take from the top.
+`work_queue(repo="<name>")` ranks **clusters**: every finding in one file, or every new dependency in one repo. One cluster is one read of the code and one decision. Take from the top. To read further down, pass `next_after` back as `after`: it marks a place in the ranking, so a decision recorded while you page does not make you skip a file.
 
 Skip a cluster when `open_tasks` is above zero and someone else holds the task. When `prior_decisions` is above zero, read the decision first (step 3) and only decide again if its `revisit` condition has come true.
 
@@ -61,7 +61,7 @@ Two kinds of cluster are not in the queue. Leave both alone:
 
 `get_cluster(repo, cluster)` returns each finding with its trend and the commit it dates from, the module's size, component and tier, which modules import it, its churn (`hotspot`), what it changes together with (`co_changes`), existing exceptions, the repo's `policy.gates`, and `prior_decision` per finding.
 
-If the repo keeps them, read `CONTEXT.md` (its domain vocabulary: name things with it) and `docs/adr/` for the area. An ADR is a decision already made, exactly like `prior_decision`: do not propose what it declined unless the condition it names has come true.
+If the repo keeps them, read `CONTEXT.md` (its domain vocabulary: name things with it) and `docs/adr/` for the area. An ADR is a decision already made, exactly like `prior_decision`, and it stays in force until someone revises it. Do not propose what it declined as if it were new. If the friction is real (the condition it names has come true, or there is evidence it did not have), say so explicitly: name the ADR, describe the concrete friction, and propose reopening it as its own decision for a person to make.
 
 Then read the code itself, its tests, and `git log -p` for the file. When reading through the hub, pass the cluster's `source.revision` to `get_source` so the code is the code the findings describe. The numbers say where to look, not what to do.
 
@@ -73,14 +73,14 @@ Unless you were told to act on your own judgment, present your decisions as a ba
 
 ### 5. Claim the work
 
-If the repo has a Lithos project, `get_finding(repo, metric, target)` returns a `task_draft`. File it unchanged with your agent id, then claim it:
+If the repo has a Lithos project, call `get_finding(repo, metric, target)` for the cluster's `worst` finding. It returns a `task_draft` that covers every finding in the file still waiting for a decision (`metadata.guardrail_covers`): one file, one task, one decision. File it unchanged with your agent id, then claim it:
 
 ```
 lithos_task_create(**task_draft, agent="<your-id>")
 lithos_task_claim(task_id=..., aspect="guardrail decision", agent="<your-id>", ttl_minutes=120)
 ```
 
-The draft's tags and `metadata.guardrail_finding` are how the hub and other agents recognise the task: do not edit them. `task_draft` is `null` when a task is already open or when `lithos.state` is not `ok`. **Never file a task while Lithos is `unavailable`**: one may already exist.
+The draft's tags, `metadata.guardrail_finding` and `metadata.guardrail_covers` are how the hub and other agents recognise the task and what it decides: do not edit them. If your decision does not hold for one of the covered findings (you refactor one function and leave another), take that key out of `guardrail_covers` before filing and decide it in a task of its own. `task_draft` is `null` when a task is already open or when `lithos.state` is not `ok`. **Never file a task while Lithos is `unavailable`**: one may already exist.
 
 ### 6. Do it
 
@@ -112,6 +112,8 @@ revisit: <what would change this decision>
 """)
 ```
 
+Afterwards the cluster should be gone from `work_queue`. If it is still there, `undecided_findings` says how many findings your task did not cover and `worst` names the first of them: `get_cluster` shows `decision_stands` per finding.
+
 For a **leave**, file the task and complete it straight away. Without Lithos, the decision lives in the pull request or the exception file; tell the user a "leave" was not recorded anywhere.
 
 ## Alongside an architecture review
@@ -122,6 +124,7 @@ A repo may also get periodic architecture reviews that look for **deepening** op
 - **A merge can be the refactor.** When a finding sits in a tangle of small modules, the better change may be fewer, deeper modules, and the numbers may go *up*. That is a legitimate outcome: accept the larger module with an exception whose reason is the merge.
 - **A deliberate merge will be blocked** where `enforce_new` is on (a module newly over the threshold). That is the gate asking for the decision to be written down, not a verdict: add the exception file in the same pull request.
 - **One record of decisions.** An exception file and a completed task tell an architecture review "this was looked at and kept whole"; an ADR tells you "this was looked at and decided". Read both before proposing anything. When a decision here is one a future architecture review would otherwise re-propose, name the ADR in the exception's `review` field, or offer to write one.
+- **The queue is not the review.** `work_queue` only lists code that is over a number. Fragmentation sits below every threshold, so a periodic architecture review covers the whole repo, files with no findings included: places where one change means visiting several small modules, or learning too many interfaces. Do not approximate that with a minimum file size or a lines-per-interface ratio; those reward padding.
 - **Two vocabularies.** The kit's **component** is a named group of files in `docs/architecture.toml`, and its **module** is one file. An architecture review may call anything with an interface a "module", at any scale, and avoid the word "component". When you write for the kit (exception targets, `architecture.toml`), use the kit's names exactly; in prose, say which you mean.
 
 ## Hard Rules
