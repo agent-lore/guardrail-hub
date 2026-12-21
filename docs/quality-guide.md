@@ -112,7 +112,12 @@ same line. Let the base-relative checks carry that ratchet:
 | `functions_over_10` | `function_complexity` with `enforce_new` / `enforce_worsened` |
 | `functions_over_75_lines` | `function_length` with `enforce_new` / `enforce_worsened` |
 | `modules_over_800_lines` | `module_lines` with `enforce_new` / `enforce_worsened` |
-| `cross_component_edges`, `tier_skipping_edges` | `component_edge` with `enforce_new_edges` |
+| `cross_component_edges` | `component_edge` with `enforce_new_edges` |
+
+`tier_skipping_edges` is not in that table. A new dependency is not the only
+way to get one: reassigning a component to another tier can make an existing
+dependency skip a tier without adding an edge, and no per-dependency check
+sees that. It stays a budget.
 
 `component_edge` is a cross-component dependency, named `"Source -> Target"`.
 With `enforce_new_edges = true`, a dependency the base revision did not have
@@ -186,8 +191,20 @@ they are gone.
 The counts of what `[review]` judges one at a time (`functions_over_10`,
 `functions_over_75_lines`, `modules_over_800_lines`, `cross_component_edges`)
 were removed as budget keys in kit 1.9.1, for the same reason and with the
-same message. The numbers themselves are still measured and charted; they are
-no longer something a repo can pin. The budget keys that remain:
+same message. The numbers themselves are still measured; they are
+no longer something a repo can pin.
+
+Deleting a removed key is a clean-up **unless it was declared `invariant`**.
+An invariant blocked. Its replacement blocks only where the matching gate is
+on (`enforce_new` or `enforce_worsened` for functions and modules,
+`enforce_new_edges` for dependencies), and a rule per function, module or
+dependency is not the same rule as a total: one caps how many there are, the
+other judges each new or grown one. The report says which gates are on. Check
+them and decide explicitly, in the pull request that deletes the key, whether
+the gate goes on or the rule becomes advisory; never switch a gate just to
+make a check pass.
+
+The budget keys that remain:
 
 | Key | Why it is a budget |
 |---|---|

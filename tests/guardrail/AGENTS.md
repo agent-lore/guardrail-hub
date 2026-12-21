@@ -200,7 +200,10 @@ introduces it, whatever the total was. Those counts (`functions_over_10`,
 `functions_over_75_lines`, `modules_over_800_lines`, `cross_component_edges`)
 were removed as budget keys in kit 1.9.1, and the ceilings over the largest
 function or module (`max_module_lines`, `max_function_complexity`) in kit
-1.7.5: delete them from `[budgets]` and `[policies]`. The keys that remain are
+1.7.5: delete them from `[budgets]` and `[policies]`. Where one was declared
+`invariant`, deleting it is a decision, not a clean-up: the replacement blocks
+only where its gate is on, so check the gates the report names and get the
+decision made explicitly. The keys that remain are
 the cycle counts, the two private-reach counts, `cross_component_module_edges`
 (an existing dependency deepening, which no per-entity check sees),
 `tier_skipping_edges` and `complexity_p90`.

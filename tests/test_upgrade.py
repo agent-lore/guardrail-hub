@@ -230,14 +230,43 @@ def test_the_command_writes_only_without_dry_run_and_exits_1_when_refused(
 
 
 def test_the_migration_is_text_and_touches_only_the_two_tables_it_owns() -> None:
-    migrated, notes = upgrade.migrate(OLD_CONFIG)
+    migrated = upgrade.migrate(OLD_CONFIG)
 
-    assert len(notes) == 2
-    assert upgrade.migrate(migrated) == (migrated, [])  # idempotent
+    assert len(migrated.notes) == 2 and not migrated.undecided
+    assert upgrade.migrate(migrated.text) == upgrade.Migrated(migrated.text)  # idempotent
     quoted = '[budgets]\n"functions_over_10" = 46\ncomponent_cycles = 0\n'
-    assert upgrade.migrate(quoted)[0] == "[budgets]\ncomponent_cycles = 0\n"
+    assert upgrade.migrate(quoted).text == "[budgets]\ncomponent_cycles = 0\n"
     untouched = "[review]\nfunction_complexity = 12\n\n[budgets]\ncomponent_cycles = 0\n"
-    assert upgrade.migrate(untouched) == (untouched, [])
+    assert upgrade.migrate(untouched) == upgrade.Migrated(untouched)
+
+
+def test_a_removed_budget_that_is_an_invariant_is_left_for_a_person(behind: Path) -> None:
+    # It blocked. Its [review] replacement blocks only where a gate is on, and here none is.
+    pinned = OLD_CONFIG.replace(
+        'max_module_lines = "review"',
+        'max_module_lines = "invariant"\ncross_component_edges = "review"',
+    ).replace("module_cycles = 0\n", "module_cycles = 0\ncross_component_edges = 40\n")
+    (behind / CONFIG).write_text(pinned, encoding="utf-8")
+    commit(behind, "the ceiling is an invariant here")
+
+    planned = upgrade.plan(behind)
+    upgrade.apply(planned)
+    report = upgrade.describe("fixture", planned, applied=True)
+
+    config = tomllib.loads((behind / CONFIG).read_text(encoding="utf-8"))
+    # The invariant and its policy are exactly as they were; the reviewed key beside it is gone.
+    assert config["budgets"]["max_module_lines"] == 950
+    assert config["policies"] == {"max_module_lines": "invariant", "component_cycles": "invariant"}
+    assert "cross_component_edges" not in config["budgets"]
+    (undecided,) = planned.undecided
+    assert undecided.startswith("max_module_lines: the kit removed this budget, and here it is an")
+    assert "LEFT FOR A DECISION, not changed" in report and "may change what blocks" in report
+    assert not planned.blocked  # the rest of the upgrade goes ahead
+    # Nothing else to do afterwards, and the open decision is still said.
+    commit(behind, "the upgrade")
+    again = upgrade.plan(behind)
+    assert not again.writes and again.undecided == planned.undecided
+    assert "LEFT FOR A DECISION" in upgrade.describe("fixture", again, applied=False)
 
 
 def test_every_state_of_the_canonical_kit_is_in_the_history() -> None:

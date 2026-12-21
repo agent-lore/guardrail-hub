@@ -84,41 +84,77 @@ _TABLE = re.compile(r"^\s*\[\[?\s*([^\]\s]+)\s*\]\]?")
 _KEY = re.compile(r"""^\s*["']?([A-Za-z0-9_-]+)["']?\s*=""")
 
 
-def _drop_removed_budgets(text: str) -> tuple[str, list[str]]:
-    """Delete the budget keys the kit removed from ``[budgets]`` and ``[policies]``."""
-    removed = engine().REMOVED_BUDGETS
-    table, kept, notes = "", [], []
-    for line in text.splitlines(keepends=True):
+@dataclass(frozen=True)
+class Migrated:
+    """``architecture.toml`` after the migrations: what changed, and what was left to a person."""
+
+    text: str
+    notes: tuple[str, ...] = ()
+    undecided: tuple[str, ...] = ()
+
+
+def _invariants(text: str) -> set[str]:
+    """The keys ``[policies]`` declares invariant (none when the file does not parse)."""
+    try:
+        policies = tomllib.loads(text).get("policies", {})
+    except tomllib.TOMLDecodeError:
+        return set()
+    if not isinstance(policies, dict):
+        return set()
+    return {key for key, mode in policies.items() if mode == "invariant"}
+
+
+def _drop_removed_budgets(migrated: Migrated) -> Migrated:
+    """Delete the budget keys the kit removed from ``[budgets]`` and ``[policies]``.
+
+    A removed key that is declared an invariant is left exactly as it is. It
+    blocked, and its ``[review]`` replacement blocks only where a gate is on,
+    so deleting it can turn a blocking rule into an advisory one: that is a
+    decision for a person, and the repo's own checks keep saying so until it
+    is made.
+    """
+    removed, invariants = engine().REMOVED_BUDGETS, _invariants(migrated.text)
+    table, kept = "", []
+    notes, undecided = list(migrated.notes), list(migrated.undecided)
+    for line in migrated.text.splitlines(keepends=True):
         header, key = _TABLE.match(line), _KEY.match(line)
         if header:
             table = header.group(1)
-        if table in ("budgets", "policies") and key and key.group(1) in removed:
+        name = key.group(1) if key and table in ("budgets", "policies") else ""
+        if name in removed and name in invariants:
+            if table == "budgets":
+                undecided.append(
+                    f"{name}: the kit removed this budget, and here it is an invariant. "
+                    + f"[review] {removed[name]} replaces it only where its gate is on, so "
+                    + "deleting it may change what blocks. Left as it is: the report in the "
+                    + "repo names the gates."
+                )
+        elif name in removed:
             notes.append(
-                f"[{table}] {key.group(1)} deleted: the kit removed this budget, "
-                + f"[review] {removed[key.group(1)]} judges it instead"
+                f"[{table}] {name} deleted: the kit removed this budget, "
+                + f"[review] {removed[name]} judges it instead"
             )
             continue
         kept.append(line)
-    return "".join(kept), notes
+    return Migrated("".join(kept), tuple(notes), tuple(undecided))
 
 
-# Each step takes architecture.toml as text and returns it changed, with one
-# line per change. Steps are idempotent: a second run finds nothing to do.
-MIGRATIONS: tuple[Callable[[str], tuple[str, list[str]]], ...] = (_drop_removed_budgets,)
+# Each step takes the file as it stands and returns it changed, with one line
+# per change. Steps are idempotent: a second run finds nothing to do.
+MIGRATIONS: tuple[Callable[[Migrated], Migrated], ...] = (_drop_removed_budgets,)
 
 
-def migrate(text: str) -> tuple[str, list[str]]:
-    """``architecture.toml`` brought to what the canonical kit accepts, and what changed."""
-    notes: list[str] = []
+def migrate(text: str) -> Migrated:
+    """``architecture.toml`` brought to what the canonical kit accepts."""
+    migrated = Migrated(text)
     for step in MIGRATIONS:
-        text, added = step(text)
-        notes.extend(added)
-    if notes:
+        migrated = step(migrated)
+    if migrated.text != text:
         try:
-            tomllib.loads(text)
+            tomllib.loads(migrated.text)
         except tomllib.TOMLDecodeError as exc:
             raise KitError(f"migrating {ARCHITECTURE_TOML} would break it: {exc}") from exc
-    return text, notes
+    return migrated
 
 
 # ── The plan for one repo ──────────────────────────────────────────────
@@ -137,6 +173,7 @@ class Plan:
     uncommitted: tuple[str, ...] = ()  # the working copy has changes the upgrade would mix with
     config_notes: tuple[str, ...] = ()
     config_text: str | None = None  # the migrated architecture.toml (None: unchanged)
+    undecided: tuple[str, ...] = ()  # config the upgrade will not change without a person
 
     @property
     def blocked(self) -> bool:
@@ -175,7 +212,7 @@ def plan(root: Path) -> Plan:
         else:
             states[_state(kit_file, found)].append(found.relative_to(root).as_posix())
     text = config.read_text(encoding="utf-8")
-    migrated, notes = migrate(text)
+    migrated = migrate(text)
     drafted = Plan(
         root=root,
         installed=installed_version(root),
@@ -183,8 +220,9 @@ def plan(root: Path) -> Plan:
         replace=tuple(states["behind"]),
         add=tuple(states["missing"]),
         modified=tuple(states["modified"]),
-        config_notes=tuple(notes),
-        config_text=migrated if migrated != text else None,
+        config_notes=migrated.notes,
+        config_text=migrated.text if migrated.text != text else None,
+        undecided=migrated.undecided,
     )
     existing = [path for path in drafted.writes if (root / path).exists()]
     return Plan(**{**drafted.__dict__, "uncommitted": tuple(gitio.uncommitted(root, existing))})
@@ -224,13 +262,15 @@ def _listed(title: str, paths: tuple[str, ...]) -> list[str]:
 
 def describe(name: str, planned: Plan, *, applied: bool) -> str:
     """The plan as a person reads it, and what to do next."""
-    if planned.installed == planned.target and not planned.writes and not planned.blocked:
+    settled = not (planned.writes or planned.blocked or planned.undecided)
+    if planned.installed == planned.target and settled:
         return f"{name}: kit {planned.target}, nothing to do\n"
     verb = "upgraded" if applied else "would upgrade"
     lines = [f"{name}: {verb} kit {planned.installed} -> {planned.target} in {planned.root}"]
     lines += _listed("replace (on an earlier kit version)", planned.replace)
     lines += _listed("add (new in the kit)", planned.add)
     lines += _listed(f"migrate {ARCHITECTURE_TOML}", planned.config_notes)
+    lines += _listed("LEFT FOR A DECISION, not changed", planned.undecided)
     if planned.modified:
         lines += _listed(
             "REFUSED, edited in this repo (logic matches no kit version)", planned.modified

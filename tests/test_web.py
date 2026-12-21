@@ -171,6 +171,25 @@ def test_repo_page_hides_empty_behavioural_sections(client: TestClient) -> None:
     assert "Change coupling" not in page
 
 
+def test_a_removed_budget_reads_as_removed_whatever_its_policy(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path)
+    architecture = (repo / "docs" / "architecture.toml").read_text(encoding="utf-8")
+    (repo / "docs" / "architecture.toml").write_text(
+        architecture + 'functions_over_10 = 5\n\n[policies]\nfunctions_over_10 = "context"\n',
+        encoding="utf-8",
+    )
+    config = HubConfig(
+        repos=(RepoEntry(name="fixture", path=repo, family="test"),), server=ServerConfig()
+    )
+
+    page = TestClient(create_app(config)).get("/repos/fixture").text
+
+    row = page[page.index("<code>functions_over_10</code>") :].split("</tr>")[0]
+    # "context" would read as a live, deliberately informational budget: it is neither.
+    assert ">removed</span>" in row and ">context</span>" not in row
+    assert "was removed in kit 1.9.1" in row  # what to do, on hover
+
+
 def test_repo_page_shows_hotspots_and_coupling_panels(tmp_path: Path) -> None:
     repo = make_repo(tmp_path)
     for i in range(3):

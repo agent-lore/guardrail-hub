@@ -59,6 +59,20 @@ def test_levels() -> None:
     assert statuses["future_metric"].actual is None
 
 
+def test_a_removed_key_that_was_an_invariant_says_what_deleting_it_changes() -> None:
+    pinned = {
+        "budgets": {"cross_component_edges": 4},
+        "policies": {"cross_component_edges": "invariant"},
+        "enforce_new_edges": False,
+    }
+
+    (status,) = budget_statuses(pinned, make_metrics())
+
+    assert "It was declared an invariant, so it blocked." in status.note
+    assert "(here enforce_new_edges is off)" in status.note
+    assert "get an explicit decision first" in status.note
+
+
 def test_breach() -> None:
     metrics = make_metrics(graph={"cross_component_module_edges": 9})
 

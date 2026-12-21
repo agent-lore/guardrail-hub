@@ -93,8 +93,28 @@ def budget_state(actual: int | None, limit: int) -> str:
     return "slack" if actual < limit else "held"
 
 
-def removed_budget_note(key: str) -> str | None:
-    """What to do about a removed ``[budgets]`` key (None: the key was not removed)."""
+def _what_an_invariant_loses(metric: str, config: dict) -> str:
+    """Why deleting a removed key that was an invariant is a decision, not a clean-up."""
+    gates = ("enforce_new_edges",) if metric == EDGE_METRIC else ("enforce_new", "enforce_worsened")
+    known = [gate for gate in gates if isinstance(config.get(gate), bool)]
+    here = ", ".join(f"{gate} is {'on' if config[gate] else 'off'}" for gate in known)
+    return (
+        "It was declared an invariant, so it blocked. Its replacement blocks only where "
+        + " or ".join(gates)
+        + " is on"
+        + (f" (here {here})" if here else "")
+        + ", and a rule per function, module or dependency is not the same rule as a "
+        + "total. Deleting the key may change what blocks: check the gates and get an "
+        + "explicit decision first. Do not switch a gate yourself to make this pass."
+    )
+
+
+def removed_budget_note(key: str, config: dict | None = None) -> str | None:
+    """What to do about a removed ``[budgets]`` key (None: the key was not removed).
+
+    With the review ``config``, a key that was declared an invariant also says
+    what deleting it would change.
+    """
     metric = REMOVED_BUDGETS.get(key)
     if metric is None:
         return None
@@ -104,11 +124,14 @@ def removed_budget_note(key: str) -> str | None:
     else:
         judged = "judges each one against its threshold"
         accepted = "accepts one with a limit of its own"
-    return (
+    note = (
         f"Budget {key} was removed in kit {'1.7.5' if key in _CEILINGS else '1.9.1'}: delete it "
         + f"from [budgets] and [policies]. [review] {metric} {judged}, and one file in "
         + f"{EXCEPTIONS_DIR} {accepted}."
     )
+    if config is not None and config.get("policies", {}).get(key) == "invariant":
+        note += " " + _what_an_invariant_loses(metric, config)
+    return note
 
 
 def threshold_warnings(config: dict) -> list[str]:
@@ -698,11 +721,10 @@ def report(old: dict, new: dict) -> dict:
     for row in budgets:
         key, state, mode = row["key"], row["state"], row["policy"]
         if state == "unmeasured":
-            warnings.append(
-                removed_budget_note(key) or f"Budget {key} has no supported measurement."
-            )
+            note = removed_budget_note(key, config)
+            warnings.append(note or f"Budget {key} has no supported measurement.")
             if mode == "invariant":
-                blocked.append({"target": "measurement", "metric": key})
+                blocked.append({"target": "measurement", "metric": key, "note": note or ""})
         elif state == "breach" and mode == "invariant":
             blocked.append({"target": "repository", "metric": key})
         elif state == "slack" and mode != "context":
@@ -787,7 +809,7 @@ def _remedy(row: dict) -> str:
         )
     if target == "measurement":
         return (
-            removed_budget_note(str(metric))
+            row.get("note")
             or f"Invariant budget {_code(metric)} has no supported measurement: fix the key in [budgets]."
         )
     if not _exception_eligible(row):
