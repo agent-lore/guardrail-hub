@@ -184,6 +184,94 @@ def test_a_name_the_package_re_exports_has_the_package_as_a_caller() -> None:
     assert found["pkg.a.internal"]["caller"] == "pkg"
 
 
+# --- names are read in their own scope ---------------------------------------- #
+def test_a_parameter_hides_the_module_function_of_the_same_name() -> None:
+    found = shapes(
+        {
+            "pkg.a": """
+            def parse(x):
+                return x
+
+            def process(parse, x):
+                return parse(x)  # its parameter, not the function above
+
+            def tidy(rows):
+                return sorted(rows, key=lambda parse: parse.n)
+            """
+        }
+    )
+
+    assert found["pkg.a.parse"]["callers"] == 0
+
+
+def test_a_local_variable_hides_the_name_and_a_local_import_binds_it_there_only() -> None:
+    found = shapes(
+        {
+            "pkg.web": "def serve():\n    return 1\n",
+            "pkg.cli": """
+            def build(sub):
+                serve = sub.add_parser("serve")  # a parser, not pkg.web.serve
+                serve.add_argument("--port")
+                return serve
+
+            def run():
+                from pkg.web import serve
+                return serve()
+            """,
+        }
+    )
+
+    assert found["pkg.web.serve"]["callers"] == 1
+    assert found["pkg.web.serve"]["caller"] == "pkg.cli.run"
+
+
+def test_two_functions_importing_the_same_name_from_different_modules_call_different_things() -> (
+    None
+):
+    found = shapes(
+        {
+            "pkg.a": "def load():\n    return 1\n",
+            "pkg.b": "def load():\n    return 2\n",
+            "pkg.c": """
+            def one():
+                from pkg.a import load
+                return load()
+
+            def two():
+                from pkg.b import load
+                return load()
+            """,
+        }
+    )
+
+    assert found["pkg.a.load"]["caller"] == "pkg.c.one"
+    assert found["pkg.b.load"]["caller"] == "pkg.c.two"
+
+
+def test_a_name_bound_two_ways_in_one_scope_names_nothing() -> None:
+    found = shapes(
+        {
+            "pkg.a": "def helper():\n    return 1\n",
+            "pkg.b": """
+            from pkg.a import helper
+
+            helper = cached(helper)  # the import or the wrapper? Not guessed at.
+
+            def use():
+                return helper()
+
+            def also(flag):
+                from pkg.a import helper
+                if flag:
+                    helper = None
+                return helper
+            """,
+        }
+    )
+
+    assert found["pkg.a.helper"]["callers"] == 0
+
+
 # --- forwarding and parameters ----------------------------------------------- #
 def _function(code: str) -> ast.FunctionDef | ast.AsyncFunctionDef:
     node = ast.parse(textwrap.dedent(code)).body[0]
@@ -208,6 +296,9 @@ def test_a_function_that_adds_something_of_its_own_does_not_forward() -> None:
         "def size(self):\n    return len(self._rows)\n",  # not its own parameter
         "def save(self, row):\n    check(row)\n    return self._store.save(row)\n",  # two steps
         "def name(self):\n    return self._name\n",  # no call at all
+        "def norm(raw):\n    return raw.decode().strip().casefold()\n",  # three steps
+        'def head_sha(repo):\n    return _git(repo, "rev-parse", "HEAD").strip()\n',  # works on a result
+        "def __init__(self, a):\n    super().__init__(a)\n",  # the receiver is computed
         "def todo(self):\n    raise NotImplementedError\n",
     ):
         assert not _shape.forwards(_function(code)), code

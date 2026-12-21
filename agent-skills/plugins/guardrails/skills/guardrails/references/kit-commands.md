@@ -72,7 +72,7 @@ From kit 1.8.0 the report may end with **What this change adds**. It appears onl
 - A line per finding that got smaller, naming the new helpers only that function calls (or the new modules only that module imports). Read it as a question: would that code simply move back?
 - One line for everything else of those kinds, and the longest parameter list among the new functions.
 
-It is context. It has no threshold, it never blocks, and you do not "fix" it by inlining code to make the section go away, any more than you split code to make a finding go away. Callers are counted only where all of them can be seen: public methods, decorated functions and nested functions are not judged, and tests are not callers.
+It is context. It has no threshold, it never blocks, and you do not "fix" it by inlining code to make the section go away, any more than you split code to make a finding go away. A function listed as only passing its arguments on may be exactly the interface that hides what is behind it. Callers are counted only where all of them can be seen: public methods, decorated functions and nested functions are not judged, and tests are not callers.
 
 With `CHECK=1`, a blocked run ends with **Why this change is blocked**, naming each finding and the two ways out: refactor along a real seam, or add an exception file with the `metric`, `target` and minimum `limit` it prints.
 
