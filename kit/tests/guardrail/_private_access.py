@@ -150,16 +150,39 @@ class _Names:
     bindings: dict[str, tuple[str, str]]  # annotated name -> (module, class)
 
 
-def _scope_nodes(scope: ast.AST) -> list[ast.AST]:
-    """The nodes of one scope: a nested function is listed, never entered."""
-    found: list[ast.AST] = []
-    stack = list(ast.iter_child_nodes(scope))
+_Comprehension = ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
+# A node of one scope, with the names a comprehension or lambda around it rebinds.
+_Marked = tuple[ast.AST, frozenset[str]]
+
+
+def _rebound(node: ast.AST) -> set[str]:
+    """Names *node* binds for what is inside it only: loop variables, lambda parameters."""
+    if isinstance(node, _Comprehension):
+        targets = [n for g in node.generators for n in ast.walk(g.target)]
+        return {n.id for n in targets if isinstance(n, ast.Name)}
+    if isinstance(node, ast.Lambda):
+        return {a.arg for a in ast.walk(node.args) if isinstance(a, ast.arg)}
+    return set()
+
+
+def _scope_nodes(roots: list[ast.AST]) -> list[_Marked]:
+    """The nodes of one scope under *roots*: a nested function is listed, never entered."""
+    found: list[_Marked] = []
+    stack: list[_Marked] = [(root, frozenset()) for root in roots]
     while stack:
-        node = stack.pop()
-        found.append(node)
+        node, hidden = stack.pop()
+        found.append((node, hidden))
         if not isinstance(node, _Function):
-            stack.extend(ast.iter_child_nodes(node))
+            inside = hidden | _rebound(node)
+            stack.extend((child, inside) for child in ast.iter_child_nodes(node))
     return found
+
+
+def _head(expr: ast.expr) -> str | None:
+    """The name an attribute chain starts from (``a`` in ``a.b.c``)."""
+    while isinstance(expr, ast.Attribute):
+        expr = expr.value
+    return expr.id if isinstance(expr, ast.Name) else None
 
 
 def _one(candidates: dict[str, set]) -> dict:
@@ -184,8 +207,11 @@ class _Scan:
     """One source file, read scope by scope: a name means what its own scope says.
 
     A parameter, a local variable or a local import hides the outer meaning of
-    its name, so two functions that each call a parameter ``client`` are not
-    confused, whichever comes first.
+    its name in the function's body, so two functions that each call a
+    parameter ``client`` are not confused, whichever comes first. A function's
+    signature (decorators, annotations, defaults) is read in the scope that
+    defines it, and a comprehension's variable hides a name only inside the
+    comprehension.
     """
 
     internal: set[str]
@@ -195,10 +221,21 @@ class _Scan:
     hits: Counter[str] = field(default_factory=Counter)
 
     def scope(self, node: ast.AST, outer: _Names) -> None:
-        nodes = _scope_nodes(node)
+        function = isinstance(node, _Function)
+        # A signature is read where the function is defined: in ``def send(api:
+        # api.Remote)`` the annotation's ``api`` is the outer one, the body's the parameter.
+        signature = [*node.decorator_list, node.args, node.returns] if function else []
+        header = _scope_nodes([part for part in signature if part is not None])
+        body = _scope_nodes(list(node.body) if function else list(ast.iter_child_nodes(node)))
+        nodes = [found for found, _ in body]
         aliases, symbols, imported = self._imports(nodes)
-        stored = {n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
-        hidden = imported | stored | {a.arg for a in _parameters(node)}
+        parameters = {a.arg for a in _parameters(node)}
+        stored = {
+            n.id
+            for n, rebound in body
+            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n.id not in rebound
+        }
+        hidden = imported | stored | parameters
         names = _Names(
             {**_without(outer.aliases, hidden), **aliases},
             {**_without(outer.symbols, hidden), **symbols},
@@ -206,9 +243,10 @@ class _Scan:
         )
         if self.annotations:
             names = replace(
-                names, bindings={**names.bindings, **self._annotated(node, nodes, names)}
+                names, bindings={**names.bindings, **self._annotated(node, nodes, outer, names)}
             )
-        self._attributes(nodes, names)
+        self._attributes(header, outer)
+        self._attributes(body, names)
         for child in nodes:
             if isinstance(child, _Function):
                 self.scope(child, names)
@@ -256,31 +294,37 @@ class _Scan:
                     self.hits[full] += 1
 
     def _annotated(
-        self, scope: ast.AST, nodes: list[ast.AST], names: _Names
+        self, scope: ast.AST, nodes: list[ast.AST], outer: _Names, names: _Names
     ) -> dict[str, tuple[str, str]]:
-        """Names this scope annotates with a class of one internal module."""
-        pairs = [(a.arg, a.annotation) for a in _parameters(scope) if a.annotation]
+        """Names this scope annotates with a class of one internal module.
+
+        A parameter's annotation is read with the outer names, a variable's
+        with this scope's.
+        """
+        pairs = [(a.arg, a.annotation, outer) for a in _parameters(scope) if a.annotation]
         pairs += [
-            (n.target.id, n.annotation)
+            (n.target.id, n.annotation, names)
             for n in nodes
             if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name)
         ]
         found: dict[str, set[tuple[str, str]]] = {}
-        for name, annotation in pairs:
+        for name, annotation, seen in pairs:
             resolved = {
                 r
                 for head in _anno_heads(annotation)
-                if (r := _resolve_head(head, names.symbols, names.aliases, self.internal))
+                if (r := _resolve_head(head, seen.symbols, seen.aliases, self.internal))
             }
             if len({module for module, _ in resolved}) == 1:
                 found.setdefault(name, set()).add(min(resolved))
         return _one(found)
 
-    def _attributes(self, nodes: list[ast.AST], names: _Names) -> None:
+    def _attributes(self, marked: list[_Marked], names: _Names) -> None:
         """Attribute-level hits: a module's private attribute, then an annotated instance's."""
-        for node in nodes:
+        for node, rebound in marked:
             if not (isinstance(node, ast.Attribute) and _is_private(node.attr)):
                 continue
+            if _head(node.value) in rebound:
+                continue  # a loop variable or a lambda's parameter, not the outer name
             target_module = _chain_module(node.value, names.aliases, self.internal)
             if target_module is not None:
                 if target_module != self.module:
