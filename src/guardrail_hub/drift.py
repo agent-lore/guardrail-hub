@@ -124,6 +124,20 @@ def _resolve(repo: Path, kit_file: KitFile) -> Path | None:
     return None
 
 
+def kit_copies(root: Path) -> list[tuple[KitFile, Path | None]]:
+    """Each kit file a repo is expected to hold, with where it was found (None: missing).
+
+    An adapter's files are expected only when the repo's architecture.toml
+    turns that adapter on.
+    """
+    enabled = _adapters_enabled(_load_architecture(root))
+    return [
+        (kit_file, _resolve(root, kit_file))
+        for kit_file in load_manifest()
+        if not kit_file.role.startswith("adapter-") or kit_file.role in enabled
+    ]
+
+
 def _compare_python(kit_file: KitFile, found: Path) -> FileDrift:
     try:
         canonical = normalized_ast_dump(kit_file.source())

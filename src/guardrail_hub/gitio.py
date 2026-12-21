@@ -13,6 +13,7 @@ import io
 import re
 import subprocess
 import tarfile
+from collections.abc import Sequence
 from pathlib import Path
 
 from guardrail_hub.errors import RepoAccessError
@@ -86,6 +87,14 @@ def branch_tip(repo: Path, branch: str) -> str | None:
 
 def is_dirty(repo: Path) -> bool:
     return bool(_git(repo, "status", "--porcelain").strip())
+
+
+def uncommitted(repo: Path, paths: Sequence[str]) -> list[str]:
+    """The entries of ``git status`` under ``paths`` (relative to ``repo``): changed or untracked."""
+    if not paths:
+        return []
+    out = _git(repo, "status", "--porcelain", "--end-of-options", "--", *paths)
+    return sorted(line[3:] for line in out.splitlines() if line.strip())
 
 
 def remote_url(repo: Path, remote: str = "origin") -> str:

@@ -36,6 +36,22 @@ def _build_parser() -> argparse.ArgumentParser:
     apply_.add_argument("--with-tool-catalog", action="store_true")
     apply_.add_argument("--with-containers", action="store_true")
 
+    upgrade = sub.add_parser(
+        "upgrade",
+        help="bring a registered repo's installed kit up to the canonical one (working copy only)",
+        epilog="Replaces kit files that are on an earlier kit version, adds new ones and deletes "
+        + "config keys the kit removed. Refuses a kit file edited in the repo and a working copy "
+        + "with uncommitted changes in the files it writes. Never commits, pushes or runs "
+        + "anything. Exit status 1 when any repo was refused.",
+    )
+    upgrade.add_argument("--config", type=Path, default=None, help="explicit config path")
+    which = upgrade.add_mutually_exclusive_group(required=True)
+    which.add_argument("--repo", default=None, help="one registered repo")
+    which.add_argument("--all", action="store_true", help="every registered repo")
+    upgrade.add_argument(
+        "--dry-run", action="store_true", help="say what would change and write nothing"
+    )
+
     drift = sub.add_parser("drift", help="kit drift report across the registered repos")
     drift.add_argument("--config", type=Path, default=None, help="explicit config path")
     drift.add_argument("--repo", default=None, help="limit to one registered repo")
@@ -131,6 +147,33 @@ def _drift_text(reports: list[Any]) -> str:
             detail = f" — {f.detail}" if f.detail else ""
             lines.append(f"  {f.status:<8} {f.path} [{f.role}]{detail}\n")
     return "".join(lines)
+
+
+def _upgrade_one(name: str, root: Path, dry_run: bool) -> bool:
+    """Plan one repo's upgrade, write it unless refused or a dry run; whether it was refused."""
+    from guardrail_hub import upgrade
+
+    try:
+        planned = upgrade.plan(root)
+    except GuardrailHubError as exc:
+        sys.stdout.write(f"{name}: {exc}\n")
+        return True
+    write = not dry_run and not planned.blocked
+    if write:
+        upgrade.apply(planned)
+    sys.stdout.write(upgrade.describe(name, planned, applied=write))
+    return planned.blocked
+
+
+def _cmd_upgrade(args: argparse.Namespace) -> int:
+    from guardrail_hub.config import load_config
+
+    config = load_config(args.config)
+    entries = [e for e in config.repos if args.all or e.name == args.repo]
+    if not entries:
+        raise GuardrailHubError(f"repo {args.repo!r} is not in the registry")
+    refused = [_upgrade_one(entry.name, entry.root, args.dry_run) for entry in entries]
+    return 1 if any(refused) else 0
 
 
 def _cmd_measure(args: argparse.Namespace) -> int:
@@ -238,6 +281,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_serve(args)
         if args.command == "apply":
             return _cmd_apply(args)
+        if args.command == "upgrade":
+            return _cmd_upgrade(args)
         if args.command == "measure":
             return _cmd_measure(args)
         if args.command == "findings":
