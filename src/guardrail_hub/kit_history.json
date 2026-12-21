@@ -125,6 +125,7 @@
   "f9067744667e748f"
  ],
  "tests/guardrail/_private_access.py": [
+  "09ec0efc8b7afe97",
   "4605d869f2017532",
   "72c7e4d02f53c476",
   "7696c1117d57629a",
@@ -133,6 +134,7 @@
  "tests/guardrail/_shape.py": [
   "4ba55a84a305c4f5",
   "74145c2ed9cd3507",
+  "d871c6b5e2214058",
   "fad7f94b8b29a440"
  ],
  "tests/guardrail/_tool_catalog.py": [

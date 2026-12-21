@@ -13,8 +13,8 @@ first-party function: a bare name, an imported name, a module attribute,
 ``self.method`` or ``Class.method``. A name is read in its own scope: an import
 inside a function binds it there only, and a parameter or a local assignment
 hides whatever the module calls by that name, a comprehension's variable only
-inside the comprehension, and a default argument is read where the function is
-defined. A name bound two ways in one scope names nothing. Where callers cannot
+inside the comprehension (its first iterable is read outside it), and a default
+argument is read where the function is defined. A name bound two ways in one scope names nothing. Where callers cannot
 be seen, a function is
 left unjudged, not guessed at: a public method (called through instances), a
 decorated function (called by a framework) and a nested function (it has one
@@ -265,9 +265,21 @@ class _Program:
             self._visit(node.args, at)  # defaults are read where the lambda is written
             self._visit(node.body, at.hiding(_parameter_names(node.args)))
         elif isinstance(node, _Comprehension):
-            self._references(node, at.hiding(_loop_variables(node)))
+            self._visit_comprehension(node, at)
         elif not (isinstance(node, ast.Name | ast.Attribute) and self._named(node, at)):
             self._references(node, at)
+
+    def _visit_comprehension(self, node: ast.AST, at: _At) -> None:
+        """The first iterable is read outside the comprehension; everything else inside it."""
+        inside = at.hiding(_loop_variables(node))
+        generators = node.generators if isinstance(node, _Comprehension) else []
+        for index, generator in enumerate(generators):
+            self._visit(generator.iter, inside if index else at)
+            for condition in generator.ifs:
+                self._visit(condition, inside)
+        for part in ast.iter_child_nodes(node):
+            if not isinstance(part, ast.comprehension):
+                self._visit(part, inside)
 
     def _visit_function(self, fn: _Function, at: _At) -> None:
         qualname = f"{at.prefix}.{fn.name}"

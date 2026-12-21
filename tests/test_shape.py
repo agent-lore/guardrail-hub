@@ -334,6 +334,25 @@ def test_a_comprehension_s_variable_hides_the_name_only_inside_it() -> None:
     assert found["pkg.a.parse"]["callers"] == 2
 
 
+def test_a_comprehension_s_first_iterable_is_read_outside_it() -> None:
+    found = shapes(
+        {
+            "pkg.a": """
+            def rows():
+                return []
+
+            def other():
+                return rows()
+
+            def tidy():
+                return [rows for rows in rows()]  # the right-hand rows is the function
+            """
+        }
+    )
+
+    assert found["pkg.a.rows"]["callers"] == 2
+
+
 # --- forwarding and parameters ----------------------------------------------- #
 def _function(code: str) -> ast.FunctionDef | ast.AsyncFunctionDef:
     node = ast.parse(textwrap.dedent(code)).body[0]

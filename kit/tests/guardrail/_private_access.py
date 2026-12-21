@@ -165,14 +165,31 @@ def _rebound(node: ast.AST) -> set[str]:
     return set()
 
 
+def _read_outside(node: ast.AST) -> list[ast.AST]:
+    """The parts of *node* Python evaluates before its own names exist.
+
+    A comprehension's first iterable and a lambda's defaults belong to the
+    enclosing scope: in ``[api.id for api in api._clients()]`` the last ``api``
+    is still the outer one.
+    """
+    if isinstance(node, _Comprehension):
+        return [node.generators[0].iter]
+    if isinstance(node, ast.Lambda):
+        return [d for d in (*node.args.defaults, *node.args.kw_defaults) if d is not None]
+    return []
+
+
 def _scope_nodes(roots: list[ast.AST]) -> list[_Marked]:
     """The nodes of one scope under *roots*: a nested function is listed, never entered."""
     found: list[_Marked] = []
     stack: list[_Marked] = [(root, frozenset()) for root in roots]
+    outside: dict[int, frozenset[str]] = {}  # a part read with its enclosing names
     while stack:
         node, hidden = stack.pop()
+        hidden = outside.get(id(node), hidden)
         found.append((node, hidden))
         if not isinstance(node, _Function):
+            outside.update((id(part), hidden) for part in _read_outside(node))
             inside = hidden | _rebound(node)
             stack.extend((child, inside) for child in ast.iter_child_nodes(node))
     return found
@@ -211,7 +228,8 @@ class _Scan:
     parameter ``client`` are not confused, whichever comes first. A function's
     signature (decorators, annotations, defaults) is read in the scope that
     defines it, and a comprehension's variable hides a name only inside the
-    comprehension.
+    comprehension: its first iterable, like a lambda's defaults, is read
+    outside it.
     """
 
     internal: set[str]
