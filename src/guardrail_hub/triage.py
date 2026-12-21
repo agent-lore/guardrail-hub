@@ -19,6 +19,7 @@ dates of the recorded decisions).
 
 from __future__ import annotations
 
+import datetime
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Literal
@@ -51,11 +52,20 @@ def settled(finding: Finding, decided: Mapping[str, str]) -> bool:
     """A recorded decision about the finding still stands.
 
     ``decided`` maps a finding's key to when its newest decision was recorded
-    (an ISO timestamp). The decision stands while the value has not risen
-    since: code that grew after it was decided is a new question.
+    (an ISO timestamp; one without an offset is read as UTC). The decision
+    stands while the value has not risen since: code that grew after it was
+    decided is a new question. A decision whose time cannot be read settles
+    nothing.
     """
-    when = decided.get(finding.key, "")[:10]
-    return bool(when) and finding.grew_date is not None and when >= finding.grew_date.isoformat()
+    if finding.grew_at is None:
+        return False
+    try:
+        when = datetime.datetime.fromisoformat(decided.get(finding.key, ""))
+    except ValueError:
+        return False
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.UTC)
+    return when >= finding.grew_at
 
 
 @dataclass(frozen=True)

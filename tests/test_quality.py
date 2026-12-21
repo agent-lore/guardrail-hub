@@ -439,6 +439,19 @@ def test_a_removed_ceiling_says_what_replaced_it_and_blocks_nothing() -> None:
     assert not set(REMOVED_BUDGETS) & set(BUDGET_ACTUALS)
 
 
+def test_a_removed_ceiling_declared_invariant_blocks_with_the_way_out() -> None:
+    new = snapshot(3)
+    new["review"] = policy_config(
+        {"budgets": {"max_module_lines": 950}, "policies": {"max_module_lines": "invariant"}}
+    )
+
+    result = report(snapshot(3), new)
+
+    # An invariant nothing measures any more must not pass silently.
+    assert result["blocked"] == [{"target": "measurement", "metric": "max_module_lines"}]
+    assert "delete it from [budgets] and [policies]" in render_report(result)
+
+
 def test_a_custom_threshold_warns_that_the_summary_counts_ignore_it() -> None:
     new = snapshot(3)
     new["review"] = policy_config({"review": {"function_complexity": 15}})

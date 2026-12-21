@@ -58,7 +58,7 @@ classDiagram
     +score float
     +reason str
     +review str
-    +grew_date datetime.date | None
+    +grew_at datetime.datetime | None
   }
   class FindingHistory {
     +repo str
@@ -68,6 +68,7 @@ classDiagram
     +head str
     +error str
     +boundary str
+    +times Mapping[str, str]
   }
   class FleetHotspot {
     +repo str

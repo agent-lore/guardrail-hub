@@ -5,6 +5,10 @@ snapshot, what a key's default policy is, and where a count stands against its
 limit (``budget_state`` in ``scripts/quality.py``). The hub asks it and keeps
 no copy of any of that. A key the kit does not know (a newer repo's, or one the
 kit has removed) classifies as ``unknown``, grey in the UI, rather than raising.
+
+The canonical kit is part of the hub, not of a monitored repo: like findings
+and measurement, budgets cannot be classified without it, and its absence is a
+broken installation, not a badge.
 """
 
 from __future__ import annotations
@@ -34,7 +38,7 @@ def budget_actual(metrics: Mapping[str, Any], key: str) -> int | None:
         return None
     try:
         return engine().budget_actual(dict(metrics), key)
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError, OverflowError):
         return None
 
 

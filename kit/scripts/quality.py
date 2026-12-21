@@ -628,7 +628,10 @@ def _remedy(row: dict) -> str:
             + "measured the same way."
         )
     if target == "measurement":
-        return f"Invariant budget {_code(metric)} has no supported measurement: fix the key in [budgets]."
+        return (
+            removed_budget_note(str(metric))
+            or f"Invariant budget {_code(metric)} has no supported measurement: fix the key in [budgets]."
+        )
     if not _exception_eligible(row):
         subject = "The repository" if target == "repository" else _code(target)
         return (

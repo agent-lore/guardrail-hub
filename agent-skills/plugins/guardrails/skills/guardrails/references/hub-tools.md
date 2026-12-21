@@ -50,7 +50,7 @@ Ranked clusters. Page with `next_offset` until it is `null`.
 
 The evidence for one decision.
 
-- `targets[]`: per function, module or dependency, its `findings[]`. Each finding has `value`, `threshold`, `over` (ratio), `status`, `before` (value at the start of the window), `trend`, `since_sha` and `since_date` (the commit it appeared at or first grew at), `grew_date` (when the value last rose: a decision recorded since then still describes the code), `accepted`, `exception_limit`, `exception_reason`, `task`, `prior_decision`.
+- `targets[]`: per function, module or dependency, its `findings[]`. Each finding has `value`, `threshold`, `over` (ratio), `status`, `before` (value at the start of the window), `trend`, `since_sha` and `since_date` (the commit it appeared at or first grew at), `grew_at` (when the value last rose or the finding appeared, UTC: a decision recorded since then still describes the code), `accepted`, `exception_limit`, `exception_reason`, `task`, `prior_decision`.
 - `module`: `component`, `tier`, `lines`, `sloc`, `functions`, `max_complexity`, `imported_by_other_components`, `imports_from_other_components`. Imports inside the same component are not listed.
 - `hotspot`: decay-weighted `churn`, `commits`, and a `score` (churn density times complexity). `null` when the hub has no hotspot row for the module.
 - `co_changes[]`: modules in *other* components that change in the same commits, with `strength` (1.0: always together).

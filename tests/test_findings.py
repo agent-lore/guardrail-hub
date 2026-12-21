@@ -138,9 +138,35 @@ def test_a_finding_remembers_when_its_value_last_rose() -> None:
 
     found = by_target(repo_findings(h, 30, TODAY, {}))
 
-    assert found["pkg.a.run"].grew_date == ago(40)  # the later drop is not a rise
-    assert found["pkg.a.steady"].grew_date == ago(90)  # never moved since it appeared
-    assert found["pkg.a.late"].grew_date == ago(20)
+    grew = {target: f.grew_at.date() for target, f in found.items() if f.grew_at}
+    assert grew == {
+        "pkg.a.run": ago(40),  # the later drop is not a rise
+        "pkg.a.steady": ago(90),  # never moved since it appeared
+        "pkg.a.late": ago(20),
+    }
+    # Only the day is known here, so the end of it is used: a decision recorded
+    # that day does not count as made since.
+    assert found["pkg.a.late"].grew_at == datetime.datetime.combine(
+        ago(20), datetime.time.max, datetime.UTC
+    )
+
+
+def test_the_commit_s_own_timestamp_dates_a_rise_when_the_store_supplies_it() -> None:
+    commits = [(f"{i:040x}", ago(days)) for i, days in enumerate((30, 10))]
+    by_sha = dict(
+        zip(
+            (sha for sha, _ in commits),
+            (measured({"pkg.a.run": 5}), measured({"pkg.a.run": 12})),
+            strict=True,
+        )
+    )
+    stamp = f"{ago(10).isoformat()}T16:20:00+02:00"
+
+    h = build_history("repo", commits, by_sha.get, {commits[1][0]: stamp})
+    assert h is not None
+    (found,) = repo_findings(h, 30, TODAY, {})
+
+    assert found.grew_at == datetime.datetime.fromisoformat(stamp).astimezone(datetime.UTC)
 
 
 def _exception(target: str, limit: int | None, metric: str = "function_complexity") -> dict:

@@ -8,6 +8,8 @@ import datetime
 from guardrail_hub.findings import Finding
 from guardrail_hub.triage import DEPENDENCIES, cluster_findings, marginal, settled, work_queue
 
+GREW = datetime.datetime(2026, 6, 1, 12, 0, tzinfo=datetime.UTC)
+
 
 def _finding(**changes: object) -> Finding:
     base = Finding(
@@ -15,7 +17,7 @@ def _finding(**changes: object) -> Finding:
         module="pkg.mod", value=30, threshold=10, policy="review", status="standing", before=30,
         since_sha="a" * 40, since_date=datetime.date(2026, 6, 1), accepted=False,
         exception_limit=None, trend=(30,), churn=0.0, score=5.0,
-        grew_date=datetime.date(2026, 6, 1),
+        grew_at=GREW,
     )  # fmt: skip
     return dataclasses.replace(base, **changes)  # type: ignore[arg-type]
 
@@ -141,14 +143,25 @@ KEY = "r|function_complexity|pkg.mod.run"
 
 
 def test_a_decision_stands_until_the_finding_grows_again() -> None:
-    finding = _finding(grew_date=datetime.date(2026, 6, 1))
+    finding = _finding()  # last grew at 12:00 UTC on 1 June
 
-    assert settled(finding, {KEY: "2026-06-01T09:00:00Z"})  # decided the day it last grew
     assert settled(finding, {KEY: "2026-11-30T09:00:00Z"})
-    assert not settled(finding, {KEY: "2026-05-31T23:59:59Z"})  # it grew after the decision
+    assert settled(finding, {KEY: "2026-06-01T12:00:00Z"})  # decided as it landed
+    assert settled(finding, {KEY: "2026-06-01T15:00:00Z"})  # later the same day
+    assert not settled(finding, {KEY: "2026-06-01T09:00:00Z"})  # it grew later that day
+    assert not settled(finding, {KEY: "2026-05-31T23:59:59Z"})
     assert not settled(finding, {})
-    assert not settled(finding, {KEY: ""})  # a decision with no date settles nothing
-    assert not settled(dataclasses.replace(finding, grew_date=None), {KEY: "2026-11-30"})
+
+
+def test_a_decision_s_time_is_compared_as_an_instant_whatever_its_offset() -> None:
+    finding = _finding()
+
+    assert settled(finding, {KEY: "2026-06-01T14:30:00+02:00"})  # 12:30 UTC
+    assert not settled(finding, {KEY: "2026-06-01T13:30:00+02:00"})  # 11:30 UTC
+    assert settled(finding, {KEY: "2026-06-01T12:00:00"})  # no offset reads as UTC
+    assert not settled(finding, {KEY: ""})  # a decision with no time settles nothing
+    assert not settled(finding, {KEY: "last tuesday"})
+    assert not settled(dataclasses.replace(finding, grew_at=None), {KEY: "2026-11-30T09:00:00Z"})
 
 
 def test_a_cluster_whose_open_findings_are_all_decided_leaves_the_queue() -> None:

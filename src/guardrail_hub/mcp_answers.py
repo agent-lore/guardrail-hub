@@ -152,7 +152,7 @@ def finding_row(finding: Finding) -> Payload:
         "over": round(finding.over, 2),
         "status": finding.status,
         "since_date": finding.since_date.isoformat(),
-        "grew_date": finding.grew_date.isoformat() if finding.grew_date else None,
+        "grew_at": finding.grew_at.isoformat() if finding.grew_at else None,
         "accepted": finding.accepted,
         "marginal": triage.marginal(finding),
         "score": finding.score,
