@@ -76,7 +76,8 @@ fail until the config matches reality, which is the point: adding a module,
 component, store, or tool means editing the toml.
 
 Config sections: `[project]`, `[components]`, `[tiers]`, `[domain]`,
-`[tool_catalog]`, `[containers]`, `[cpp]`, `[budgets]`, `[component_docs]`.
+`[tool_catalog]`, `[containers]`, `[cpp]`, `[budgets]`, `[component_docs]`,
+`[seams]`.
 
 For C++ projects, `[cpp] virtual_includes` maps generated include-path prefixes
 (e.g. protobuf headers emitted into the build dir) to synthetic modules so a
@@ -182,6 +183,13 @@ budget belongs; when the count drops below it (`slack`) the report names the
 new value; an increase breaks it, which is the point. The line is edited only
 by a PR that improves the count.
 
+The private-reach counts take one file as one module. Where a module spans
+several files, say so in `[seams.modules]` (`name = ["pkg.a", "pkg._a_store"]`):
+a private name shared among those files is then internal, reported but not
+counted, while anything outside reaching in still counts and tests always do.
+Do not make an internal name public, or fold files together, to move the count.
+See `docs/quality-guide.md`.
+
 Do not declare what `[review]` already judges one entity at a time. A count
 such as `functions_over_10 = 46` or `cross_component_edges = 46` is a second
 copy of those findings: it ignores the exception files that accept one of
@@ -205,7 +213,7 @@ things never touch the same lines. Do not stack rationale comments above
 | `_common.py` | shared plumbing: paths (the measured tree is `GUARDRAIL_ROOT`, default this repo), `load_architecture` (toml + exception files), `component_of`, `module_name_of`, memoized `build_import_graph`, `write`, `write_local`, `with_header` |
 | `_diagram_toolkit.py` | `architecture.md` (component diagram, grimp) + `domain_model.md` (AST class scan) |
 | `_metrics_toolkit.py` / `_metrics_render.py` | compute metrics / render the snapshot as JSON + Markdown (written to `.guardrail/`, never committed) |
-| `_private_access.py` | `seams` metrics: cross-module `_private` reaches in src + tests importing src privates (python-only; optional budgets `cross_module_private_refs`, `tests_private_imports`) |
+| `_private_access.py` | `seams` metrics: cross-module `_private` reaches in src + tests importing src privates (python-only; optional budgets `cross_module_private_refs`, `tests_private_imports`); private names shared inside a `[seams.modules]` entry are reported, not counted |
 | `_shape.py` | `shape` metrics, context only: each function's start line, parameter count, whether it only forwards, and how many places in the source name it (python-only, and only where every caller can be seen); each module's importers. Never a finding or a budget |
 | `_tool_catalog.py` | `tool_catalog.md` (AST scan of `@*.tool()`-decorated handlers) |
 | `_containers.py` | `containers.md` (data stores, declared but anchored to `StorageConfig`) |

@@ -166,6 +166,13 @@ def _seams_section(metrics: dict[str, Any]) -> list[str]:
         return lines
     lines.append(f"- Cross-module private refs (src): **{s['cross_module_private_refs']}**")
     _seam_details(lines, s["cross_module_private_detail"])
+    if s["internal_private_refs"] or s["module_errors"]:
+        lines.append(
+            "- Private names shared inside a declared multi-file module (`[seams.modules]`),"
+            + f" not counted: **{s['internal_private_refs']}**"
+        )
+        _seam_details(lines, s["internal_private_detail"])
+        lines.extend(f"  - Declaration problem: {error}" for error in s["module_errors"])
     lines.append(f"- Tests importing src privates: **{s['tests_private_imports']}**")
     _seam_details(lines, s["tests_private_detail"])
     return lines

@@ -262,12 +262,16 @@ def paged(rows: Sequence[Any], offset: int, limit: int) -> tuple[Sequence[Any], 
 def policy_payload(tip: Mapping[str, Any]) -> Payload:
     """The thresholds a repo reviews against, and which findings block its pull requests."""
     review = tip.get("review") or {}
+    declared = review.get("seam_modules")
     return {
         "limits": dict(review.get("limits") or {}),
         "policies": dict(review.get("policies") or {}),
         "gates": {gate: bool(review.get(gate)) for gate in GATES},
         "budgets": budget_rows(tip),
         "exceptions": len(review.get("exceptions", []) or []),
+        # Files declared as one module: private names shared among them are internal.
+        # A malformed setting is reported by `coverage` (the policy is invalid), not here.
+        "seam_modules": dict(declared) if isinstance(declared, Mapping) else {},
     }
 
 

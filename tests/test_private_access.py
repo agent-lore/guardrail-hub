@@ -248,6 +248,173 @@ def test_seams_metrics_zeroed_for_non_python(monkeypatch: pytest.MonkeyPatch) ->
     assert pa.seams_metrics() == {
         "cross_module_private_refs": 0,
         "cross_module_private_detail": [],
+        "internal_private_refs": 0,
+        "internal_private_detail": [],
+        "module_errors": [],
         "tests_private_imports": 0,
         "tests_private_detail": [],
     }
+
+
+# --- names are read in their own scope ---------------------------------------- #
+REMOTE = """
+    def send(client: Server):
+        return client._emit()
+"""
+LOCAL = """
+    def store(client: Deep):
+        return client._save()
+"""
+
+
+@pytest.mark.parametrize("functions", [REMOTE + LOCAL, LOCAL + REMOTE])
+def test_two_functions_reusing_a_parameter_name_keep_their_own_annotations(
+    functions: str,
+) -> None:
+    header = "from pkg.server import Server\nfrom pkg.sub.deep import Deep\n"
+
+    hits = scan(header + textwrap.dedent(functions))
+
+    # One reach into each class, whichever function is written first.
+    assert hits == Counter({"pkg.server.Server._emit": 1, "pkg.sub.deep.Deep._save": 1})
+
+
+@pytest.mark.parametrize("first, second", [("pkg.b", "pkg.sub"), ("pkg.sub", "pkg.b")])
+def test_two_functions_importing_under_one_alias_reach_into_different_modules(
+    first: str, second: str
+) -> None:
+    hits = scan(
+        f"""
+        def one():
+            import {first} as m
+            return m._x
+
+        def two():
+            import {second} as m
+            return m._y
+        """
+    )
+
+    assert hits == Counter({f"{first}._x": 1, f"{second}._y": 1})
+
+
+def test_a_parameter_or_a_local_variable_hides_the_outer_name() -> None:
+    hits = scan(
+        """
+        import pkg.b as helper
+        from pkg.server import Server
+
+        client: Server
+
+        def unannotated(client, helper):
+            return client._emit(), helper._x  # two parameters: neither is the module's
+
+        def reassigned():
+            client = object()
+            return client._emit()
+
+        def outer():
+            return client._emit(), helper._x  # the module's own
+        """
+    )
+
+    assert hits == Counter({"pkg.server.Server._emit": 1, "pkg.b._x": 1})
+
+
+def test_a_signature_is_read_where_the_function_is_defined() -> None:
+    # The parameter reuses the module's name: its annotation still means the module.
+    annotated = scan(
+        """
+        from pkg import b
+
+        def send(b: b.Remote):
+            return b._send()
+        """
+    )
+    defaulted = scan(
+        """
+        from pkg import b
+
+        def send(b=b._default):
+            return b
+        """
+    )
+    renamed = scan(
+        """
+        from pkg import b
+
+        def send(client: b.Remote):
+            return client._send()
+        """
+    )
+
+    assert annotated == renamed == Counter({"pkg.b.Remote._send": 1})
+    assert defaulted == Counter({"pkg.b._default": 1})
+
+
+def test_a_comprehension_s_variable_hides_the_module_only_inside_it() -> None:
+    hits = scan(
+        """
+        from pkg import b
+
+        def fetch(bs):
+            ids = [b._id for b in bs]  # the loop's b: some object's own attribute
+            keyed = sorted(bs, key=lambda b: b._rank)  # and a lambda's
+            return b._fetch(ids, keyed)  # the module's
+        """
+    )
+
+    assert hits == Counter({"pkg.b._fetch": 1})
+
+
+# --- a module that spans several files ([seams.modules]) --------------------- #
+SEARCH = {"search": ["pkg.sub", "pkg._util"]}  # pkg.sub is a package: it covers pkg.sub.deep
+
+
+def _split(pairs: dict[tuple[str, str], int], declared: dict) -> tuple[dict, dict]:
+    crossing, shared = pa.split_by_declared_module(Counter(pairs), INTERNAL, declared)
+    return dict(crossing), dict(shared)
+
+
+def test_a_private_name_shared_inside_a_declared_module_is_not_a_reach() -> None:
+    pairs = {
+        ("pkg.sub", "pkg._util._secret"): 2,  # two files of the declared module
+        ("pkg.sub.deep", "pkg.sub._Store"): 1,  # the package covers its submodules
+        ("pkg.a", "pkg._util._secret"): 1,  # an outsider reaching in still counts
+        ("pkg.sub", "pkg.b._helper"): 1,  # the module reaching out still counts
+    }
+
+    crossing, shared = _split(pairs, SEARCH)
+
+    assert crossing == {("pkg.a", "pkg._util._secret"): 1, ("pkg.sub", "pkg.b._helper"): 1}
+    assert shared == {
+        ("search: pkg.sub", "pkg._util._secret"): 2,
+        ("search: pkg.sub.deep", "pkg.sub._Store"): 1,
+    }
+
+
+def test_without_a_declaration_every_file_is_a_module_as_before() -> None:
+    pairs = {("pkg.sub", "pkg._util._secret"): 2}
+
+    assert _split(pairs, {}) == (pairs, {})
+    assert _split(pairs, {"other": ["pkg.a", "pkg.b"]}) == (pairs, {})
+    # Two declared modules do not share privates with each other.
+    assert _split(pairs, {"one": ["pkg.sub"], "two": ["pkg._util"]}) == (pairs, {})
+
+
+def test_a_private_module_is_owned_by_itself_and_a_private_attribute_by_its_file() -> None:
+    declared = {"util": ["pkg._util", "pkg.a"]}
+
+    # `from pkg import _util` in pkg.a: the target is the private file itself.
+    assert _split({("pkg.a", "pkg._util"): 1}, declared)[0] == {}
+    # `server._emit` on an annotated instance: owned by pkg.server, which is outside.
+    assert _split({("pkg.a", "pkg.server.Server._emit"): 1}, declared)[1] == {}
+
+
+def test_a_declaration_that_names_no_file_is_reported_not_silently_empty() -> None:
+    declared = {"search": ["pkg.sub", "pkg.serch_index"], "broken": "pkg.a"}
+
+    assert pa.declaration_errors(INTERNAL, declared) == [
+        "[seams.modules] search: pkg.serch_index matches no source file"
+    ]
+    assert pa.declaration_errors(INTERNAL, SEARCH) == []

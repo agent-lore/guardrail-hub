@@ -146,6 +146,67 @@ def test_a_split_made_to_shorten_a_function_is_shown_with_the_finding_it_resolve
     assert "<code>mini.core._a</code>" in page.text
 
 
+_SHARED_PRIVATE = {
+    "src/mini/_rows.py": "class _Rows:\n    pass\n",
+    "src/mini/core.py": (
+        "from mini._rows import _Rows\n\n\ndef double(x: int) -> int:\n"
+        + "    return 2 * x if _Rows else x\n"
+    ),
+    "src/mini/api.py": (
+        "from mini._rows import _Rows\nfrom mini.core import double\n\n\n"
+        + "def handle(x: int) -> int:\n    return double(x) if _Rows else x\n"
+    ),
+}
+
+
+def _seams_at_head(repo: Path, cache: Path) -> tuple[dict, RepoStore, HubConfig]:
+    config = _config(repo, cache)
+    store = RepoStore(config)
+    measured = store.measurement(config.repos[0], gitio.head_sha(repo))
+    assert measured is not None and measured.metrics is not None
+    return measured.metrics["seams"], store, config
+
+
+def test_a_declared_multi_file_module_shares_its_privates_and_outsiders_still_count(
+    tmp_path: Path,
+) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    commit_files(repo, _SHARED_PRIVATE, "core and api both use a private class")
+    undeclared, _, _ = _seams_at_head(repo, tmp_path / "before")
+    declared = mini_architecture() + '\n[seams.modules]\nrows = ["mini.core", "mini._rows"]\n'
+    commit_files(repo, {"docs/architecture.toml": declared}, "core and _rows are one module")
+
+    seams, store, config = _seams_at_head(repo, tmp_path / "after")
+
+    assert undeclared["cross_module_private_refs"] == 2  # a file is a module until declared
+    assert undeclared["internal_private_refs"] == 0
+    # core's import is internal now; api is outside the module and still reaches in.
+    assert seams["cross_module_private_refs"] == 1
+    assert seams["cross_module_private_detail"] == ["mini.api -> mini._rows._Rows"]
+    assert seams["internal_private_detail"] == ["rows: mini.core -> mini._rows._Rows"]
+    assert seams["module_errors"] == []
+    assert store.findings_coverage(config.repos[0]).state == "current"
+
+
+def test_a_file_declared_in_two_modules_makes_the_policy_invalid_not_the_count_wrong(
+    tmp_path: Path,
+) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    twice = (
+        mini_architecture()
+        + '\n[seams.modules]\nrows = ["mini.core", "mini._rows"]\nalso = ["mini.core"]\n'
+    )
+    commit_files(repo, {**_SHARED_PRIVATE, "docs/architecture.toml": twice}, "declared twice")
+    config = _config(repo, tmp_path / "cache")
+    store = RepoStore(config)
+    store.backfill()
+
+    coverage = store.findings_coverage(config.repos[0])
+
+    assert coverage.state == "invalid"
+    assert "mini.core is in two [seams.modules] entries: also and rows" in coverage.error
+
+
 def test_comparison_against_an_unmeasurable_revision_reports_why(world: World) -> None:
     result = world.store.comparison(world.entry, world.pre_kit, world.grown)
 

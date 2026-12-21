@@ -132,6 +132,48 @@ suggests removing it once the dependency is gone. Seam counts
 (`cross_module_private_refs`, `tests_private_imports`) and cycle counts have no
 entity-level check: those are the budgets, as invariants at today's count.
 
+### A module that spans several files
+
+The seam counts treat one Python file as one module. A module with one
+caller-facing interface can sensibly span several: an interface file and a
+private adapter, say. Without telling the kit, the adapter's `_Store` imported
+by its sibling counts against `cross_module_private_refs`, and the cheapest
+ways to make the number pass are the wrong ones: make the internal name public,
+or fold everything into one file. Declare the module instead:
+
+```toml
+[seams.modules]
+# name = the files that form one module, as dotted names (a package covers everything under it)
+retrieval = ["pkg.retrieval", "pkg._retrieval_index"]
+```
+
+- A private name shared **among the files of one entry** is internal. It is
+  reported (`seams.internal_private_refs`, and listed in `.guardrail/metrics.md`)
+  and not counted.
+- **Anything outside the entry reaching in still counts**, exactly as before, and
+  so does the declared module reaching into anyone else.
+- **Tests are not part of any declared module.** `tests_private_imports` is
+  unchanged: a test that imports a private name breaks on a refactor that
+  changes no behaviour, whichever module the name belongs to. Test through the
+  interface.
+- A file belongs to at most one entry. A file in two, an entry that is not a list
+  of dotted module names (`pkg.store`, never `pkg/store.py`), and an unknown
+  `[seams]` setting are policy errors; a well-formed name that matches no source
+  file fails `test_declared_multi_file_modules_name_real_files` and is a warning
+  in the report.
+- A declaration applies to the revision that holds it. Measuring an older tree
+  with a config supplied from outside (`measure.py --config`, as the hub does for
+  commits from before the kit) ignores it, so declaring a module later never
+  rewrites an earlier commit's count.
+- Declaring or changing an entry appears in the pull-request report as a
+  configuration change (`seam_modules`), so the exemption is reviewed, never
+  silent. A repo that declares nothing measures exactly what it measured before.
+
+Declare a module when the files are one thing to their callers: they are read
+together, change together, and only one of them is meant to be imported from
+outside. Do not declare one to make a reach between two real modules disappear;
+that reach is the finding.
+
 The ceilings over the largest function or module (`max_module_lines`,
 `max_function_complexity`) were removed in kit 1.7.5. `[review]` judges each
 function and module against its own threshold and an exception file accepts
