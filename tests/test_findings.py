@@ -157,6 +157,38 @@ def test_exception_states_lapsed_near_limit_retired_and_unused_headroom() -> Non
     }  # pkg.fine (16 of 20) needs nothing
 
 
+def test_the_hub_and_the_pull_request_report_agree_on_which_limits_to_lower() -> None:
+    values = {f"pkg.f{value}": value for value in range(11, 21)}
+    tip = measured(values, exceptions=tuple(_exception(name, 20) for name in values))
+
+    hub = {
+        r.target
+        for r in findings.exception_reviews(history((ago(1), tip)))
+        if r.state == "unused_headroom"
+    }
+    report = engine().report(tip, tip)["suggestions"]
+    kit = {name for name in values if any(f"for {name} to " in line for line in report)}
+
+    assert hub == kit == {f"pkg.f{value}" for value in range(11, 16)}
+    # The limit either of them names is one neither then asks to change.
+    assert all(
+        engine().exception_state(value, findings.suggested_limit(value), 10) is None
+        for value in values.values()
+    )
+
+
+def test_a_limit_with_nothing_lower_to_suggest_needs_no_decision_on_either_side() -> None:
+    # With a threshold of 2, a value of 3 against a limit of 4 is exactly 75%,
+    # and the limit the rule would name is 4 again.
+    tip = measured({"pkg.small": 3}, exceptions=(_exception("pkg.small", 4),))
+    tip["review"]["limits"]["function_complexity"] = 2
+
+    reviews = findings.exception_reviews(history((ago(1), tip)))
+
+    assert [r.state for r in reviews] == []
+    assert engine().report(tip, tip)["suggestions"] == []
+
+
 def test_board_ranks_by_how_far_over_and_how_busy_and_ranks_accepted_lower() -> None:
     h = history(
         (ago(40), measured({})),
