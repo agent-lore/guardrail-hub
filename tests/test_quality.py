@@ -16,6 +16,7 @@ from scripts.quality import (
     merge_exception_files,
     policy_config,
     policy_errors,
+    removed_budget_note,
     render_report,
     report,
     seam_module_of,
@@ -462,8 +463,46 @@ def test_a_removed_ceiling_declared_invariant_blocks_with_the_way_out() -> None:
     result = report(snapshot(3), new)
 
     # An invariant nothing measures any more must not pass silently.
-    assert result["blocked"] == [{"target": "measurement", "metric": "max_module_lines"}]
-    assert "delete it from [budgets] and [policies]" in render_report(result)
+    (blocked,) = result["blocked"]
+    assert (blocked["target"], blocked["metric"]) == ("measurement", "max_module_lines")
+    text = render_report(result)
+    assert "delete it from [budgets] and [policies]" in text
+    # Deleting it is a decision: the per-module rule blocks only where a gate is on.
+    assert "It was declared an invariant, so it blocked." in text
+    assert "enforce_new or enforce_worsened is on (here enforce_new is off" in text
+
+
+def test_deleting_a_removed_invariant_is_a_decision_not_a_clean_up() -> None:
+    """A total that blocked is replaced by a per-entity rule that blocks only where its gate is on."""
+
+    def head(architecture: dict) -> dict:
+        new = snapshot(3)
+        new["graph"]["edges"] = [{"source": "Api", "target": "Store", "imports": ["a -> b"]}]
+        new["review"] = policy_config(architecture)
+        return new
+
+    pinned = {
+        "budgets": {"cross_component_edges": 1},
+        "policies": {"cross_component_edges": "invariant"},
+    }
+    base = snapshot(3)
+
+    declared = report(base, head(pinned))
+    text = render_report(declared)
+    assert [row["metric"] for row in declared["blocked"]] == ["cross_component_edges"]
+    assert "It was declared an invariant, so it blocked." in text
+    assert "blocks only where enforce_new_edges is on (here enforce_new_edges is off)" in text
+    assert "get an explicit decision first" in text
+    # Deleted as if it were a clean-up: the new dependency is reported and nothing blocks.
+    deleted = report(base, head({}))
+    assert [(e["target"], e["status"]) for e in deleted["edges"]] == [("Api -> Store", "new")]
+    assert deleted["blocked"] == []
+    # What keeps it blocking is the gate, and switching that on is somebody's decision.
+    gated = report(base, head({"review": {"enforce_new_edges": True}}))
+    assert [row["target"] for row in gated["blocked"]] == ["Api -> Store"]
+    # A key that was only ever reviewed loses nothing, and its note says no such thing.
+    reviewed = policy_config({"budgets": {"cross_component_edges": 1}})
+    assert "invariant" not in (removed_budget_note("cross_component_edges", reviewed) or "")
 
 
 def test_the_counts_review_judges_per_entity_are_no_longer_budgets() -> None:

@@ -33,7 +33,8 @@ def test_budgets_are_declared() -> None:
 
 def test_budget_keys_are_known(metrics: dict) -> None:
     """A typo in a budget key must fail loudly, not silently disable the ratchet."""
-    removed = [note for note in map(removed_budget_note, _BUDGETS) if note]
+    config = policy_config(load_architecture())
+    removed = [note for key in _BUDGETS if (note := removed_budget_note(key, config))]
     assert not removed, "\n".join(removed)
     unknown = [key for key in _BUDGETS if not _is_known(metrics, key)]
     assert not unknown, (

@@ -55,7 +55,8 @@ def budget_statuses(
     if not isinstance(declared, Mapping):
         return ()
     policies = architecture.get("policies", {})
-    config = {"policies": policies if isinstance(policies, Mapping) else {}}
+    # The kit's rules read the policies and the gates from this; nothing else in it matters.
+    config = {**architecture, "policies": policies if isinstance(policies, Mapping) else {}}
     statuses: list[BudgetStatus] = []
     for key in sorted(declared):
         raw = declared[key]
@@ -70,7 +71,7 @@ def budget_statuses(
                 headroom=None if actual is None else raw - actual,
                 level=_level(raw, actual),
                 policy=engine().policy_mode(config, key),
-                note=engine().removed_budget_note(key) or "",
+                note=engine().removed_budget_note(key, config) or "",
             )
         )
     return tuple(statuses)

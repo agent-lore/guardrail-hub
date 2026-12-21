@@ -10,6 +10,7 @@
  ],
  "docs/quality-guide.md": [
   "1a373ad86fe1c6f9",
+  "24689edbaeb42395",
   "2e539bf0bd3d7edd",
   "ab2685ed2413634e",
   "bb17dbc21fa55215",
@@ -47,6 +48,7 @@
   "7a87875054d28473",
   "826069c2ee59f327",
   "8c384c7532fed248",
+  "90161a4c32f5cc24",
   "9a05793dd34ba09a",
   "a527fc95c6c6f368",
   "cdef89775f2cd88b"
@@ -55,6 +57,7 @@
   "169c63844b1dc839",
   "18fe5e90f92c80c0",
   "1ffac5f4873ed97e",
+  "35433d39f2d7d2ca",
   "3d4603f186376266",
   "4f7d742544db24ce",
   "5be02b1be1cac2ac",
@@ -178,6 +181,7 @@
   "7a2204075d067ded",
   "9e9a9a1c4724a623",
   "bc16de846c7971b4",
+  "e4ed6c52cd566170",
   "faa9825167694478"
  ],
  "tests/guardrail/test_metrics_snapshot.py": [
@@ -217,6 +221,7 @@
   "b81ecf4b3dc05a0e",
   "c7fc04175c9be088",
   "ca7c37689193d4e7",
+  "d1142bacfe242208",
   "d26db3c844ace7dd",
   "f0febfaad237c969"
  ]
