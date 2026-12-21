@@ -137,6 +137,13 @@ def test_a_split_made_to_shorten_a_function_is_shown_with_the_finding_it_resolve
     assert relieved["target"] == "mini.core.double"
     assert relieved["added"] == ["mini.core._a", "mini.core._b", "mini.core._c"]
     assert not result["blocked"]
+    # The page says what the command line says, the longest parameter list included.
+    store = RepoStore(config)
+    page = TestClient(create_app(config, lambda _: store)).get(
+        f"/repos/mini/changes?base={long}&head={gitio.head_sha(repo)}"
+    )
+    assert "Longest parameter list among the 3 new functions: 1, on" in page.text
+    assert "<code>mini.core._a</code>" in page.text
 
 
 def test_comparison_against_an_unmeasurable_revision_reports_why(world: World) -> None:

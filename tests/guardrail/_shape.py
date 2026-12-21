@@ -10,7 +10,10 @@ own; the count is a prompt to imagine deleting it.
 
 Static and deliberately incomplete. A caller is a place the AST shows naming a
 first-party function: a bare name, an imported name, a module attribute,
-``self.method`` or ``Class.method``. Where callers cannot be seen, a function is
+``self.method`` or ``Class.method``. A name is read in its own scope: an import
+inside a function binds it there only, and a parameter or a local assignment
+hides whatever the module calls by that name. A name bound two ways in one
+scope names nothing. Where callers cannot be seen, a function is
 left unjudged, not guessed at: a public method (called through instances), a
 decorated function (called by a framework) and a nested function (it has one
 scope by construction) carry no ``callers`` count. Tests are not callers: a
@@ -50,20 +53,54 @@ class _Module:
     name: str
     tree: ast.Module
     # A name bound at module level -> the dotted thing it names.
+    is_package: bool = False
     bindings: dict[str, str] = field(default_factory=dict)
     imported: set[str] = field(default_factory=set)  # the bindings that are imports
     used: set[str] = field(default_factory=set)  # the bindings some code names
 
 
-def _nested_functions(fn: _Function) -> Iterator[_Function]:
-    """Functions defined directly in *fn*: not inside a class or another function in it."""
-    stack = list(ast.iter_child_nodes(fn))
+def _shallow(node: ast.AST) -> Iterator[ast.AST]:
+    """The nodes of one scope: *node*'s descendants, not entering a function, class or lambda."""
+    stack = list(ast.iter_child_nodes(node))
     while stack:
-        node = stack.pop()
-        if isinstance(node, _Function):
-            yield node
-        elif not isinstance(node, ast.ClassDef | ast.Lambda):
-            stack.extend(ast.iter_child_nodes(node))
+        child = stack.pop()
+        yield child
+        if not isinstance(child, _Function | ast.ClassDef | ast.Lambda):
+            stack.extend(ast.iter_child_nodes(child))
+
+
+def _imports(node: ast.AST, module: str, is_package: bool) -> dict[str, str]:
+    """Name -> the dotted thing it names, for each import statement in one scope."""
+    bound: dict[str, str] = {}
+    for child in _shallow(node):
+        if isinstance(child, ast.Import):
+            for alias in child.names:
+                top = alias.name.split(".")[0]
+                bound[alias.asname or top] = alias.name if alias.asname else top
+        elif isinstance(child, ast.ImportFrom):
+            base = _import_base(child, module, is_package)
+            for alias in child.names if base else []:
+                bound[alias.asname or alias.name] = f"{base}.{alias.name}"
+    return bound
+
+
+def _assigned(node: ast.AST) -> set[str]:
+    """Names one scope binds by assignment: targets of ``=``, ``for``, ``with``, ``except``, ``:=``."""
+    names: set[str] = set()
+    elsewhere: set[str] = set()
+    for child in _shallow(node):
+        if isinstance(child, ast.Name) and not isinstance(child.ctx, ast.Load):
+            names.add(child.id)
+        elif isinstance(child, ast.ExceptHandler) and child.name:
+            names.add(child.name)
+        elif isinstance(child, ast.Global | ast.Nonlocal):
+            elsewhere.update(child.names)
+    return names - elsewhere
+
+
+def _parameter_names(args: ast.arguments) -> set[str]:
+    named = (*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg)
+    return {a.arg for a in named if a is not None}
 
 
 def parameters(fn: _Function, method: bool = False) -> int:
@@ -92,15 +129,14 @@ def forwards(fn: _Function) -> bool:
     """Whether *fn* is one call that passes on nothing but its own parameters.
 
     ``def save(self, row): return self._store.save(row)`` forwards;
-    ``return self._store.save(row, retries=3)`` and ``return len(self._rows)``
-    add something of their own and do not.
+    ``return self._store.save(row, retries=3)``, ``return len(self._rows)`` and
+    ``return raw.decode().strip()`` add something of their own and do not.
     """
     call = _only_call(fn)
-    if call is None:
+    # The thing called must be named outright: ``_git(repo).strip()`` works on a result.
+    if call is None or _dotted(call.func) is None:
         return False
-    args = fn.args
-    own = {a.arg for a in (*args.posonlyargs, *args.args, *args.kwonlyargs)}
-    own |= {a.arg for a in (args.vararg, args.kwarg) if a is not None}
+    own = _parameter_names(fn.args)
     passed = [a.value if isinstance(a, ast.Starred) else a for a in call.args]
     passed += [keyword.value for keyword in call.keywords]
     return all(isinstance(value, ast.Name) and value.id in own for value in passed)
@@ -110,15 +146,18 @@ class _Program:
     """Every first-party function, and where the source names each one."""
 
     def __init__(self, sources: Mapping[str, tuple[ast.Module, bool]]) -> None:
-        self.modules = [_Module(name, tree) for name, (tree, _) in sorted(sources.items())]
+        self.modules = [
+            _Module(name, tree, package) for name, (tree, package) in sorted(sources.items())
+        ]
         self.by_name = {module.name: module for module in self.modules}
         self.defs: dict[str, list[_Def]] = {}
         self.classes: dict[str, _Class] = {}
         self.aliases: dict[str, str] = {}
         self.callers: dict[str, set[str]] = {}
         for module in self.modules:
-            self._bind_imports(module, sources[module.name][1])
+            self._bind_imports(module)
             self._collect(module, module.tree, module.name, "function")
+            self._drop_ambiguous(module)
         for module in self.modules:
             self._references(module, module.tree, module.name, module.name, None, {})
         for module in self.modules:
@@ -126,21 +165,19 @@ class _Program:
 
     # ── What is defined ───────────────────────────────────────────────────
 
-    def _bind_imports(self, module: _Module, is_package: bool) -> None:
-        for node in ast.walk(module.tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    top = alias.name.split(".")[0]
-                    self._bind(module, alias.asname or top, alias.name if alias.asname else top)
-            elif isinstance(node, ast.ImportFrom):
-                base = _import_base(node, module.name, is_package)
-                for alias in node.names if base else []:
-                    self._bind(module, alias.asname or alias.name, f"{base}.{alias.name}")
+    def _bind_imports(self, module: _Module) -> None:
+        """Module-level imports bind module-wide; one inside a function is that function's."""
+        for name, target in _imports(module.tree, module.name, module.is_package).items():
+            module.bindings[name] = target
+            module.imported.add(name)
+            self.aliases[f"{module.name}.{name}"] = target
 
-    def _bind(self, module: _Module, name: str, target: str) -> None:
-        module.bindings[name] = target
-        module.imported.add(name)
-        self.aliases[f"{module.name}.{name}"] = target
+    def _drop_ambiguous(self, module: _Module) -> None:
+        """A module-level name that is also assigned could be either thing: it names nothing."""
+        for name in _assigned(module.tree) & module.bindings.keys():
+            del module.bindings[name]
+            module.imported.discard(name)
+            self.aliases.pop(f"{module.name}.{name}", None)
 
     def _collect(self, module: _Module, node: ast.AST, prefix: str, kind: str) -> None:
         """Record the functions and classes under *node*, named as the complexity scan names them."""
@@ -169,6 +206,13 @@ class _Program:
 
     # ── Where each is named ───────────────────────────────────────────────
 
+    def _scope(self, module: _Module, fn: _Function, qualname: str) -> dict[str, str | None]:
+        """What each name bound in *fn* names there; None for a parameter or a local variable."""
+        imports = _imports(fn, module.name, module.is_package)
+        nested = {f.name: f"{qualname}.{f.name}" for f in _shallow(fn) if isinstance(f, _Function)}
+        hidden = _parameter_names(fn.args) | _assigned(fn) | (imports.keys() & nested.keys())
+        return {**imports, **nested, **dict.fromkeys(hidden)}
+
     def _references(
         self,
         module: _Module,
@@ -176,21 +220,21 @@ class _Program:
         prefix: str,
         scope: str,
         cls: str | None,
-        local: dict[str, str],
+        local: dict[str, str | None],
     ) -> None:
         """Walk *node*; ``scope`` is the outermost function (or class, or module) doing the naming."""
         for child in ast.iter_child_nodes(node):
             if isinstance(child, _Function):
                 qualname = f"{prefix}.{child.name}"
-                inner = {
-                    **local,
-                    **{f.name: f"{qualname}.{f.name}" for f in _nested_functions(child)},
-                }
+                inner = {**local, **self._scope(module, child, qualname)}
                 outer = qualname if scope in self.classes or scope == module.name else scope
                 self._references(module, child, qualname, outer, cls, inner)
             elif isinstance(child, ast.ClassDef):
                 qualname = f"{prefix}.{child.name}"
                 self._references(module, child, qualname, qualname, qualname, local)
+            elif isinstance(child, ast.Lambda):
+                hidden = dict.fromkeys(_parameter_names(child.args))
+                self._references(module, child, prefix, scope, cls, {**local, **hidden})
             elif isinstance(child, ast.Name | ast.Attribute) and self._named(
                 module, child, scope, cls, local
             ):
@@ -204,7 +248,7 @@ class _Program:
         expr: ast.Name | ast.Attribute,
         scope: str,
         cls: str | None,
-        local: dict[str, str],
+        local: dict[str, str | None],
     ) -> bool:
         """Record the function *expr* names, if it names one. A store names nothing."""
         chain = _dotted(expr)
@@ -220,19 +264,19 @@ class _Program:
         return False
 
     def _lookup(
-        self, module: _Module, parts: list[str], cls: str | None, local: dict[str, str]
+        self, module: _Module, parts: list[str], cls: str | None, local: dict[str, str | None]
     ) -> str | None:
         head, rest = parts[0], parts[1:]
         if head in {"self", "cls"} and cls is not None:
             return self._method(cls, rest[0]) if len(rest) == 1 else None
-        if not rest and head in local:
-            return local[head]
-        if head not in module.bindings:
+        # The nearest scope that binds the name decides; a local variable ends the search.
+        bound = local[head] if head in local else module.bindings.get(head)
+        if bound is None:
             return None
-        dotted = self._canonical(".".join([module.bindings[head], *rest]))
+        dotted = self._canonical(".".join([bound, *rest]))
         owner, _, attribute = dotted.rpartition(".")
         found = dotted if dotted in self.defs else self._method(owner, attribute)
-        if found is not None:
+        if found is not None and head not in local:
             module.used.add(head)
         return found
 

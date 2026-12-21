@@ -684,3 +684,20 @@ def test_no_shape_is_inferred_from_a_snapshot_that_has_none() -> None:
         "relieved": [],
     }
     assert "What this change adds" not in render_report(report(old, new))
+
+
+def test_nothing_is_called_new_unless_the_base_lists_what_it_had() -> None:
+    modules = {"pkg.lone": {"importers": 1, "importer": "pkg.main"}}
+    old = _shaped({"pkg.work": {"callers": 2}}, modules)
+    new = _shaped({"pkg.work": {"callers": 2}, "pkg._step": _helper("pkg.work")}, modules)
+
+    # A base that lists functions but no modules: pkg.lone is not new, only unlisted.
+    del old["modules"]
+    partial = shape_changes(old, new)
+    assert [row["target"] for row in partial["single_caller"]] == ["pkg._step"]
+    assert partial["single_importer"] == []
+    # A different source root is a different thing measured: no additions are claimed.
+    moved = deepcopy(new)
+    moved["measurement"]["scope"] = {"source_root": "lib/pkg"}
+    assert shape_changes(_shaped({}, {}), moved)["new_functions"] == 0
+    assert shape_changes(_shaped({}, {}), moved)["single_importer"] == []

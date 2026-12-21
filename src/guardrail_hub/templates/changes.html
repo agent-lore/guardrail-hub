@@ -64,6 +64,7 @@
 <tbody>{% for row in shape.single_caller %}<tr><td>function with one caller</td><td><code>{{ row.target }}</code></td><td><code>{{ row.caller }}</code></td><td>{{ row.params }}</td></tr>{% endfor %}
 {% for name in shape.forwarding %}<tr><td>function that only forwards</td><td><code>{{ name }}</code></td><td></td><td></td></tr>{% endfor %}
 {% for row in shape.single_importer %}<tr><td>module with one importer</td><td><code>{{ row.target }}</code></td><td><code>{{ row.importer }}</code></td><td></td></tr>{% endfor %}</tbody></table>
+{% if shape.widest %}<p>Longest parameter list among the {{ shape.new_functions }} new function{{ "" if shape.new_functions == 1 else "s" }}: {{ shape.widest.params }}, on <code>{{ shape.widest.target }}</code>.</p>{% endif %}
 </section>
 {% endif %}
 <section class="panel"><h2>Policy and budget decisions</h2>
