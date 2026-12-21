@@ -18,6 +18,7 @@ from scripts.quality import (
     policy_errors,
     render_report,
     report,
+    seam_module_of,
     shape_changes,
     suggested_limit,
     violations,
@@ -682,3 +683,74 @@ def test_no_shape_is_inferred_from_a_snapshot_that_has_none() -> None:
         "relieved": [],
     }
     assert "What this change adds" not in render_report(report(old, new))
+
+
+# --- [seams.modules]: a module that spans several files ----------------------- #
+def _seams(table: object) -> dict:
+    return policy_config({"seams": table})
+
+
+def test_a_declared_module_holds_its_files_and_everything_under_a_package() -> None:
+    declared = {"search": ["pkg.search", "pkg._search_index"], "store": ["pkg.store"]}
+
+    assert seam_module_of("pkg.search", declared) == "search"
+    assert seam_module_of("pkg.search.rank", declared) == "search"  # under the package
+    assert seam_module_of("pkg._search_index", declared) == "search"
+    assert (
+        seam_module_of("pkg.searching", declared) is None
+    )  # a prefix of the name, not of the path
+    assert seam_module_of("pkg.other", declared) is None
+    assert seam_module_of("pkg.search", {}) is None
+    assert seam_module_of("pkg.search", {"bad": "pkg.search"}) is None  # malformed: not a list
+
+
+def test_a_valid_seams_table_is_no_policy_error() -> None:
+    config = _seams({"modules": {"search": ["pkg.search", "pkg._index"], "store": ["pkg.store"]}})
+
+    assert config["seam_modules"] == {
+        "search": ["pkg.search", "pkg._index"],
+        "store": ["pkg.store"],
+    }
+    assert policy_errors(config) == []
+    assert policy_errors(policy_config({})) == []  # no [seams] at all
+
+
+def test_a_file_claimed_by_two_declared_modules_is_an_error_that_names_both() -> None:
+    same = _seams({"modules": {"a": ["pkg.search"], "b": ["pkg.search"]}})
+    nested = _seams({"modules": {"a": ["pkg.search"], "b": ["pkg.search.rank"]}})
+
+    assert policy_errors(same) == ["pkg.search is in two [seams.modules] entries: a and b"]
+    assert policy_errors(nested) == ["pkg.search.rank is in two [seams.modules] entries: a and b"]
+    # The same file twice in one module is clumsy, not a conflict.
+    assert policy_errors(_seams({"modules": {"a": ["pkg.search", "pkg.search.rank"]}})) == []
+
+
+def test_a_malformed_seams_table_says_what_is_wrong() -> None:
+    assert policy_errors(_seams({"module": {}})) == ["Unknown [seams] settings: ['module']"]
+    assert policy_errors(_seams({"modules": ["pkg.a"]})) == [
+        "[seams.modules] must be a table: name = [dotted module names]"
+    ]
+    for entry in ("pkg.a", [], ["pkg.a", 3], [""]):
+        assert policy_errors(_seams({"modules": {"search": entry}})) == [
+            "[seams.modules] search must list its files as dotted module names"
+        ], entry
+    assert policy_errors(_seams("on")) == ["Unknown [seams] settings: ['']"]
+
+
+def test_declaring_a_module_shows_in_the_report_as_a_configuration_change() -> None:
+    old, new = snapshot(), snapshot()
+    new["review"] = policy_config({"seams": {"modules": {"search": ["pkg.search", "pkg._index"]}}})
+    new["seams"] = {"module_errors": ["[seams.modules] search: pkg._index matches no source file"]}
+
+    result = report(old, new)
+
+    assert {
+        "key": "seam_modules",
+        "before": {},
+        "after": {"search": ["pkg.search", "pkg._index"]},
+    } in (result["configuration"])
+    assert "[seams.modules] search: pkg._index matches no source file" in result["warnings"]
+    assert "Policy/configuration seam_modules" in render_report(result)
+    # A base measured before the setting existed declares none: no change to report.
+    del old["review"]["seam_modules"]
+    assert "seam_modules" not in [row["key"] for row in report(old, snapshot())["configuration"]]

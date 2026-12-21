@@ -268,6 +268,8 @@ def policy_payload(tip: Mapping[str, Any]) -> Payload:
         "gates": {gate: bool(review.get(gate)) for gate in GATES},
         "budgets": budget_rows(tip),
         "exceptions": len(review.get("exceptions", []) or []),
+        # Files declared as one module: private names shared among them are internal.
+        "seam_modules": dict(review.get("seam_modules") or {}),
     }
 
 

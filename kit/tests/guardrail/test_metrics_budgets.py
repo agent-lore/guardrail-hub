@@ -75,6 +75,12 @@ def test_policy_configuration(metrics: dict) -> None:
     assert not policy_errors(metrics["review"]), "\n".join(policy_errors(metrics["review"]))
 
 
+def test_declared_multi_file_modules_name_real_files(metrics: dict) -> None:
+    """A ``[seams.modules]`` entry that matches no file exempts nothing: fix the name."""
+    errors = metrics["seams"]["module_errors"]
+    assert not errors, "\n".join(errors)
+
+
 def test_entity_invariants(metrics: dict) -> None:
     broken = [r for r in violations(metrics) if r["policy"] == "invariant"]
     assert not broken, f"Architectural invariants breached: {broken}"

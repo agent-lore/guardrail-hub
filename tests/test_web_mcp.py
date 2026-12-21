@@ -542,6 +542,7 @@ async def test_policy_names_the_thresholds_gates_and_kit_state(hub: Hub) -> None
         {"key": "component_cycles", "limit": 0, "actual": 0, "state": "ok", "policy": "invariant"}
     ]
     assert policy["exceptions"] == 1
+    assert policy["seam_modules"] == {}  # the fixture declares no multi-file module
     assert policy["kit"]["canonical"]
     assert policy["kit"]["drifted_files"]  # the fixture repo never had the kit applied
     assert policy["kit"]["read_from"] == {

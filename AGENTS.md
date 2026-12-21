@@ -218,7 +218,9 @@ what `[review]` enables: new or worsened over-threshold functions/modules, and
 new cross-component dependencies (`enforce_new_edges`).
 `[budgets]` holds ratchets: repository-wide counts that no per-entity check
 covers (cycles, private reaches across seams), set to today's count and
-lowered as it falls. **Never declare there what `[review]` judges per
+lowered as it falls. A module that spans several files is declared in
+`[seams.modules]`, so the private names its files share are not counted as
+reaches; never make an internal name public to move that count. **Never declare there what `[review]` judges per
 function, module or dependency** (a count of those ignores the exception
 files, and every PR that moved it would edit the same line).
 Never silently bypass checks or automatically raise budgets. See

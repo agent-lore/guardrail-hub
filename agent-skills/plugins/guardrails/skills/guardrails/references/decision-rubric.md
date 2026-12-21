@@ -36,6 +36,19 @@ Run `make metrics-diff` and read **What this change adds** (`kit-commands.md`). 
 
 Quote the section in the pull request (`pull-requests.md`), so the reviewer sees what you saw.
 
+## A module in several files
+
+A deep module can be more than one file: the interface callers import, and private files behind it. The kit counts a private name imported from another file as a reach across a seam unless the files are declared as one module:
+
+```toml
+[seams.modules]
+retrieval = ["pkg.retrieval", "pkg._retrieval_index"]
+```
+
+Declare one when the files are read together, change together, and callers import only one of them. The report then lists the shared names as internal and stops counting them; anything outside reaching in still counts. Do not declare one to hide a reach between two things that have separate callers, and never reach for it to quiet a test: `tests_private_imports` has no exemption, because a test on a private name breaks when nothing a caller sees has changed.
+
+A declaration is a policy change a reviewer must see. Put it in the pull request description with the reason.
+
 ## Signals to accept
 
 Keep the code together, and record why, when:

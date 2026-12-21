@@ -14,6 +14,13 @@ Both counts are optional ``[budgets]`` ratchets (``cross_module_private_refs``,
 ``tests_private_imports``). Python-only: cpp instances report a zeroed section
 (underscore privacy is not a C++ convention). Dunders are never private here,
 and same-module access never counts — the scan targets *cross-seam* reaches.
+
+A module may span several files. ``[seams.modules]`` in architecture.toml names
+the files that form one, and a private name shared among them is internal: it
+is reported (``internal_private_refs``) and not counted. Anything outside the
+declared module reaching in still counts, and so does every test: a test that
+imports a private name breaks on a refactor that changes no behaviour, whichever
+module it belongs to.
 """
 
 from __future__ import annotations
@@ -23,7 +30,8 @@ import pathlib
 from collections import Counter
 from typing import Any
 
-from tests.guardrail._common import LANGUAGE, REPO_ROOT, module_paths
+from scripts.quality import seam_module_of
+from tests.guardrail._common import LANGUAGE, REPO_ROOT, load_architecture, module_paths
 
 DETAIL_CAP = 30
 
@@ -225,10 +233,55 @@ def _test_files() -> list[pathlib.Path]:
     )
 
 
+def _owner(target: str, internal: set[str]) -> str:
+    """The module a private target lives in: its longest dotted prefix that is one."""
+    parts = target.split(".")
+    for end in range(len(parts), 0, -1):
+        if ".".join(parts[:end]) in internal:
+            return ".".join(parts[:end])
+    return target
+
+
+def split_by_declared_module(
+    pairs: Counter[tuple[str, str]], internal: set[str], declared: dict
+) -> tuple[Counter[tuple[str, str]], Counter[tuple[str, str]]]:
+    """(reaches across a seam, private names shared inside one declared module).
+
+    A pair is ``(importing module, private target)``. It is internal when both
+    ends are files of the same ``[seams.modules]`` entry; the second counter's
+    importer is prefixed with that entry's name.
+    """
+    crossing: Counter[tuple[str, str]] = Counter()
+    shared: Counter[tuple[str, str]] = Counter()
+    for (importer, target), count in pairs.items():
+        name = seam_module_of(importer, declared)
+        if name is not None and name == seam_module_of(_owner(target, internal), declared):
+            shared[(f"{name}: {importer}", target)] += count
+        else:
+            crossing[(importer, target)] += count
+    return crossing, shared
+
+
+def declaration_errors(internal: set[str], declared: dict) -> list[str]:
+    """A ``[seams.modules]`` entry that names no source file is a typo, not an exemption."""
+    if not isinstance(declared, dict):
+        return []
+    return [
+        f"[seams.modules] {name}: {prefix} matches no source file"
+        for name, prefixes in sorted(declared.items())
+        for prefix in (prefixes if isinstance(prefixes, list) else [])
+        if isinstance(prefix, str)
+        and not any(m == prefix or m.startswith(prefix + ".") for m in internal)
+    ]
+
+
 def seams_metrics() -> dict[str, Any]:
     zeroed = {
         "cross_module_private_refs": 0,
         "cross_module_private_detail": [],
+        "internal_private_refs": 0,
+        "internal_private_detail": [],
+        "module_errors": [],
         "tests_private_imports": 0,
         "tests_private_detail": [],
     }
@@ -236,6 +289,8 @@ def seams_metrics() -> dict[str, Any]:
         return zeroed
 
     internal = set(module_paths())
+    seams = load_architecture().get("seams", {})
+    declared = seams.get("modules", {}) if isinstance(seams, dict) else {}
     src_pairs: Counter[tuple[str, str]] = Counter()
     for module, paths in sorted(module_paths().items()):
         for path in paths:
@@ -252,9 +307,13 @@ def seams_metrics() -> dict[str, Any]:
         for target, n in counts.items():
             test_pairs[(label, target)] += n
 
+    src_pairs, shared = split_by_declared_module(src_pairs, internal, declared)
     return {
         "cross_module_private_refs": sum(src_pairs.values()),
         "cross_module_private_detail": _details(src_pairs),
+        "internal_private_refs": sum(shared.values()),
+        "internal_private_detail": _details(shared),
+        "module_errors": declaration_errors(internal, declared),
         "tests_private_imports": sum(test_pairs.values()),
         "tests_private_detail": _details(test_pairs),
     }

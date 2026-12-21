@@ -248,6 +248,62 @@ def test_seams_metrics_zeroed_for_non_python(monkeypatch: pytest.MonkeyPatch) ->
     assert pa.seams_metrics() == {
         "cross_module_private_refs": 0,
         "cross_module_private_detail": [],
+        "internal_private_refs": 0,
+        "internal_private_detail": [],
+        "module_errors": [],
         "tests_private_imports": 0,
         "tests_private_detail": [],
     }
+
+
+# --- a module that spans several files ([seams.modules]) --------------------- #
+SEARCH = {"search": ["pkg.sub", "pkg._util"]}  # pkg.sub is a package: it covers pkg.sub.deep
+
+
+def _split(pairs: dict[tuple[str, str], int], declared: dict) -> tuple[dict, dict]:
+    crossing, shared = pa.split_by_declared_module(Counter(pairs), INTERNAL, declared)
+    return dict(crossing), dict(shared)
+
+
+def test_a_private_name_shared_inside_a_declared_module_is_not_a_reach() -> None:
+    pairs = {
+        ("pkg.sub", "pkg._util._secret"): 2,  # two files of the declared module
+        ("pkg.sub.deep", "pkg.sub._Store"): 1,  # the package covers its submodules
+        ("pkg.a", "pkg._util._secret"): 1,  # an outsider reaching in still counts
+        ("pkg.sub", "pkg.b._helper"): 1,  # the module reaching out still counts
+    }
+
+    crossing, shared = _split(pairs, SEARCH)
+
+    assert crossing == {("pkg.a", "pkg._util._secret"): 1, ("pkg.sub", "pkg.b._helper"): 1}
+    assert shared == {
+        ("search: pkg.sub", "pkg._util._secret"): 2,
+        ("search: pkg.sub.deep", "pkg.sub._Store"): 1,
+    }
+
+
+def test_without_a_declaration_every_file_is_a_module_as_before() -> None:
+    pairs = {("pkg.sub", "pkg._util._secret"): 2}
+
+    assert _split(pairs, {}) == (pairs, {})
+    assert _split(pairs, {"other": ["pkg.a", "pkg.b"]}) == (pairs, {})
+    # Two declared modules do not share privates with each other.
+    assert _split(pairs, {"one": ["pkg.sub"], "two": ["pkg._util"]}) == (pairs, {})
+
+
+def test_a_private_module_is_owned_by_itself_and_a_private_attribute_by_its_file() -> None:
+    declared = {"util": ["pkg._util", "pkg.a"]}
+
+    # `from pkg import _util` in pkg.a: the target is the private file itself.
+    assert _split({("pkg.a", "pkg._util"): 1}, declared)[0] == {}
+    # `server._emit` on an annotated instance: owned by pkg.server, which is outside.
+    assert _split({("pkg.a", "pkg.server.Server._emit"): 1}, declared)[1] == {}
+
+
+def test_a_declaration_that_names_no_file_is_reported_not_silently_empty() -> None:
+    declared = {"search": ["pkg.sub", "pkg.serch_index"], "broken": "pkg.a"}
+
+    assert pa.declaration_errors(INTERNAL, declared) == [
+        "[seams.modules] search: pkg.serch_index matches no source file"
+    ]
+    assert pa.declaration_errors(INTERNAL, SEARCH) == []

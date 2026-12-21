@@ -128,6 +128,53 @@ def merge_exception_files(architecture: dict, files: dict[str, str]) -> dict:
     return {**architecture, "exceptions": merged} if files else architecture
 
 
+def seam_module_of(module: str, declared: dict) -> str | None:
+    """The declared multi-file module that holds ``module`` (None: it is one on its own).
+
+    ``[seams.modules]`` names the files that form one module, as dotted names;
+    a package name covers everything under it.
+    """
+    if not isinstance(declared, dict):
+        return None
+    for name, prefixes in sorted(declared.items()):
+        for prefix in prefixes if isinstance(prefixes, list) else []:
+            if isinstance(prefix, str) and (module == prefix or module.startswith(prefix + ".")):
+                return name
+    return None
+
+
+def _seam_errors(config: dict) -> list[str]:
+    """What is wrong with ``[seams]``: an unknown setting, a malformed entry, a file claimed twice."""
+    errors = []
+    if config.get("unknown_seam_settings"):
+        errors.append(f"Unknown [seams] settings: {config['unknown_seam_settings']}")
+    declared = config.get("seam_modules", {})
+    if not isinstance(declared, dict):
+        return [*errors, "[seams.modules] must be a table: name = [dotted module names]"]
+    owner: dict[str, str] = {}
+    for name, prefixes in sorted(declared.items()):
+        if (
+            not isinstance(prefixes, list)
+            or not prefixes
+            or not all(isinstance(prefix, str) and prefix for prefix in prefixes)
+        ):
+            errors.append(f"[seams.modules] {name} must list its files as dotted module names")
+            continue
+        for prefix in prefixes:
+            for other, claimed_by in owner.items():
+                nested = (
+                    prefix == other
+                    or prefix.startswith(other + ".")
+                    or other.startswith(prefix + ".")
+                )
+                if nested and claimed_by != name:
+                    errors.append(
+                        f"{prefix} is in two [seams.modules] entries: {claimed_by} and {name}"
+                    )
+            owner[prefix] = name
+    return errors
+
+
 def edge_name(edge: dict) -> str:
     return f"{edge['source']} -> {edge['target']}"
 
@@ -139,8 +186,12 @@ def policy_mode(config: dict, key: str) -> str:
 
 def policy_config(architecture: dict) -> dict:
     review = architecture.get("review", {})
+    seams = architecture.get("seams", {})
+    seams = seams if isinstance(seams, dict) else {"": seams}
     return {
         "unknown_settings": sorted(set(review) - set(ENTITY_LIMITS) - set(_ENFORCEMENT)),
+        "unknown_seam_settings": sorted(set(seams) - {"modules"}),
+        "seam_modules": seams.get("modules", {}),
         "budgets": architecture.get("budgets", {}),
         "policies": architecture.get("policies", {}),
         "limits": {key: review.get(key, value) for key, value in ENTITY_LIMITS.items()},
@@ -206,7 +257,7 @@ def policy_errors(config: dict) -> list[str]:
         for field in ("reason", "review"):
             if not isinstance(exc.get(field), str) or not exc[field].strip():
                 errors.append(f"Exception {identity} needs {field}")
-    return errors
+    return errors + _seam_errors(config)
 
 
 def _exceptions(config: dict) -> dict[tuple, dict]:
@@ -527,8 +578,10 @@ def dependency_diagram(old: dict, new: dict) -> str:
 
 def _configuration_changes(old: dict, new: dict) -> list[dict]:
     rows = []
-    for field in ("budgets", "policies", "limits", "exceptions", *_ENFORCEMENT):
+    for field in ("budgets", "policies", "limits", "exceptions", "seam_modules", *_ENFORCEMENT):
         a, b = old.get("review", {}).get(field), new.get("review", {}).get(field)
+        if field == "seam_modules":  # a snapshot from before kit 1.9.0 declares none
+            a, b = a or {}, b or {}
         if a != b:
             rows.append({"key": field, "before": a, "after": b})
     return rows
@@ -602,6 +655,7 @@ def report(old: dict, new: dict) -> dict:
         f"Review removing exception {e['metric']} for {e['target']}." for e in retired
     )
     warnings.extend(threshold_warnings(config))
+    warnings.extend(new.get("seams", {}).get("module_errors", []))
     # A snapshot measured by an older kit may still carry a count for a key
     # that is no longer a budget: it is not one, whatever was stored.
     actuals = {
