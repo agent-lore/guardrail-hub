@@ -466,6 +466,39 @@ def test_a_removed_ceiling_declared_invariant_blocks_with_the_way_out() -> None:
     assert "delete it from [budgets] and [policies]" in render_report(result)
 
 
+def test_the_counts_review_judges_per_entity_are_no_longer_budgets() -> None:
+    replaced_by = {
+        "functions_over_10": "function_complexity",
+        "functions_over_75_lines": "function_length",
+        "modules_over_800_lines": "module_lines",
+        "cross_component_edges": "component_edge",
+    }
+    new = snapshot(3)
+    new["review"] = policy_config({"budgets": dict.fromkeys(replaced_by, 40)})
+    new["review"]["actuals"] = dict.fromkeys(replaced_by, 12)  # as kit 1.9.0 measured them
+
+    result = report(snapshot(3), new)
+    warnings = "\n".join(result["warnings"])
+
+    assert not policy_errors(new["review"])  # an older config still measures
+    assert not result["blocked"] and result["suggestions"] == []  # never "lower it to 12"
+    assert {row["state"] for row in result["budgets"]} == {"unmeasured"}
+    for key, metric in replaced_by.items():
+        assert f"Budget {key} was removed in kit 1.9.1" in warnings, key
+        assert f"[review] {metric} judges each" in warnings, key
+    assert "judges each new dependency in the pull request that adds it" in warnings
+    # What is left has no per-entity check: nothing an exception file could name.
+    assert set(BUDGET_ACTUALS) == {
+        "complexity_p90",
+        "component_cycles",
+        "cross_component_module_edges",
+        "cross_module_private_refs",
+        "module_cycles",
+        "tests_private_imports",
+        "tier_skipping_edges",
+    }
+
+
 def test_a_custom_threshold_warns_that_the_summary_counts_ignore_it() -> None:
     new = snapshot(3)
     new["review"] = policy_config({"review": {"function_complexity": 15}})

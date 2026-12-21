@@ -28,6 +28,7 @@ _METRICS_TEMPLATE: dict[str, Any] = {
         },
         "component_cycles": [],
         "cross_component_edges": 5,
+        "cross_component_module_edges": 5,
         "module_cycle_count": 0,
         "module_cycles": [],
         "tier_skipping": [],
@@ -93,9 +94,9 @@ Entrypoints = ["Web"]
 Core = ["Core"]
 
 [budgets]
-cross_component_edges = 5
+cross_component_module_edges = 5
 component_cycles = 0
-modules_over_800_lines = 0
+module_cycles = 0
 """
 
 

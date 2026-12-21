@@ -220,9 +220,10 @@ new cross-component dependencies (`enforce_new_edges`).
 covers (cycles, private reaches across seams), set to today's count and
 lowered as it falls. A module that spans several files is declared in
 `[seams.modules]`, so the private names its files share are not counted as
-reaches; never make an internal name public to move that count. **Never declare there what `[review]` judges per
-function, module or dependency** (a count of those ignores the exception
-files, and every PR that moved it would edit the same line).
+reaches; never make an internal name public to move that count. **What `[review]` judges per function, module or dependency is not a
+budget** (a count of those ignores the exception files, and every PR that
+moved it would edit the same line): the kit removed those keys in 1.9.1, as it
+removed the ceilings in 1.7.5, and says what to delete where one is declared.
 Never silently bypass checks or automatically raise budgets. See
 `docs/quality-guide.md` for configuration, comparison, and evidence contracts.
 

@@ -118,6 +118,8 @@ class BudgetStatus:
     headroom: int | None
     level: BudgetLevel
     policy: str = "review"
+    # What to do about a key the kit removed, in the kit's words ("" otherwise).
+    note: str = ""
 
 
 @dataclass(frozen=True)

@@ -538,9 +538,15 @@ async def test_policy_names_the_thresholds_gates_and_kit_state(hub: Hub) -> None
         "module_lines": 800,
     }
     assert set(policy["gates"]) == {"enforce_new", "enforce_worsened", "enforce_new_edges"}
-    assert policy["budgets"] == [
-        {"key": "component_cycles", "limit": 0, "actual": 0, "state": "ok", "policy": "invariant"}
-    ]
+    (budget,) = policy["budgets"]
+    assert budget == {
+        "key": "component_cycles",
+        "limit": 0,
+        "actual": 0,
+        "state": "ok",
+        "policy": "invariant",
+        "note": "",  # says what to delete when the kit has removed the key
+    }
     assert policy["exceptions"] == 1
     assert policy["seam_modules"] == {}  # the fixture declares no multi-file module
     assert policy["kit"]["canonical"]

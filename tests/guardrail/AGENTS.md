@@ -190,15 +190,20 @@ counted, while anything outside reaching in still counts and tests always do.
 Do not make an internal name public, or fold files together, to move the count.
 See `docs/quality-guide.md`.
 
-Do not declare what `[review]` already judges one entity at a time. A count
-such as `functions_over_10 = 46` or `cross_component_edges = 46` is a second
-copy of those findings: it ignores the exception files that accept one of
-them, and every PR that adds an accepted one must edit the same line, so
-parallel PRs conflict. A new over-threshold function or module, a worsened
+What `[review]` already judges one entity at a time is not a budget. A count
+such as `functions_over_10 = 46` or `cross_component_edges = 46` was a second
+copy of those findings: it ignored the exception files that accept one of
+them, and every PR that added an accepted one had to edit the same line, so
+parallel PRs conflicted. A new over-threshold function or module, a worsened
 one, or a new cross-component dependency is a finding in the PR that
-introduces it, whatever the total was. The ceilings over the largest function
-or module (`max_module_lines`, `max_function_complexity`) were removed in kit
-1.7.5 for the same reason: delete them from `[budgets]` and `[policies]`.
+introduces it, whatever the total was. Those counts (`functions_over_10`,
+`functions_over_75_lines`, `modules_over_800_lines`, `cross_component_edges`)
+were removed as budget keys in kit 1.9.1, and the ceilings over the largest
+function or module (`max_module_lines`, `max_function_complexity`) in kit
+1.7.5: delete them from `[budgets]` and `[policies]`. The keys that remain are
+the cycle counts, the two private-reach counts, `cross_component_module_edges`
+(an existing dependency deepening, which no per-entity check sees),
+`tier_skipping_edges` and `complexity_p90`.
 
 Accept a finding by adding **one file** under `docs/architecture-exceptions/`
 (any name, `.toml`): `metric`, `target`, `reason`, `review`, plus `limit` for

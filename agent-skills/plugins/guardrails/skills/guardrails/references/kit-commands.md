@@ -92,7 +92,7 @@ Things that surprise people:
 | A component has no `[component_docs]` line | Add one line describing the component |
 | A layering or cycle contract fails | Fix the import. This is an invariant, not a review finding |
 | A budget fails | An invariant count (cycles, private reaches across modules) went up. Fix the code, or stop and ask: raising a budget is a person's decision |
-| `Budget max_module_lines was removed in kit 1.7.5` | Delete the key from `[budgets]` and `[policies]`. Each module over the threshold is a finding of its own: decide it like any other, and move a comment that explained why a module stays whole into that module's exception file |
+| `Budget <key> was removed in kit 1.7.5` or `1.9.1` (`max_module_lines`, `functions_over_10`, `cross_component_edges` and their like) | Delete the key from `[budgets]` and `[policies]`; this is the one budget edit that needs no decision. Each function, module or dependency is a finding of its own: decide it like any other, and move a comment that explained why a module stays whole into that module's exception file |
 
 A new module belongs to a component: add it to `[components]` in `docs/architecture.toml`, and to the import-linter lists in `pyproject.toml` if the repo keeps them.
 

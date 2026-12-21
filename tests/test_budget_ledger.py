@@ -21,6 +21,8 @@ def _commit_budgets(repo: Path, budgets: str, subdir: str = "", message: str = "
 
 
 def test_ledger_records_raises_lowers_adds_and_removals(tmp_path: Path) -> None:
+    # The ledger reads what a repo declared at the time: keys the kit has since
+    # removed (cross_component_edges, max_module_lines) still have a history.
     repo = make_repo(tmp_path)  # baseline architecture.toml from the fixture
     _commit_budgets(repo, "cross_component_edges = 7\nmodule_cycles = 0")
     _commit_budgets(repo, "cross_component_edges = 9\nmodule_cycles = 0")  # raise
@@ -46,16 +48,17 @@ def test_first_snapshot_is_baseline_not_events(tmp_path: Path) -> None:
 
 def test_malformed_snapshot_is_skipped(tmp_path: Path) -> None:
     repo = make_repo(tmp_path)
-    _commit_budgets(repo, "cross_component_edges = 7")
+    _commit_budgets(repo, "cross_component_module_edges = 7")
     (repo / "docs" / "architecture.toml").write_text("not [ valid toml", encoding="utf-8")
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "broken", "--no-verify")
-    _commit_budgets(repo, "cross_component_edges = 9")
+    _commit_budgets(repo, "cross_component_module_edges = 9")
 
     events = mine_ledger(RepoEntry(name="fixture", path=repo), "main")
 
     # baseline(5)->7 then 7->9; the malformed middle commit is skipped, not a break
-    assert [(e.old, e.new) for e in events if e.key == "cross_component_edges"] == [(5, 7), (7, 9)]
+    changes = [(e.old, e.new) for e in events if e.key == "cross_component_module_edges"]
+    assert changes == [(5, 7), (7, 9)]
 
 
 def test_subdir_entry_mines_under_subdir(tmp_path: Path) -> None:

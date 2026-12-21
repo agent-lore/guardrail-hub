@@ -70,6 +70,7 @@ def budget_statuses(
                 headroom=None if actual is None else raw - actual,
                 level=_level(raw, actual),
                 policy=engine().policy_mode(config, key),
+                note=engine().removed_budget_note(key) or "",
             )
         )
     return tuple(statuses)

@@ -65,7 +65,7 @@ def test_repo_detail(client: TestClient) -> None:
 
     assert response.status_code == 200
     assert "Budgets" in response.text
-    assert "cross_component_edges" in response.text
+    assert "cross_component_module_edges" in response.text
     assert "Kit drift" in response.text
 
 

@@ -178,6 +178,20 @@ exceptions, and it was raised whenever any of them grew. Delete the keys from
 `[budgets]` and `[policies]`; the report and the kit's own tests say so until
 they are gone.
 
+The counts of what `[review]` judges one at a time (`functions_over_10`,
+`functions_over_75_lines`, `modules_over_800_lines`, `cross_component_edges`)
+were removed as budget keys in kit 1.9.1, for the same reason and with the
+same message. The numbers themselves are still measured and charted; they are
+no longer something a repo can pin. The budget keys that remain:
+
+| Key | Why it is a budget |
+|---|---|
+| `component_cycles`, `module_cycles` | A cycle belongs to no one function or module; invariants by default |
+| `cross_module_private_refs`, `tests_private_imports` | Private reaches across seams, counted for the repository |
+| `cross_component_module_edges` | An existing dependency deepening: `[review]` sees a dependency appear, never grow |
+| `tier_skipping_edges` | A property of the whole component graph |
+| `complexity_p90` | A statistic over every function, not a count of offenders |
+
 The summary counts with a threshold in their name (`functions_over_10`,
 `functions_over_75_lines`, `modules_over_800_lines`) and the trend charts count
 at the default thresholds whatever `[review]` sets. Findings use the configured
@@ -197,9 +211,9 @@ configured dependency restrictions; C++ enforces downward direction directly.
    fails until they are gone) and switch the Makefile and CI wiring to
    `scripts/measure.py` (`guardrail-hub apply` prints the current snippets).
 3. Review policy classifications, measurement scope, and existing exceptions.
-   Move counts that `[review]` judges per entity out of `[budgets]`, delete the
-   removed ceilings (kit 1.7.5), and move rationale comments into exception
-   files: one per module or function they explain.
+   Delete the budget keys the kit removed: the ceilings (kit 1.7.5) and the
+   counts `[review]` judges per entity (kit 1.9.1). Move rationale comments
+   into exception files: one per module or function they explain.
 4. Enable `enforce_new`, `enforce_worsened`, and/or `enforce_new_edges` if these
    review findings must block PRs until addressed or explicitly excepted.
 5. In PR CI, measure both sides and compare them:

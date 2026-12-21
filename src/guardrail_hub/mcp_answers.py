@@ -284,6 +284,7 @@ def budget_rows(tip: Mapping[str, Any]) -> list[Payload]:
             "actual": status.actual,
             "state": status.level,
             "policy": status.policy,
+            "note": status.note,
         }
         for status in budget_statuses(declared, tip)
     ]
