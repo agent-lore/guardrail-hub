@@ -515,18 +515,21 @@ def shape_changes(old: dict, new: dict, changes: list[dict] | None = None) -> di
     parameter list. ``relieved`` pairs each finding in ``changes`` that got
     smaller with the new helpers only its target uses: the number moved, and
     this is where the code went. A moved or renamed function counts as new, as
-    it does for a finding. Nothing here blocks, and nothing is inferred when
-    either revision lacks the detail.
+    it does for a finding. Nothing here blocks. Nothing is called new unless
+    the base lists what it had: functions and modules are checked separately,
+    and two revisions measured over different scopes are not compared at all.
     """
-    before, after = old.get("functions"), new.get("functions")
-    known = isinstance(before, dict) and isinstance(after, dict) and "shape" in new
-    added = {n: s for n, s in sorted(after.items()) if n not in before} if known else {}
+
+    def added_to(section: str) -> dict:
+        before, after = old.get(section), new.get(section)
+        listed = isinstance(before, dict) and isinstance(after, dict)
+        if not (listed and "shape" in new and comparable(old, new)):
+            return {}
+        return {name: stats for name, stats in sorted(after.items()) if name not in before}
+
+    added = added_to("functions")
     helpers = {name: stats for name, stats in added.items() if stats.get("callers") == 1}
-    modules = {
-        name: stats
-        for name, stats in sorted(new.get("modules", {}).items())
-        if known and name not in old.get("modules", {}) and stats.get("importers") == 1
-    }
+    modules = {n: s for n, s in added_to("modules").items() if s.get("importers") == 1}
     measured = [(stats["params"], name) for name, stats in added.items() if "params" in stats]
     most = max((params for params, _ in measured), default=0)
     return {
