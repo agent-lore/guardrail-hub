@@ -74,7 +74,7 @@ From kit 1.7.4, `make metrics-diff` suggests lowering a limit only when the valu
 | State | Meaning | What to do |
 |---|---|---|
 | `ok` | value between 75% and 90% of the limit | Nothing |
-| `near_limit` | value at 90% of the limit or more | Nothing yet. The next growth reopens the decision |
+| `near_limit` | value at 90% of the limit or more | Nothing yet: an early warning. The value stays accepted up to and including the limit; only growth past it reopens the decision |
 | `lapsed` | value above the limit | The finding is unaccepted again. Decide again from the start: has the code changed character, or only grown the way the reason expected? Refactor, or raise the limit and restate the reason |
 | `unused_headroom` | value at 75% of the limit or less | Lower the limit towards today's value × 1.15, to keep the gain |
 | `retired` | the target is gone, or back under its threshold | Delete the file |

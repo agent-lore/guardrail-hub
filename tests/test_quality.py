@@ -105,9 +105,24 @@ def test_lowering_is_suggested_only_when_the_headroom_is_unused() -> None:
     assert tight == []
 
 
+def test_a_limit_is_never_suggested_as_its_own_replacement() -> None:
+    # 3 against a limit of 4 is exactly 75%, and no whole limit puts 3 strictly
+    # between the two marks, so there is nothing lower to suggest.
+    assert suggested_limit(3) == 4
+    assert exception_state(3, 4, 2) is None
+    assert exception_state(3, 5, 2) == "unused_headroom"  # 4 is lower, and then quiet
+
+    old, new = snapshot(3), _accepted(3, 4)
+    for side in (old, new):
+        side["review"]["limits"]["function_complexity"] = 2
+
+    assert report(old, new)["suggestions"] == []
+
+
 def test_the_suggested_limit_is_one_nobody_would_then_ask_to_change() -> None:
-    for value in range(11, 3000):
-        assert exception_state(value, suggested_limit(value), 10) is None, value
+    # From 1, not from the default thresholds: a repo may set a lower one.
+    for value in range(1, 3000):
+        assert exception_state(value, suggested_limit(value), 0) is None, value
     assert (suggested_limit(12), suggested_limit(14), suggested_limit(318)) == (14, 17, 366)
     assert UNUSED_HEADROOM < 1 / 1.15 < NEAR_LIMIT
 

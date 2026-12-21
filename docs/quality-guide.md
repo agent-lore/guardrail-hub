@@ -52,13 +52,15 @@ pull-request report and the guardrail hub apply the same rule
 | State | When | What to do |
 |---|---|---|
 | `lapsed` | the value is over the limit | The finding is unaccepted again: decide again |
-| `near_limit` | the value is at 90% of the limit or more | Nothing yet; the next growth reopens the decision |
+| `near_limit` | the value is at 90% of the limit or more | Nothing yet: an early warning. The value stays accepted up to and including the limit |
 | *(none)* | the value is between 75% and 90% of the limit | Nothing |
-| `unused_headroom` | the value is at 75% of the limit or less | Lower the limit; the report names one |
+| `unused_headroom` | the value is at 75% of the limit or less, and a lower limit exists | Lower the limit; the report names one |
 | `retired` | the target is gone, or back at or under its threshold | Remove the exception |
 
 A new limit of the value plus 15%, rounded up, lands in the quiet band. Give
-more headroom only where the reason says why the code will grow.
+more headroom only where the reason says why the code will grow. A value under
+4 (possible only with a custom threshold) has no whole limit inside the band:
+the limit that rule gives is kept, and nothing lower is suggested.
 Names/paths identify entities: a rename is reported as removal plus addition.
 Review those pairs together instead of claiming automatic debt reduction.
 

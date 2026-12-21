@@ -16,8 +16,9 @@ _ENFORCEMENT = ("enforce_new", "enforce_worsened", "enforce_new_edges")
 # Where accepted findings live, one TOML file each (relative to the kit root).
 EXCEPTIONS_DIR = "docs/architecture-exceptions/"
 # How much room an exception's limit should leave. At NEAR_LIMIT of the limit
-# or more, the next growth lapses it; at UNUSED_HEADROOM or less, the limit no
-# longer says anything about the code. In between, nothing needs deciding.
+# or more, little room is left: an early warning, since the value stays
+# accepted up to and including the limit. At UNUSED_HEADROOM or less, the limit
+# no longer says anything about the code. In between, nothing needs deciding.
 NEAR_LIMIT = 0.9
 UNUSED_HEADROOM = 0.75
 
@@ -198,8 +199,11 @@ def exception_state(value: int | None, limit: int | None, threshold: int | None)
 
     ``retired``: the target is gone, or back at or under its threshold.
     ``lapsed``: the value is over the limit, so the finding is unaccepted again.
-    ``near_limit``: the value is at ``NEAR_LIMIT`` of the limit or more.
-    ``unused_headroom``: the value is at ``UNUSED_HEADROOM`` of the limit or less.
+    ``near_limit``: the value is at ``NEAR_LIMIT`` of the limit or more (still
+    accepted, up to and including the limit).
+    ``unused_headroom``: the value is at ``UNUSED_HEADROOM`` of the limit or
+    less, and ``suggested_limit`` names a lower one. For a value under 4 no
+    whole limit sits strictly between the two marks, so the closest is kept.
 
     The pull-request report and the guardrail hub both ask this function, so
     they cannot disagree about whether a limit is too tight or too loose.
@@ -212,7 +216,7 @@ def exception_state(value: int | None, limit: int | None, threshold: int | None)
         return "lapsed"
     if value >= NEAR_LIMIT * limit:
         return "near_limit"
-    if value <= UNUSED_HEADROOM * limit:
+    if value <= UNUSED_HEADROOM * limit and suggested_limit(value) < limit:
         return "unused_headroom"
     return None
 

@@ -177,6 +177,18 @@ def test_the_hub_and_the_pull_request_report_agree_on_which_limits_to_lower() ->
     )
 
 
+def test_a_limit_with_nothing_lower_to_suggest_needs_no_decision_on_either_side() -> None:
+    # With a threshold of 2, a value of 3 against a limit of 4 is exactly 75%,
+    # and the limit the rule would name is 4 again.
+    tip = measured({"pkg.small": 3}, exceptions=(_exception("pkg.small", 4),))
+    tip["review"]["limits"]["function_complexity"] = 2
+
+    reviews = findings.exception_reviews(history((ago(1), tip)))
+
+    assert [r.state for r in reviews] == []
+    assert engine().report(tip, tip)["suggestions"] == []
+
+
 def test_board_ranks_by_how_far_over_and_how_busy_and_ranks_accepted_lower() -> None:
     h = history(
         (ago(40), measured({})),
