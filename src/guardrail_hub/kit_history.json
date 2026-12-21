@@ -127,6 +127,7 @@
  ],
  "tests/guardrail/_shape.py": [
   "4ba55a84a305c4f5",
+  "74145c2ed9cd3507",
   "fad7f94b8b29a440"
  ],
  "tests/guardrail/_tool_catalog.py": [

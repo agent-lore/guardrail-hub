@@ -272,6 +272,68 @@ def test_a_name_bound_two_ways_in_one_scope_names_nothing() -> None:
     assert found["pkg.a.helper"]["callers"] == 0
 
 
+def test_a_default_argument_is_read_where_the_function_is_defined() -> None:
+    found = shapes(
+        {
+            "pkg.a": """
+            def parse(x):
+                return x
+
+            def run(x):
+                return parse(x)
+
+            def callback(x, parse=parse):  # the default is the module's parse
+                return parse(x)  # the body's is the parameter
+            """
+        }
+    )
+
+    # An injectable callback is a second user of parse, not a hidden one.
+    assert found["pkg.a.parse"]["callers"] == 2
+
+
+def test_a_name_imported_from_two_places_in_one_scope_names_neither() -> None:
+    def callers(first: str, second: str) -> tuple[int, int]:
+        found = shapes(
+            {
+                "pkg.a": "def parse(x):\n    return x\n",
+                "pkg.b": "def parse(x):\n    return x\n",
+                "pkg.c": f"""
+                def load(fast, x):
+                    if fast:
+                        from {first} import parse
+                    else:
+                        from {second} import parse
+                    return parse(x)
+                """,
+            }
+        )
+        return found["pkg.a.parse"]["callers"], found["pkg.b.parse"]["callers"]
+
+    # Which branch runs is not known, and the order they are written in must not decide.
+    assert callers("pkg.a", "pkg.b") == callers("pkg.b", "pkg.a") == (0, 0)
+
+
+def test_a_comprehension_s_variable_hides_the_name_only_inside_it() -> None:
+    found = shapes(
+        {
+            "pkg.a": """
+            def parse(x):
+                return x
+
+            def other(x):
+                return parse(x)
+
+            def run(parsers, x):
+                tried = [parse(x) for parse in parsers]  # the loop's parse
+                return tried, parse(x)  # the module's parse
+            """
+        }
+    )
+
+    assert found["pkg.a.parse"]["callers"] == 2
+
+
 # --- forwarding and parameters ----------------------------------------------- #
 def _function(code: str) -> ast.FunctionDef | ast.AsyncFunctionDef:
     node = ast.parse(textwrap.dedent(code)).body[0]
