@@ -11,7 +11,7 @@ The one Lithos seam: list the open and the completed finding tasks and create on
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
-| `guardrail_hub.lithos_tasks` | S | 6 | 5 |
+| `guardrail_hub.lithos_tasks` | M | 6 | 6 |
 
 ## Public API
 
@@ -22,6 +22,7 @@ The one Lithos seam: list the open and the completed finding tasks and create on
 - class `LithosTasks` — What the views need from Lithos (the tests supply a fake).
 - def `tool_payload` — A tool result as a dict, or a LithosError for any refusal or oddity.
 - def `refusal` — Lithos's error envelope as an error; an agent-id refusal points at the hub config.
+- def `baselines` — The metadata that records what each finding measures now (empty: nothing to record).
 - def `finding_tasks` — Open tasks by finding key.
 - def `finding_decisions` — The newest completed task per finding key.
 - def `task_arguments` — ``lithos_task_create`` arguments: both project conventions, plus the finding key.

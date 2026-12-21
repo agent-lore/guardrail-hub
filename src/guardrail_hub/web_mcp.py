@@ -37,7 +37,14 @@ from guardrail_hub.drift import compare_repo
 from guardrail_hub.errors import RepoAccessError
 from guardrail_hub.findings import Coverage, Finding, FindingHistory
 from guardrail_hub.kit import kit_version
-from guardrail_hub.lithos_tasks import COVERS_KEY, LithosTasks, task_arguments
+from guardrail_hub.lithos_tasks import (
+    COVERS_KEY,
+    MAX_COVERED,
+    VALUES_KEY,
+    LithosTasks,
+    baselines,
+    task_arguments,
+)
 from guardrail_hub.mcp_answers import (
     LithosReader,
     LithosView,
@@ -113,26 +120,41 @@ class _Evidence:
 
 def _also_covered(rows: list[Finding], finding: Finding, lithos: LithosView) -> list[Finding]:
     """The other findings in the same file that one task for ``finding`` decides too:
-    still waiting for a decision, and with no task of their own."""
+    still waiting for a decision, and with no task of their own. Worst first."""
     clusters = triage.cluster_findings(rows, lithos.decided_on())
     cluster = next((c for c in clusters if finding in c.findings), None)
     if cluster is None:
         return []
-    return [f for f in cluster.pending if f.key != finding.key and f.key not in lithos.open]
+    others = [f for f in cluster.pending if f.key != finding.key and f.key not in lithos.open]
+    return sorted(others, key=lambda f: (-f.score, f.key))
 
 
-def _covering(arguments: dict[str, Any], covered: list[Finding]) -> Payload:
-    """A task's arguments as an agent files them: no ``agent``, and deciding ``covered`` too."""
+def _covering(arguments: dict[str, Any], others: list[Finding]) -> Payload:
+    """A task's arguments as an agent files them: no ``agent``, and deciding ``others`` too.
+
+    A task covers as many findings as the hub reads back from one
+    (``MAX_COVERED``); the description says how many a larger file leaves.
+    """
     draft = {name: value for name, value in arguments.items() if name != "agent"}
-    if not covered:
+    if not others:
         return draft
+    covered, left = others[:MAX_COVERED], len(others[MAX_COVERED:])
+    metadata = draft["metadata"]
+    measured = {**metadata.get(VALUES_KEY, {}), **{f.key: f.value for f in covered}}
     listed = "\n".join(f"- `{f.target}` {f.metric}: {f.value}" for f in covered)
+    rest = (
+        f"\n\n{left} more in this file are not covered by this task. Decide them in a "
+        + "second one: `get_finding` for any of them drafts it once this task is filed."
+        if left
+        else ""
+    )
     return {
         **draft,
-        "metadata": {**draft["metadata"], COVERS_KEY: [f.key for f in covered]},
+        "metadata": {**metadata, COVERS_KEY: [f.key for f in covered], **baselines(measured)},
         "description": draft["description"]
         + "\n\nOne decision for the file. This task also covers:\n"
-        + listed,
+        + listed
+        + rest,
     }
 
 
@@ -233,8 +255,8 @@ class HubTools:
         decided, so the queue is longer, never shorter.
         `undecided_findings` is how many of a cluster's open findings still
         wait for a decision, and `worst` is the worst of those.
-        `open_tasks` and `prior_decisions` count what Lithos already holds for
-        the cluster's findings (null when Lithos cannot be asked). Leave `repo`
+        `open_tasks` and `prior_decisions` count the tasks Lithos already holds
+        for the cluster's findings (null when Lithos cannot be asked). Leave `repo`
         empty for the whole fleet. For the next page pass `next_after` back as
         `after`, until it is null: it marks a place in the ranking, not a
         count, so a decision recorded between two pages (yours or another
@@ -387,9 +409,13 @@ class HubTools:
         It is null when a task is already open (`task`), when the
         repo has no Lithos project, or when the finding describes an older
         commit than the newest one. `prior_decision` is the outcome of the
-        newest completed task about this finding, and `decision_stands` says
-        whether it still does (false once the finding has grown since): read
-        it before deciding again.
+        newest completed task about this finding, and `decision_state` says
+        whether it still describes the code: `stands`, `grew` (the value rose
+        after it), `unverified` (the hub's history starts after the decision,
+        at `history_from`, so it cannot tell) or `none`. Only `stands` keeps
+        the finding out of the queue. Read it before deciding again. The
+        draft's `metadata.guardrail_values` records what each finding measures
+        now, so a later answer does not depend on how much history is kept.
         """
         evidence = await self._evidence(repo, days)
         key = f"{repo}|{metric}|{target}"

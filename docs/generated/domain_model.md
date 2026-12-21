@@ -59,6 +59,7 @@ classDiagram
     +reason str
     +review str
     +grew_at datetime.datetime | None
+    +history_from datetime.datetime | None
   }
   class FindingHistory {
     +repo str
@@ -72,6 +73,10 @@ classDiagram
   }
   class FleetHotspot {
     +repo str
+  }
+  class Recorded {
+    +at str
+    +value int | None
   }
   class RepoSummary {
     +new int

@@ -14,7 +14,7 @@ A decision somebody recorded keeps a cluster out of the queue too, for as long
 as it still describes the code: until a finding it covers grows again.
 
 Pure over ``Finding`` rows: no git, no cache, no Lithos (the caller passes the
-dates of the recorded decisions).
+recorded decisions).
 """
 
 from __future__ import annotations
@@ -36,6 +36,25 @@ DEPENDENCIES = "dependencies"
 # finding. accepted: an exception already covers every finding.
 Band = Literal["act", "watch", "decided", "accepted"]
 
+# none: nobody recorded a decision. stands: one was, and the finding is no
+# bigger than it was then. grew: the value rose after it. unverified: the hub
+# cannot tell, because the history it keeps starts after the decision.
+DecisionState = Literal["none", "stands", "grew", "unverified"]
+
+
+@dataclass(frozen=True)
+class Recorded:
+    """A finding's newest recorded decision, as much as the rule needs.
+
+    ``at`` is when it was recorded (an ISO timestamp; one without an offset is
+    read as UTC). ``value`` is what the finding measured when its task was
+    drafted, where the task says so.
+    """
+
+    at: str
+    value: int | None = None
+
+
 _STATUS_ORDER: dict[Status, int] = {"new": 0, "worsened": 1, "standing": 2}
 
 
@@ -48,26 +67,60 @@ def marginal(finding: Finding) -> bool:
     )
 
 
-def settled(finding: Finding, decided: Mapping[str, str]) -> bool:
-    """A recorded decision about the finding still stands.
+def _instant(stamp: str) -> datetime.datetime | None:
+    try:
+        when = datetime.datetime.fromisoformat(stamp)
+    except ValueError:
+        return None
+    return when.replace(tzinfo=datetime.UTC) if when.tzinfo is None else when
 
-    ``decided`` maps a finding's key to when its newest decision was recorded
-    (an ISO timestamp; one without an offset is read as UTC). The decision
-    stands while the value has not risen since: code that grew after it was
-    decided is a new question. When the retained history shows no rise at all
-    (``grew_at`` is None), any recorded decision stands. Otherwise a decision
-    whose time cannot be read settles nothing.
+
+def _grown(finding: Finding, recorded: Recorded) -> bool | None:
+    """Whether the finding measures more than when its decision's task was drafted.
+
+    None when the task recorded no value, or the finding has none (a dependency).
+    """
+    if recorded.value is None or finding.value is None:
+        return None
+    return finding.value > recorded.value
+
+
+def _made_since(finding: Finding, when: datetime.datetime | None) -> bool:
+    """The decision was recorded at or after the point the history vouches from."""
+    since = finding.grew_at or finding.history_from
+    return when is not None and since is not None and when >= since
+
+
+def decision_state(finding: Finding, decided: Mapping[str, Recorded]) -> DecisionState:
+    """Whether the finding's recorded decision still describes the code.
+
+    A decision stands while the finding has not grown since: code that grew
+    after it was decided is a new question. Two pieces of evidence show that,
+    and either is enough.
+
+    The value the task recorded: a finding no bigger than that has not grown,
+    however much history the hub keeps.
+
+    The history: a decision recorded at or after the last rise (``grew_at``)
+    was made about the code as it is. With no rise in the history, that holds
+    only for a decision recorded since the history starts (``history_from``).
+    A rise before that start is invisible, so an older decision is
+    ``unverified``, not standing: a finding decided at 14 that has measured 20
+    for longer than the history is kept must not look decided.
     """
     recorded = decided.get(finding.key)
-    if recorded is None or finding.grew_at is None:
-        return recorded is not None
-    try:
-        when = datetime.datetime.fromisoformat(recorded)
-    except ValueError:
-        return False
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=datetime.UTC)
-    return when >= finding.grew_at
+    if recorded is None:
+        return "none"
+    grown, when = _grown(finding, recorded), _instant(recorded.at)
+    if grown is False or _made_since(finding, when):
+        return "stands"
+    seen_rising = finding.grew_at is not None and when is not None
+    return "grew" if grown or seen_rising else "unverified"
+
+
+def settled(finding: Finding, decided: Mapping[str, Recorded]) -> bool:
+    """A recorded decision about the finding still stands (see ``decision_state``)."""
+    return decision_state(finding, decided) == "stands"
 
 
 @dataclass(frozen=True)
@@ -135,12 +188,12 @@ def _cluster_id(finding: Finding) -> str:
 
 
 def cluster_findings(
-    findings: Iterable[Finding], decided: Mapping[str, str] | None = None
+    findings: Iterable[Finding], decided: Mapping[str, Recorded] | None = None
 ) -> list[Cluster]:
     """Group findings into clusters, the highest-scoring cluster first.
 
-    ``decided`` is when each finding's newest decision was recorded, by finding
-    key (see ``settled``); without it no cluster is ``decided``.
+    ``decided`` is each finding's newest recorded decision, by finding key
+    (see ``decision_state``); without it no cluster is ``decided``.
     """
     decided = decided or {}
     grouped: dict[tuple[str, str], list[Finding]] = {}

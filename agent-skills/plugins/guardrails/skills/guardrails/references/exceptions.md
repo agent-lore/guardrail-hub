@@ -6,6 +6,8 @@ An exception records a decision: this finding was looked at, the code is clearer
 
 One file per exception under `docs/architecture-exceptions/`, any name ending in `.toml`. One file each means two pull requests accepting different things never edit the same lines.
 
+An exception is for one `(metric, target)` pair. A function accepted as both too long and too complex gets two files, `function_length` and `function_complexity`, each with its own limit; one decision, and one task, can be the reason for both.
+
 ```toml
 # docs/architecture-exceptions/parser-parse-complexity.toml
 metric = "function_complexity"

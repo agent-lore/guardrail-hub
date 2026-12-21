@@ -36,6 +36,9 @@ FINDING_KEY = "guardrail_finding"
 # Other findings the same task decides (a file's findings are one decision).
 COVERS_KEY = "guardrail_covers"
 MAX_COVERED = 50  # a cluster's findings; anything longer is not a hub draft
+# What each finding the task decides measured when the task was drafted, by
+# finding key: the baseline a later measurement is compared with.
+VALUES_KEY = "guardrail_values"
 # How the hub appears in Lithos's agent registry.
 AGENT_NAME = "Guardrail Hub"
 AGENT_TYPE = "guardrail-hub"
@@ -69,6 +72,8 @@ class Decision:
     title: str
     outcome: str
     resolved_at: str
+    # What the finding measured when the task was drafted (None: not recorded).
+    value: int | None = None
 
 
 class LithosTasks(Protocol):
@@ -143,6 +148,19 @@ def _finding_tasks(payload: Mapping[str, Any]) -> Iterator[tuple[str, dict[str, 
                 yield other, task
 
 
+def _baseline(task: Mapping[str, Any], key: str) -> int | None:
+    """What the task says the finding measured when it was drafted (untrusted)."""
+    values = task["metadata"].get(VALUES_KEY)
+    value = values.get(key) if isinstance(values, dict) else None
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def baselines(measured: Mapping[str, int | None]) -> dict[str, dict[str, int]]:
+    """The metadata that records what each finding measures now (empty: nothing to record)."""
+    values = {key: value for key, value in measured.items() if value is not None}
+    return {VALUES_KEY: values} if values else {}
+
+
 def finding_tasks(payload: Mapping[str, Any]) -> dict[str, TaskRef]:
     """Open tasks by finding key."""
     return {
@@ -160,6 +178,7 @@ def finding_decisions(payload: Mapping[str, Any]) -> dict[str, Decision]:
             title=str(task.get("title", "")),
             outcome=str(task.get("outcome") or "")[:MAX_OUTCOME],
             resolved_at=str(task.get("resolved_at") or ""),
+            value=_baseline(task, key),
         )
         if key not in found or decision.resolved_at > found[key].resolved_at:
             found[key] = decision

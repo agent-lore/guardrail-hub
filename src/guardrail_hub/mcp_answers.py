@@ -68,19 +68,24 @@ class LithosView:
         found = self.decided.get(key)
         return None if found is None else dataclasses.asdict(found)
 
-    def decided_on(self) -> dict[str, str]:
-        """When each finding's newest decision was recorded (empty when Lithos is unknown)."""
-        return {key: found.resolved_at for key, found in self.decided.items()}
+    def decided_on(self) -> dict[str, triage.Recorded]:
+        """Each finding's newest recorded decision (empty when Lithos is unknown)."""
+        return {key: triage.Recorded(d.resolved_at, d.value) for key, d in self.decided.items()}
 
-    def stands(self, finding: Finding) -> bool | None:
+    def decision_state(self, finding: Finding) -> triage.DecisionState | None:
         """Whether a recorded decision still covers the finding (None: Lithos is unknown)."""
         if self.state != "ok":
             return None
-        return triage.settled(finding, self.decided_on())
+        return triage.decision_state(finding, self.decided_on())
 
-    def count(self, known: Mapping[str, Any], keys: Sequence[str]) -> int | None:
-        """How many of ``keys`` Lithos has (None: it could not be asked)."""
-        return sum(key in known for key in keys) if self.state == "ok" else None
+    def count(self, known: Mapping[str, TaskRef | Decision], keys: Sequence[str]) -> int | None:
+        """How many tasks Lithos has about ``keys`` (None: it could not be asked).
+
+        Tasks, not findings: one task that covers a file's five findings is one.
+        """
+        if self.state != "ok":
+            return None
+        return len({known[key].id for key in keys if key in known})
 
 
 class LithosReader:
@@ -180,7 +185,8 @@ def finding_detail(finding: Finding, lithos: LithosView) -> Payload:
         "exception_review": finding.review,
         "task": lithos.task(finding.key),
         "prior_decision": lithos.decision(finding.key),
-        "decision_stands": lithos.stands(finding),
+        "decision_state": lithos.decision_state(finding),
+        "history_from": finding.history_from.isoformat() if finding.history_from else None,
     }
 
 
@@ -383,7 +389,7 @@ def repo_status(
     history: FindingHistory | None,
     rows: Sequence[Finding],
     covered: Coverage,
-    decided: Mapping[str, str],
+    decided: Mapping[str, triage.Recorded],
 ) -> Payload:
     """One repo's line in ``fleet_status`` (the tool adds its checkout)."""
     clusters = triage.cluster_findings(rows, decided)

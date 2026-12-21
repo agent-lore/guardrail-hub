@@ -23,7 +23,7 @@ from fastapi.templating import Jinja2Templates
 from guardrail_hub import findings, triage
 from guardrail_hub.errors import LithosError, LithosRefusal
 from guardrail_hub.findings import AttentionBoard, ExceptionReview, Finding, FindingHistory
-from guardrail_hub.lithos_tasks import Decision, LithosTasks, TaskDraft, TaskRef
+from guardrail_hub.lithos_tasks import Decision, LithosTasks, TaskDraft, TaskRef, baselines
 from guardrail_hub.models import RepoEntry
 from guardrail_hub.store import RepoStore
 
@@ -220,6 +220,7 @@ def draft(
     if subject is None:
         raise ValueError("a task needs a finding or an exception to be about")
     repo_page = f"{hub_url}repos/{quote(entry.name)}"
+    key = f"{entry.name}|{subject.metric}|{subject.target}"
     description = "\n".join(
         [
             f"Raised from the guardrail hub for **{entry.name}**: `{subject.target}`.",
@@ -236,13 +237,14 @@ def draft(
         title=f"{entry.name}: {_title(finding, review)}"[:MAX_TITLE],
         description=description,
         project=entry.lithos_project,
-        finding_key=f"{entry.name}|{subject.metric}|{subject.target}",
+        finding_key=key,
         metadata={
             "repo": entry.name,
             "metric": subject.metric,
             "target": subject.target,
             "filed_from": "guardrail-hub",
             "priority": "low",
+            **baselines({key: subject.value}),
         },
     )
 
@@ -321,7 +323,7 @@ async def _decisions(deps: _Deps, repo: str, days: int) -> tuple[dict[str, Decis
         recorded = await deps.lithos.decisions()
     except LithosError as exc:
         return {}, str(exc)
-    decided_on = {key: found.resolved_at for key, found in recorded.items()}
+    decided_on = {key: triage.Recorded(d.resolved_at, d.value) for key, d in recorded.items()}
     name = repo if deps.store.entry(repo) is not None else None
     rows, _ = await asyncio.to_thread(deps.store.fleet_findings, name, days)
     return {f.key: recorded[f.key] for f in rows if triage.settled(f, decided_on)}, ""

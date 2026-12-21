@@ -32,6 +32,7 @@ from guardrail_hub.lithos_tasks import (
     TaskDraft,
     TaskRef,
     finding_decisions,
+    finding_tasks,
 )
 from guardrail_hub.mcp_answers import LITHOS_RETRY_S, LithosReader
 from guardrail_hub.models import RepoEntry
@@ -341,7 +342,12 @@ async def test_one_task_for_a_file_covers_every_finding_still_to_decide(hub: Hub
     assert draft["metadata"][FINDING_KEY] == SPRAWL_COMPLEXITY
     assert draft["metadata"]["guardrail_covers"] == ["mini|function_length|mini.core.sprawl"]
     assert "also covers" in draft["description"] and "function_length" in draft["description"]
-    assert found["finding"]["decision_stands"] is False
+    assert found["finding"]["decision_state"] == "none"
+    # What each finding measures now travels with the task: the later comparison.
+    assert draft["metadata"]["guardrail_values"] == {
+        SPRAWL_COMPLEXITY: 41,
+        "mini|function_length|mini.core.sprawl": 82,
+    }
 
     # Lithos lists that one task, completed: the hub reads it for both findings.
     task = {
@@ -356,8 +362,68 @@ async def test_one_task_for_a_file_covers_every_finding_still_to_decide(hub: Hub
     again = await hub.tools.get_finding("mini", "function_length", "mini.core.sprawl")
 
     assert [c["cluster"] for c in queue["clusters"]] == ["dependencies"]
-    assert again["finding"]["decision_stands"] is True
+    assert again["finding"]["decision_state"] == "stands"
     assert again["finding"]["prior_decision"]["id"] == "t-9"
+    assert again["finding"]["prior_decision"]["value"] == 82
+
+
+async def test_one_task_covering_two_findings_is_counted_once(hub: Hub) -> None:
+    found = await hub.tools.get_finding("mini", "function_complexity", "mini.core.sprawl")
+    task = {"id": "t-9", "title": "Sprawl", "metadata": found["task_draft"]["metadata"]}
+
+    hub.lithos.existing.update(finding_tasks({"tasks": [task]}))
+    while_open = (await hub.tools.work_queue())["clusters"][0]
+    hub.lithos.existing.clear()
+    done = {**task, "outcome": "decision: leave", "resolved_at": "2999-01-01T00:00:00Z"}
+    hub.lithos.decided.update(finding_decisions({"tasks": [done]}))
+    (core,) = [
+        c
+        for c in (await hub.tools.work_queue(include_decided=True))["clusters"]
+        if c["band"] == "decided"
+    ]
+
+    assert while_open["open_findings"] == 2
+    assert (while_open["open_tasks"], while_open["prior_decisions"]) == (1, 0)
+    assert (core["open_tasks"], core["prior_decisions"]) == (0, 1)
+
+
+async def test_a_task_recorded_at_a_lower_value_no_longer_decides_the_finding(hub: Hub) -> None:
+    # Decided when sprawl measured 14, in a year the history kept does not reach.
+    hub.lithos.decided[SPRAWL_COMPLEXITY] = Decision(
+        id="t-3", title="Sprawl", outcome="leave", resolved_at="2999-01-01T00:00:00Z", value=14
+    )
+    later = await hub.tools.get_finding("mini", "function_complexity", "mini.core.sprawl")
+
+    hub.lithos.decided[SPRAWL_COMPLEXITY] = Decision(
+        id="t-3", title="Sprawl", outcome="leave", resolved_at="2020-01-01T00:00:00Z", value=14
+    )
+    earlier = await hub.tools.get_finding("mini", "function_complexity", "mini.core.sprawl")
+
+    assert later["finding"]["decision_state"] == "stands"  # recorded after the rise
+    assert earlier["finding"]["decision_state"] == "grew"  # 14 then, 41 now
+    assert earlier["finding"]["history_from"] is not None
+
+
+async def test_a_draft_covers_only_as_many_findings_as_the_hub_reads_back(hub: Hub) -> None:
+    branches = "".join(f"    if x == {i}: return {i}\n" for i in range(11))  # short: no long file
+    many = "\n\n".join(f"def f{n}(x: int) -> int:\n{branches}    return -1" for n in range(53))
+    commit_files(hub.repo, {"src/mini/many.py": many + "\n"}, "fifty-three dispatch tables")
+    hub.store.backfill()
+
+    found = await hub.tools.get_finding("mini", "function_complexity", "mini.many.f0")
+    draft = found["task_draft"]
+    covers = draft["metadata"]["guardrail_covers"]
+    task = {"id": "t-1", "title": "Many", "metadata": draft["metadata"]}
+
+    assert len(covers) == 50  # 52 others in the file
+    assert len(draft["metadata"]["guardrail_values"]) == 51
+    assert draft["description"].count("\n- `mini.many.f") == 50
+    assert "2 more in this file are not covered" in draft["description"]
+    # The hub reads back exactly what the draft promised.
+    assert set(finding_tasks({"tasks": [task]})) == {
+        "mini|function_complexity|mini.many.f0",
+        *covers,
+    }
 
 
 def test_what_a_task_covers_is_untrusted_and_bounded() -> None:

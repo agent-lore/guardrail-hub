@@ -32,6 +32,7 @@ from guardrail_hub.lithos_tasks import (
     McpLithosTasks,
     TaskDraft,
     TaskRef,
+    finding_decisions,
     finding_tasks,
     task_arguments,
     tool_payload,
@@ -183,6 +184,8 @@ def test_form_prefills_a_draft_that_creates_one_task(hub: Hub) -> None:
         "mini-project",
     )
     assert draft.finding_key == KEY
+    # What the finding measures now is recorded: a decision is compared with it later.
+    assert isinstance(draft.metadata["guardrail_values"][KEY], int)
     page = hub.client.get("/attention?created=0123456789abcdef").text
     assert "Created Lithos task" in page and "task <code>01234567</code>" in page
 
@@ -432,6 +435,20 @@ def test_malformed_task_lists_from_lithos_are_skipped_not_fatal() -> None:
 
     assert finding_tasks(payload) == {KEY: TaskRef(id="b2", title="ok")}
     assert finding_tasks({"tasks": "nope"}) == {}
+
+
+def test_the_value_a_task_recorded_is_read_only_when_it_is_a_number() -> None:
+    def decided(values: object) -> int | None:
+        metadata = {"guardrail_finding": KEY, "guardrail_values": values}
+        task = {"id": "t-1", "resolved_at": "2026-12-01T00:00:00Z", "metadata": metadata}
+        return finding_decisions({"tasks": [task]})[KEY].value
+
+    assert decided({KEY: 14}) == 14
+    assert decided({KEY: "14"}) is None
+    assert decided({KEY: True}) is None
+    assert decided({"another|key|x": 14}) is None
+    assert decided([14]) is None
+    assert decided(None) is None
 
 
 # ── Regressions from the review of #10 ────────────────────────────────

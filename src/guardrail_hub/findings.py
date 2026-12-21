@@ -93,6 +93,10 @@ class Finding:
     # history the hub retains shows neither: the finding is older than that
     # history and has not grown in it.
     grew_at: datetime.datetime | None = None
+    # The oldest commit the hub compares against (UTC). Before it the hub knows
+    # nothing: a rise there cannot be seen, so with no ``grew_at`` it can vouch
+    # for "has not grown" only from here on.
+    history_from: datetime.datetime | None = None
 
     @property
     def key(self) -> str:
@@ -356,6 +360,7 @@ def _finding(ctx: _Context, identity: Identity, status: Status, since: int) -> F
         reason=str(exc.get("reason", "")),
         review=str(exc.get("review", "")),
         grew_at=_grew_at(ctx.history, series),
+        history_from=_committed_at(ctx.history, 0),
     )
 
 

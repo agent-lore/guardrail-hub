@@ -111,7 +111,10 @@ the draft `get_finding` returns, which covers every finding in the file still
 to decide (`metadata.guardrail_covers`), and records a decision by completing
 that task: the hub reads the newest completed task per finding back as
 `prior_decision`, and a cluster whose open findings are all decided leaves the
-work queue until one of them grows again. The queue pages by a cursor into the
+work queue until one of them grows again. The draft records what each finding
+measures (`metadata.guardrail_values`), so that comparison does not depend on
+how much history the hub keeps; a decision the hub cannot check either way is
+`unverified` and stays in the queue. The queue pages by a cursor into the
 ranking, never by offset, so a decision recorded between pages skips nothing. A tool refuses with `ToolError`, whose message reaches the
 agent; any other exception reaches it as a bare "Error executing tool".
 

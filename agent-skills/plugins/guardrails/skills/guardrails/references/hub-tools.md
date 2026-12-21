@@ -43,7 +43,7 @@ Ranked clusters. For the next page pass `next_after` back as `after`, until it i
 | `worst` | the worst finding still waiting for a decision: where to start |
 | `open_findings`, `accepted_findings`, `targets` | size of the cluster |
 | `undecided_findings` | open findings with no recorded decision that still stands. Above zero after you completed a task means that task did not cover them |
-| `open_tasks`, `prior_decisions` | what Lithos holds for any finding in the file, accepted ones included (`null`: unknown) |
+| `open_tasks`, `prior_decisions` | how many tasks Lithos holds for any finding in the file, accepted ones included: one task covering five findings counts once (`null`: unknown) |
 
 `below_floor` and `decided` count the clusters left out. A decision stops counting when its finding grows after it was recorded, and none count while `lithos.state` is not `ok`: the queue is then longer, never shorter. `fleet_status` counts clusters by the same rule.
 
@@ -51,7 +51,7 @@ Ranked clusters. For the next page pass `next_after` back as `after`, until it i
 
 The evidence for one decision.
 
-- `targets[]`: per function, module or dependency, its `findings[]`. Each finding has `value`, `threshold`, `over` (ratio), `status`, `before` (value at the start of the window), `trend`, `since_sha` and `since_date` (the commit it appeared at or first grew at), `grew_at` (when the value last rose or the finding appeared, UTC: a decision recorded since then still describes the code; `null` when the history the hub keeps shows neither, so any recorded decision stands), `accepted`, `exception_limit`, `exception_reason`, `task`, `prior_decision`.
+- `targets[]`: per function, module or dependency, its `findings[]`. Each finding has `value`, `threshold`, `over` (ratio), `status`, `before` (value at the start of the window), `trend`, `since_sha` and `since_date` (the commit it appeared at or first grew at), `grew_at` (when the value last rose or the finding appeared, UTC; `null` when the history the hub keeps shows neither), `history_from` (the oldest commit that history reaches), `accepted`, `exception_limit`, `exception_reason`, `task`, `prior_decision`, `decision_state`.
 - `module`: `component`, `tier`, `lines`, `sloc`, `functions`, `max_complexity`, `imported_by_other_components`, `imports_from_other_components`. Imports inside the same component are not listed.
 - `hotspot`: decay-weighted `churn`, `commits`, and a `score` (churn density times complexity). `null` when the hub has no hotspot row for the module.
 - `co_changes[]`: modules in *other* components that change in the same commits, with `strength` (1.0: always together).
@@ -68,9 +68,19 @@ Compact rows (no trend). `metric` is `function_complexity`, `function_length`, `
 
 ## get_finding(repo, metric, target, days=30)
 
-One finding in full, plus `task_draft`: the arguments for `lithos_task_create`, minus `agent`. Its `metadata.guardrail_covers` lists the other findings in the same file that still wait for a decision, so one task decides the file. `null` when a task is open, when Lithos is not `ok`, when the repo has no Lithos project, or when the repo is not `current`.
+One finding in full, plus `task_draft`: the arguments for `lithos_task_create`, minus `agent`. Its `metadata.guardrail_covers` lists the other findings in the same file that still wait for a decision (at most 50, worst first; the description says how many a larger file leaves), so one task decides the file. `metadata.guardrail_values` records what each of them measures now. `null` when a task is open, when Lithos is not `ok`, when the repo has no Lithos project, or when the repo is not `current`.
 
-`prior_decision` is the newest completed task about the finding, or covering it: `id`, `title`, `outcome` (up to 1000 characters, as its author wrote it), `resolved_at`. `decision_stands` is whether it still describes the code: `false` once the finding has grown since, `null` when Lithos cannot be asked.
+`prior_decision` is the newest completed task about the finding, or covering it: `id`, `title`, `outcome` (up to 1000 characters, as its author wrote it), `resolved_at`, and `value` (what the finding measured when the task was drafted; `null` for a task that did not record it).
+
+`decision_state` is whether that decision still describes the code. Only `stands` keeps a finding out of the queue.
+
+| `decision_state` | Meaning |
+|---|---|
+| `none` | no completed task covers the finding |
+| `stands` | the finding is no bigger than the task recorded, or the history shows no rise since the task was completed |
+| `grew` | the finding is bigger than the task recorded, or it rose after the task was completed: a new question |
+| `unverified` | the task recorded no value and was completed before `history_from`, so the hub cannot tell. Read the code and record the decision again |
+| `null` | Lithos cannot be asked |
 
 ## list_exceptions(repo="", needs_decision=False)
 

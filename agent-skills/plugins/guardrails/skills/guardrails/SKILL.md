@@ -32,7 +32,7 @@ Every decision ends in exactly one of these. Choose before you touch the code.
 | Outcome | When | What you produce |
 |---|---|---|
 | **Refactor** | The result is a deeper module: more behavior behind a smaller interface. Either a piece with its own name and its own reason to change comes out, or shallow pieces that are only understood together are merged | A behavior-preserving pull request |
-| **Accept** | The code is cohesive as it is and separating it would scatter it | One exception file, with the reason |
+| **Accept** | The code is cohesive as it is and separating it would scatter it | One exception file per `(metric, target)` accepted, each with the reason |
 | **Policy** | The metric is wrong for this *kind* of code, in several places | An issue or proposal for the kit or the repo's policy; no code change |
 | **Leave** | The finding is standing, nothing blocks on it, and neither a refactor nor an exception is worth a pull request | A recorded decision, nothing else |
 
@@ -80,11 +80,11 @@ lithos_task_create(**task_draft, agent="<your-id>")
 lithos_task_claim(task_id=..., aspect="guardrail decision", agent="<your-id>", ttl_minutes=120)
 ```
 
-The draft's tags, `metadata.guardrail_finding` and `metadata.guardrail_covers` are how the hub and other agents recognise the task and what it decides: do not edit them. If your decision does not hold for one of the covered findings (you refactor one function and leave another), take that key out of `guardrail_covers` before filing and decide it in a task of its own. `task_draft` is `null` when a task is already open or when `lithos.state` is not `ok`. **Never file a task while Lithos is `unavailable`**: one may already exist.
+The draft's tags, `metadata.guardrail_finding`, `metadata.guardrail_covers` and `metadata.guardrail_values` are how the hub and other agents recognise the task, what it decides and what each finding measured when it was decided: do not edit them. If your decision does not hold for one of the covered findings (you refactor one function and leave another), take that key out of `guardrail_covers` before filing and decide it in a task of its own. A draft covers at most 50 other findings; for a larger file its description says how many are left for a second task. `task_draft` is `null` when a task is already open or when `lithos.state` is not `ok`. **Never file a task while Lithos is `unavailable`**: one may already exist.
 
 ### 6. Do it
 
-- **Refactor**: `references/pull-requests.md` (tests first, one cluster per pull request, the checks to run).
+- **Refactor**: `references/pull-requests.md` (tests first, one architectural decision per pull request listing every cluster it touches, the checks to run).
 - **Accept**: `references/exceptions.md` (the file, the limit, the review trigger).
 - **Policy**: write up the kind of code, the places it occurs, and what the metric should do instead. Change nothing in `tests/guardrail/` or `[review]`.
 - **Leave**: go to step 7.
@@ -112,7 +112,7 @@ revisit: <what would change this decision>
 """)
 ```
 
-Afterwards the cluster should be gone from `work_queue`. If it is still there, `undecided_findings` says how many findings your task did not cover and `worst` names the first of them: `get_cluster` shows `decision_stands` per finding.
+Afterwards the cluster should be gone from `work_queue`. If it is still there, `undecided_findings` says how many findings your task did not cover and `worst` names the first of them: `get_cluster` shows `decision_state` per finding. `unverified` there means the hub's history starts after an older decision, so it cannot tell whether the code grew since: read the code and record the decision again.
 
 For a **leave**, file the task and complete it straight away. Without Lithos, the decision lives in the pull request or the exception file; tell the user a "leave" was not recorded anywhere.
 
@@ -133,7 +133,7 @@ A repo may also get periodic architecture reviews that look for **deepening** op
 - **Never extract a function only so it can be tested.** Test through the interface callers use; if that is too hard, the module has the wrong shape, which is a finding worth more than the number.
 - **Never raise a threshold, a `[budgets]` value or a `[review]` setting to make a check pass.** A policy change is its own decision, made by a person. Lowering a budget to its measured count when the report says it is `slack` is not a policy change: do it.
 - **Never edit files under `tests/guardrail/`** or the kit's `scripts/`. They are vendored; a difference is drift. Report a kit bug instead.
-- **Never add a second exception for a target that has one.** Change the existing file.
+- **Never add a second exception for the same `(metric, target)`.** Change the existing file. A function that is both too long and too complex needs two files, one per metric: the kit matches an exception by metric and target, so accepting its complexity leaves its length blocked. One decision can justify both.
 - **Invariants take no exception.** A dependency cycle or a broken layering contract is fixed in the code, or the architecture is revised explicitly in `docs/architecture.toml` with the reason.
 - **A refactor changes no behavior.** A bug you find goes in its own pull request.
 - **Do not claim an improvement the evidence does not show.** Tests passing shows the behavior held, not that the design is better.

@@ -19,7 +19,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 | `guardrail_hub.hotspots` | S | 0 | 2 |
 | `guardrail_hub.measure` | M | 0 | 4 |
 | `guardrail_hub.review` | S | 0 | 7 |
-| `guardrail_hub.triage` | S | 1 | 5 |
+| `guardrail_hub.triage` | S | 2 | 6 |
 
 ## Public API
 
@@ -86,8 +86,10 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 - def `current_report` — Current violations/evidence without claiming a historical improvement.
 
 ### `guardrail_hub.triage`
+- class `Recorded` — A finding's newest recorded decision, as much as the rule needs.
 - def `marginal` — Standing and barely over: not worth a refactor or an exception on its own.
-- def `settled` — A recorded decision about the finding still stands.
+- def `decision_state` — Whether the finding's recorded decision still describes the code.
+- def `settled` — A recorded decision about the finding still stands (see ``decision_state``).
 - class `Cluster` — Every finding in one file (or every new dependency in one repo).
 - def `cluster_findings` — Group findings into clusters, the highest-scoring cluster first.
 - def `work_queue` — The clusters worth a decision.

@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime
 from typing import Any
 
-from guardrail_hub import findings
+from guardrail_hub import findings, triage
 from guardrail_hub.findings import attention_board, build_history, repo_findings
 from guardrail_hub.models import ModuleHotspot
 from guardrail_hub.review import engine
@@ -159,6 +159,41 @@ def test_history_sliding_past_a_flat_finding_never_reads_as_growth() -> None:
 
     # The first commit kept is not when it grew, wherever the window starts.
     assert whole.grew_at is None and slid.grew_at is None
+    # How far back the hub can vouch for that moves with the window.
+    assert whole.history_from == datetime.datetime.combine(ago(60), datetime.time.max, datetime.UTC)
+    assert slid.history_from == datetime.datetime.combine(ago(40), datetime.time.max, datetime.UTC)
+
+
+def _decided_then(*days: tuple[int, int], decided_days_ago: int, value: int | None) -> list[str]:
+    """The decision's state as the history is cut shorter from the old end."""
+    points = [(ago(when), measured({"pkg.a.run": measure})) for when, measure in days]
+    stamp = f"{ago(decided_days_ago).isoformat()}T09:00:00+00:00"
+    decided = {"repo|function_complexity|pkg.a.run": triage.Recorded(stamp, value)}
+    states = []
+    for kept in range(len(points)):
+        (found,) = repo_findings(history(*points[kept:]), 30, TODAY, {})
+        states.append(triage.decision_state(found, decided))
+    return states
+
+
+def test_a_finding_that_grew_after_its_decision_stays_open_as_the_history_slides() -> None:
+    grew = ((80, 14), (60, 20), (40, 20), (20, 20))  # decided at 14, 70 days ago
+
+    # With the value the task recorded, the answer never depends on what is kept.
+    assert _decided_then(*grew, decided_days_ago=70, value=14) == ["grew"] * 4
+    # Without it the rise scrolls out of view, and the hub says it cannot tell.
+    assert _decided_then(*grew, decided_days_ago=70, value=None) == ["grew", *["unverified"] * 3]
+    # Only the tip measured (a backfill in progress) is the same question.
+    assert _decided_then((20, 20), decided_days_ago=70, value=14) == ["grew"]
+    assert _decided_then((20, 20), decided_days_ago=70, value=None) == ["unverified"]
+
+
+def test_a_flat_finding_keeps_its_decision_as_the_history_slides() -> None:
+    flat = ((80, 14), (60, 14), (40, 14), (20, 14))
+
+    assert _decided_then(*flat, decided_days_ago=70, value=14) == ["stands"] * 4
+    # An older task recorded no value: it stands while the history reaches back to it.
+    assert _decided_then(*flat, decided_days_ago=70, value=None) == ["stands", *["unverified"] * 3]
 
 
 def test_the_commit_s_own_timestamp_dates_a_rise_when_the_store_supplies_it() -> None:
