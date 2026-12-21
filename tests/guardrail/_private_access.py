@@ -28,10 +28,17 @@ from __future__ import annotations
 import ast
 import pathlib
 from collections import Counter
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from scripts.quality import seam_module_of
-from tests.guardrail._common import LANGUAGE, REPO_ROOT, load_architecture, module_paths
+from tests.guardrail._common import (
+    CONFIG_IS_BORROWED,
+    LANGUAGE,
+    REPO_ROOT,
+    load_architecture,
+    module_paths,
+)
 
 DETAIL_CAP = 30
 
@@ -131,6 +138,159 @@ def _resolve_head(
     return (dotted, cls) if dotted in internal else None
 
 
+_Function = ast.FunctionDef | ast.AsyncFunctionDef
+
+
+@dataclass(frozen=True)
+class _Names:
+    """What the names visible in one scope stand for."""
+
+    aliases: dict[str, str]  # name -> the internal module it names
+    symbols: dict[str, str]  # public name -> the internal module it was imported from
+    bindings: dict[str, tuple[str, str]]  # annotated name -> (module, class)
+
+
+def _scope_nodes(scope: ast.AST) -> list[ast.AST]:
+    """The nodes of one scope: a nested function is listed, never entered."""
+    found: list[ast.AST] = []
+    stack = list(ast.iter_child_nodes(scope))
+    while stack:
+        node = stack.pop()
+        found.append(node)
+        if not isinstance(node, _Function):
+            stack.extend(ast.iter_child_nodes(node))
+    return found
+
+
+def _one(candidates: dict[str, set]) -> dict:
+    """Names with exactly one meaning; a name bound two ways in a scope means neither."""
+    return {name: min(found) for name, found in candidates.items() if len(found) == 1}
+
+
+def _without(names: dict, hidden: set[str]) -> dict:
+    return {name: value for name, value in names.items() if name not in hidden}
+
+
+def _parameters(scope: ast.AST) -> list[ast.arg]:
+    if not isinstance(scope, _Function):
+        return []
+    args = scope.args
+    named = [*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg]
+    return [a for a in named if a is not None]
+
+
+@dataclass
+class _Scan:
+    """One source file, read scope by scope: a name means what its own scope says.
+
+    A parameter, a local variable or a local import hides the outer meaning of
+    its name, so two functions that each call a parameter ``client`` are not
+    confused, whichever comes first.
+    """
+
+    internal: set[str]
+    module: str | None
+    is_package: bool
+    annotations: bool
+    hits: Counter[str] = field(default_factory=Counter)
+
+    def scope(self, node: ast.AST, outer: _Names) -> None:
+        nodes = _scope_nodes(node)
+        aliases, symbols, imported = self._imports(nodes)
+        stored = {n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+        hidden = imported | stored | {a.arg for a in _parameters(node)}
+        names = _Names(
+            {**_without(outer.aliases, hidden), **aliases},
+            {**_without(outer.symbols, hidden), **symbols},
+            _without(outer.bindings, hidden),
+        )
+        if self.annotations:
+            names = replace(
+                names, bindings={**names.bindings, **self._annotated(node, nodes, names)}
+            )
+        self._attributes(nodes, names)
+        for child in nodes:
+            if isinstance(child, _Function):
+                self.scope(child, names)
+
+    def _imports(self, nodes: list[ast.AST]) -> tuple[dict[str, str], dict[str, str], set[str]]:
+        """This scope's module aliases and public symbols, and every name its imports bind.
+
+        Import-level hits are counted here: a private name imported is a reach
+        wherever the import statement sits.
+        """
+        aliases: dict[str, set[str]] = {}
+        symbols: dict[str, set[str]] = {}
+        bound: set[str] = set()
+        for node in nodes:
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    # plain `import a.b` binds `a`; the chain resolver walks the rest
+                    top = alias.name.split(".")[0]
+                    bound.add(alias.asname or top)
+                    if alias.name in self.internal:
+                        target = alias.name if alias.asname else top
+                        aliases.setdefault(alias.asname or top, set()).add(target)
+            elif isinstance(node, ast.ImportFrom):
+                bound.update(alias.asname or alias.name for alias in node.names)
+                self._import_from(node, aliases, symbols)
+        return _one(aliases), _one(symbols), bound
+
+    def _import_from(
+        self, node: ast.ImportFrom, aliases: dict[str, set[str]], symbols: dict[str, set[str]]
+    ) -> None:
+        base = _import_base(node, self.module, self.is_package)
+        internal = self.internal
+        if base is None or (base not in internal and base.rpartition(".")[0] not in internal):
+            return
+        for alias in node.names:
+            full, name = f"{base}.{alias.name}", alias.asname or alias.name
+            if full in internal:
+                aliases.setdefault(name, set()).add(full)
+                if _is_private(alias.name) and full != self.module:
+                    self.hits[full] += 1
+            elif base in internal:
+                if not _is_private(alias.name):
+                    symbols.setdefault(name, set()).add(base)
+                elif base != self.module:
+                    self.hits[full] += 1
+
+    def _annotated(
+        self, scope: ast.AST, nodes: list[ast.AST], names: _Names
+    ) -> dict[str, tuple[str, str]]:
+        """Names this scope annotates with a class of one internal module."""
+        pairs = [(a.arg, a.annotation) for a in _parameters(scope) if a.annotation]
+        pairs += [
+            (n.target.id, n.annotation)
+            for n in nodes
+            if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name)
+        ]
+        found: dict[str, set[tuple[str, str]]] = {}
+        for name, annotation in pairs:
+            resolved = {
+                r
+                for head in _anno_heads(annotation)
+                if (r := _resolve_head(head, names.symbols, names.aliases, self.internal))
+            }
+            if len({module for module, _ in resolved}) == 1:
+                found.setdefault(name, set()).add(min(resolved))
+        return _one(found)
+
+    def _attributes(self, nodes: list[ast.AST], names: _Names) -> None:
+        """Attribute-level hits: a module's private attribute, then an annotated instance's."""
+        for node in nodes:
+            if not (isinstance(node, ast.Attribute) and _is_private(node.attr)):
+                continue
+            target_module = _chain_module(node.value, names.aliases, self.internal)
+            if target_module is not None:
+                if target_module != self.module:
+                    self.hits[f"{target_module}.{node.attr}"] += 1
+            elif isinstance(node.value, ast.Name) and node.value.id in names.bindings:
+                source, cls = names.bindings[node.value.id]
+                if source != self.module:
+                    self.hits[f"{source}.{cls}.{node.attr}"] += 1
+
+
 def scan_tree(
     tree: ast.Module,
     internal: set[str],
@@ -145,72 +305,9 @@ def scan_tree(
     same-module exemption and relative-import resolution, both meaningless
     there). ``annotations=False`` turns off the annotated-instance level.
     """
-    hits: Counter[str] = Counter()
-    aliases: dict[str, str] = {}
-    symbol_imports: dict[str, str] = {}
-
-    # Pass 1 — bindings + import-level hits. ast.walk sees TYPE_CHECKING blocks.
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.name not in internal:
-                    continue
-                if alias.asname:
-                    aliases[alias.asname] = alias.name
-                else:
-                    # plain `import a.b` binds `a`; the chain resolver walks the rest
-                    top = alias.name.split(".")[0]
-                    aliases[top] = top
-        elif isinstance(node, ast.ImportFrom):
-            base = _import_base(node, module, is_package)
-            if base is None or (base not in internal and base.rpartition(".")[0] not in internal):
-                continue
-            for alias in node.names:
-                full = f"{base}.{alias.name}"
-                if full in internal:
-                    aliases[alias.asname or alias.name] = full
-                    if _is_private(alias.name) and full != module:
-                        hits[full] += 1
-                elif base in internal:
-                    if _is_private(alias.name):
-                        if base != module:
-                            hits[full] += 1
-                    else:
-                        symbol_imports[alias.asname or alias.name] = base
-
-    bindings: dict[str, tuple[str, str]] = {}
-    if annotations:
-        for node in ast.walk(tree):
-            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-                args = node.args
-                params = [*args.posonlyargs, *args.args, *args.kwonlyargs]
-                pairs = [(a.arg, a.annotation) for a in params if a.annotation]
-            elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-                pairs = [(node.target.id, node.annotation)]
-            else:
-                continue
-            for name, anno in pairs:
-                resolved = {
-                    r
-                    for head in _anno_heads(anno)
-                    if (r := _resolve_head(head, symbol_imports, aliases, internal))
-                }
-                if len({m for m, _ in resolved}) == 1:
-                    bindings[name] = next(iter(resolved))
-
-    # Pass 2 — attribute-level hits (module attrs, then annotated instances).
-    for node in ast.walk(tree):
-        if not (isinstance(node, ast.Attribute) and _is_private(node.attr)):
-            continue
-        target_module = _chain_module(node.value, aliases, internal)
-        if target_module is not None:
-            if target_module != module:
-                hits[f"{target_module}.{node.attr}"] += 1
-        elif isinstance(node.value, ast.Name) and node.value.id in bindings:
-            source, cls = bindings[node.value.id]
-            if source != module:
-                hits[f"{source}.{cls}.{node.attr}"] += 1
-    return hits
+    scan = _Scan(internal, module, is_package, annotations)
+    scan.scope(tree, _Names({}, {}, {}))
+    return scan.hits
 
 
 def _details(pairs: Counter[tuple[str, str]]) -> list[str]:
@@ -289,7 +386,9 @@ def seams_metrics() -> dict[str, Any]:
         return zeroed
 
     internal = set(module_paths())
-    seams = load_architecture().get("seams", {})
+    # A borrowed config's declaration was made about another revision: applied
+    # here it would rewrite this commit's count after the fact.
+    seams = {} if CONFIG_IS_BORROWED else load_architecture().get("seams", {})
     declared = seams.get("modules", {}) if isinstance(seams, dict) else {}
     src_pairs: Counter[tuple[str, str]] = Counter()
     for module, paths in sorted(module_paths().items()):
