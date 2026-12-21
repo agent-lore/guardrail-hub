@@ -171,6 +171,29 @@ def _seams_section(metrics: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _shape_section(metrics: dict[str, Any]) -> list[str]:
+    s = metrics["shape"]
+    lines = [
+        "## Shape",
+        "",
+        "What the size thresholds cannot see: code that is scattered, not big. Context",
+        "for review, never a finding: there is no threshold and no `[budgets]` key.",
+        "",
+    ]
+    if LANGUAGE == "python":
+        lines += [
+            f"- Functions with one caller in the source tree: **{s['single_caller_functions']}**"
+            + f" of {s['functions_judged']} whose callers can be seen",
+            f"- Functions that only forward their arguments: **{s['forwarding_functions']}**",
+            f"- Longest parameter list: **{s['max_parameters']}**"
+            + f" (`{s['max_parameters_function']}`)",
+        ]
+    else:
+        lines.append("Functions are not scanned: callers are resolved for Python only.")
+    lines.append(f"- Modules imported by one other module: **{s['single_importer_modules']}**")
+    return lines
+
+
 def _summary_section(metrics: dict[str, Any]) -> list[str]:
     d, m, t = metrics["domain"], metrics["mcp"], metrics["tests"]
     # Optional surfaces: report the MCP tool catalog only when this project
@@ -229,6 +252,7 @@ def render_metrics_md(metrics: dict[str, Any], budgets: dict[str, int]) -> str:
         _size_section(metrics),
         _complexity_section(metrics),
         _seams_section(metrics),
+        _shape_section(metrics),
         _summary_section(metrics),
     ]
     body = "\n\n".join("\n".join(section) for section in sections)

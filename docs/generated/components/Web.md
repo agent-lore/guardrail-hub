@@ -11,7 +11,7 @@ FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, the 
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
-| `guardrail_hub.mcp_answers` | M | 2 | 16 |
+| `guardrail_hub.mcp_answers` | M | 2 | 18 |
 | `guardrail_hub.web` | M | 0 | 3 |
 | `guardrail_hub.web_attention` | M | 0 | 10 |
 | `guardrail_hub.web_mcp` | M | 1 | 4 |
@@ -30,6 +30,8 @@ FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, the 
 - def `paged` — One page of ``rows`` and where the next one starts (None: this is the last).
 - def `policy_payload` — The thresholds a repo reviews against, and which findings block its pull requests.
 - def `budget_rows` — Each declared budget with its measured count and where it stands, by the kit's rule.
+- def `function_shape` — Where a function starts and how it is used (None: a module, or no shape detail).
+- def `module_shape` — How scattered the module already is (None: the measurement has no shape detail).
 - def `module_evidence` — What the measurement says about a module, and its cross-component neighbours.
 - def `dependency_evidence` — The imports behind each named dependency ("Source -> Target").
 - def `exception_rows` — Every accepted exception at the tip, the ones needing a decision first.

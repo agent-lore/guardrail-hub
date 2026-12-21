@@ -287,6 +287,40 @@ def budget_rows(tip: Mapping[str, Any]) -> list[Payload]:
     ]
 
 
+_FUNCTION_SHAPE = ("line", "params", "callers", "caller", "forwards")
+
+
+def function_shape(tip: Mapping[str, Any], target: str) -> Payload | None:
+    """Where a function starts and how it is used (None: a module, or no shape detail).
+
+    ``callers`` is absent where not every caller can be seen: a public method,
+    a decorated function, a nested one.
+    """
+    row = tip.get("functions", {}).get(target)
+    if not isinstance(row, Mapping) or "line" not in row:
+        return None
+    return {key: row[key] for key in _FUNCTION_SHAPE if key in row}
+
+
+def module_shape(tip: Mapping[str, Any], module: str) -> Payload | None:
+    """How scattered the module already is (None: the measurement has no shape detail).
+
+    Context for a decision to split it further, never a finding: the size
+    thresholds cannot see helpers with one caller or functions that only forward.
+    """
+    if "shape" not in tip:
+        return None
+    row = tip.get("modules", {}).get(module) or {}
+    functions = [f for f in tip.get("functions", {}).values() if f.get("module") == module]
+    return {
+        "functions_judged": sum("callers" in f for f in functions),
+        "single_caller_functions": sum(f.get("callers") == 1 for f in functions),
+        "forwarding_functions": sum(bool(f.get("forwards")) for f in functions),
+        "max_parameters": max((f.get("params", 0) for f in functions), default=0),
+        "imported_by_modules": row.get("importers"),
+    }
+
+
 def module_evidence(tip: Mapping[str, Any], module: str) -> Payload:
     """What the measurement says about a module, and its cross-component neighbours."""
     row = tip.get("modules", {}).get(module) or {}
@@ -307,6 +341,7 @@ def module_evidence(tip: Mapping[str, Any], module: str) -> Payload:
         "sloc": row.get("sloc"),
         "functions": row.get("functions"),
         "max_complexity": row.get("max_complexity"),
+        "shape": module_shape(tip, module),
         "imported_by_other_components": sorted(imported_by),
         "imports_from_other_components": sorted(imports),
     }

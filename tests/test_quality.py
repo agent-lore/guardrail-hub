@@ -18,6 +18,7 @@ from scripts.quality import (
     policy_errors,
     render_report,
     report,
+    shape_changes,
     suggested_limit,
     violations,
 )
@@ -546,3 +547,138 @@ def test_a_different_source_root_still_breaks_comparability() -> None:
     old, new = snapshot(11), snapshot(18)
     new["measurement"]["scope"] = {**new["measurement"]["scope"], "source_root": "src/other"}
     assert report(old, new)["violations"][0]["status"] == "unverified"
+
+
+# --- shape: what a change added that no size threshold sees ------------------ #
+def _shaped(functions: dict, modules: dict | None = None) -> dict:
+    """A measured snapshot with shape detail: ``functions`` and ``modules`` as given."""
+    result = snapshot()
+    result["review"] = policy_config({"review": {"enforce_new": True, "enforce_worsened": True}})
+    result["functions"] = {
+        name: {"complexity": 3, "length": 10, "path": "src/pkg.py", "params": 1, **stats}
+        for name, stats in functions.items()
+    }
+    result["modules"] = modules or {}
+    result["shape"] = {}
+    return result
+
+
+def _helper(caller: str, **stats: int) -> dict:
+    return {"callers": 1, "caller": caller, **stats}
+
+
+def test_a_split_that_resolves_a_finding_shows_where_the_code_went() -> None:
+    old = _shaped({"pkg.work": {"length": 90, "callers": 2}})
+    new = _shaped(
+        {
+            "pkg.work": {"length": 30, "callers": 2},
+            "pkg._load": _helper("pkg.work", params=2),
+            "pkg._check": _helper("pkg.work", params=7),
+            "pkg._check_one": _helper("pkg._check"),  # reached through another new helper
+        }
+    )
+
+    result = report(old, new)
+    text = render_report(result)
+
+    assert [(row["status"], row["after"]) for row in result["violations"]] == [("resolved", 30)]
+    (relieved,) = result["shape"]["relieved"]
+    assert relieved["target"] == "pkg.work"
+    assert relieved["added"] == ["pkg._check", "pkg._check_one", "pkg._load"]
+    assert "#### What this change adds" in text
+    assert "function_length went from 90 to 30, and 3 new functions are called only from it" in text
+    assert "the number moved and the design did not" in text
+    assert "Longest parameter list among the 3 new functions: 7, on `pkg._check`." in text
+    assert "Also new" not in text  # every helper is already named with its finding
+    assert not result["blocked"]
+
+
+def test_a_change_that_adds_no_helper_gets_no_context_section() -> None:
+    old = _shaped({"pkg.work": {"callers": 2}})
+    new = _shaped({"pkg.work": {"callers": 2}, "pkg.also": {"callers": 3, "params": 9}})
+
+    result = report(old, new)
+
+    assert result["shape"]["new_functions"] == 1
+    assert not result["shape"]["single_caller"] and not result["shape"]["relieved"]
+    assert "What this change adds" not in render_report(result)
+    assert "What this change adds" not in render_report(report(old, old))
+
+
+def test_new_helpers_with_no_finding_behind_them_are_one_line() -> None:
+    old = _shaped({"pkg.work": {"callers": 2}})
+    new = _shaped(
+        {
+            "pkg.work": {"callers": 2},
+            "pkg._step": _helper("pkg.work"),
+            "pkg.Store.save": {"forwards": True},
+        },
+        {"pkg.extra": {"importers": 1, "importer": "pkg.main"}, "pkg.shared": {"importers": 4}},
+    )
+
+    result = report(old, new)
+    text = render_report(result)
+
+    assert result["shape"]["relieved"] == []
+    assert (
+        "- New: 1 function with one caller (`pkg._step`); 1 function that only passes "
+        + "arguments on to another call (`pkg.Store.save`); 1 module imported by one other "
+        + "module (`pkg.extra`)."
+    ) in text
+    assert "Imagine deleting" not in text
+    assert "pkg.shared" not in text  # four importers: nothing to say
+
+
+def test_a_module_split_into_one_only_it_imports_is_shown_with_its_finding() -> None:
+    old = _shaped({}, {"pkg.big": {"lines": 900, "importers": 3}})
+    new = _shaped(
+        {},
+        {
+            "pkg.big": {"lines": 500, "importers": 3},
+            "pkg.big_helpers": {"lines": 400, "importers": 1, "importer": "pkg.big"},
+        },
+    )
+
+    result = report(old, new)
+
+    assert result["shape"]["relieved"][0]["added"] == ["pkg.big_helpers"]
+    assert (
+        "`pkg.big`: module_lines went from 900 to 500, and 1 new module is imported only "
+        + "from it: `pkg.big_helpers`. Imagine deleting it:"
+    ) in render_report(result)
+
+
+def test_shape_is_context_that_never_blocks_and_can_never_be_a_budget() -> None:
+    old = _shaped({"pkg.work": {"callers": 2}})
+    new = _shaped(
+        {"pkg.work": {"callers": 2}, **{f"pkg._h{i:02}": _helper("pkg.work") for i in range(15)}}
+    )
+
+    result = report(old, new)
+
+    assert len(result["shape"]["single_caller"]) == 15 and not result["blocked"]
+    assert "`pkg._h11` and 3 more" in render_report(result)  # twelve named, the rest counted
+    shape_counts = {"single_caller_functions", "forwarding_functions", "single_importer_modules"}
+    assert not shape_counts & set(BUDGET_ACTUALS)
+    assert any(
+        "single_caller_functions has no supported measurement" in warning
+        for warning in report(
+            old, {**new, "review": policy_config({"budgets": {"single_caller_functions": 0}})}
+        )["warnings"]
+    )
+
+
+def test_no_shape_is_inferred_from_a_snapshot_that_has_none() -> None:
+    old = _shaped({"pkg.work": {"callers": 2}})
+    new = _shaped({"pkg.work": {"callers": 2}, "pkg._step": _helper("pkg.work")})
+    del new["shape"]
+
+    assert shape_changes(old, new) == {
+        "new_functions": 0,
+        "single_caller": [],
+        "forwarding": [],
+        "single_importer": [],
+        "widest": None,
+        "relieved": [],
+    }
+    assert "What this change adds" not in render_report(report(old, new))

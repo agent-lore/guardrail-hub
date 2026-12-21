@@ -142,9 +142,16 @@ because several shallow ones were merged into it is accepted the same way, and
 the merge is the reason. Keep the acceptance proportionate; remove or tighten
 exceptions after improvements.
 
-The thresholds only ever say "too big". Nothing here measures code that is too
-scattered, so that half of the judgment is yours: a change that adds modules,
-functions and dependencies while moving no number is not an improvement.
+The thresholds only ever say "too big". No threshold says "too scattered", so
+that half of the judgment is yours: a change that adds modules, functions and
+dependencies while moving no number is not an improvement. The pull-request
+report helps you see it. Under **What this change adds** it names the new
+functions only one place calls, the new functions that only pass their
+arguments on, and the new modules one other module imports; where a finding
+got smaller in the same change, it names the helpers added for that function
+alone. That section is context: it has no threshold, blocks nothing, and none
+of its counts can be a budget. A helper with one caller is fine when it has a
+name and a reason of its own.
 
 Decisions are read before they are made again. An exception file is a recorded
 decision; so is an architecture decision record, where the project keeps them
@@ -199,6 +206,7 @@ things never touch the same lines. Do not stack rationale comments above
 | `_diagram_toolkit.py` | `architecture.md` (component diagram, grimp) + `domain_model.md` (AST class scan) |
 | `_metrics_toolkit.py` / `_metrics_render.py` | compute metrics / render the snapshot as JSON + Markdown (written to `.guardrail/`, never committed) |
 | `_private_access.py` | `seams` metrics: cross-module `_private` reaches in src + tests importing src privates (python-only; optional budgets `cross_module_private_refs`, `tests_private_imports`) |
+| `_shape.py` | `shape` metrics, context only: each function's start line, parameter count, whether it only forwards, and how many places in the source name it (python-only, and only where every caller can be seen); each module's importers. Never a finding or a budget |
 | `_tool_catalog.py` | `tool_catalog.md` (AST scan of `@*.tool()`-decorated handlers) |
 | `_containers.py` | `containers.md` (data stores, declared but anchored to `StorageConfig`) |
 | `_cpp_graph.py` | quoted-`#include` graph for `language = "cpp"` (grimp duck-type) |

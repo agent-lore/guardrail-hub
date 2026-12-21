@@ -26,7 +26,7 @@ from typing import Any
 import networkx as nx
 from scripts.quality import BUDGET_ACTUALS, budget_actual, policy_config
 from tests.guardrail import _diagram_toolkit as dt
-from tests.guardrail import _measurement, _private_access
+from tests.guardrail import _measurement, _private_access, _shape
 from tests.guardrail._common import (
     CPP_SUFFIXES,
     LANGUAGE,
@@ -528,6 +528,38 @@ def _test_metrics(src_lines: int) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------- #
+# Shape: what the size thresholds cannot see (context only, see _shape)
+# --------------------------------------------------------------------------- #
+def _attach_shape(
+    functions: dict[str, dict[str, Any]], modules: dict[str, dict[str, Any]]
+) -> dict[str, Any]:
+    """Add each function's and module's shape to its row; return the totals."""
+    if LANGUAGE == "python":
+        sources = {
+            module: (
+                ast.parse(paths[0].read_text(encoding="utf-8"), filename=str(paths[0])),
+                paths[0].name == "__init__.py",
+            )
+            for module, paths in module_paths().items()
+        }
+        shapes = _shape.function_shapes(sources)
+        for identity, stats in functions.items():
+            # A second definition of a name is recorded as ``name#2``.
+            name, _, occurrence = identity.partition("#")
+            rows = shapes.get(name, [])
+            index = int(occurrence or 1) - 1
+            if index < len(rows):
+                stats.update(rows[index])
+    imported_by = _shape.importers(_module_edges())
+    for module, stats in modules.items():
+        by = imported_by.get(module, [])
+        stats["importers"] = len(by)
+        if len(by) == 1:
+            stats["importer"] = by[0]
+    return _shape.summary(functions, modules)
+
+
+# --------------------------------------------------------------------------- #
 def compute_metrics() -> dict[str, Any]:
     arch = load_architecture()
     components: dict[str, list[str]] = arch["components"]
@@ -550,6 +582,8 @@ def compute_metrics() -> dict[str, Any]:
         }
         for module, stats in size_per_module.items()
     }
+    functions = complexity.pop("functions")
+    shape = _attach_shape(functions, modules)
     provenance = _measurement.measurement()
     domain = _domain_metrics()
     result = {
@@ -563,7 +597,7 @@ def compute_metrics() -> dict[str, Any]:
             }
             for name, prefixes in components.items()
         },
-        "functions": complexity.pop("functions"),
+        "functions": functions,
         "complexity": complexity,
         "domain_models": domain.pop("details"),
         "domain": domain,
@@ -572,6 +606,7 @@ def compute_metrics() -> dict[str, Any]:
         "modules": modules,
         "schema": _SCHEMA_VERSION,
         "seams": _private_access.seams_metrics(),
+        "shape": shape,
         "size": size,
         "tests": _test_metrics(size["total_lines"]),
     }

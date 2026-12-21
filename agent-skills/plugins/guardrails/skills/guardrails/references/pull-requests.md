@@ -64,6 +64,9 @@ State the decision so a reviewer can disagree with it:
 - Behavior: characterization tests added in the first commit pass unchanged
   after the refactor (`tests/test_retrieve_characterization.py`).
 - New functions: 2, both under threshold; no new modules or dependencies.
+- What this change adds (from the report): `plan_query` and `rank_results` each
+  have one caller, `_run_retrieve`. Kept because each has its own tests and its
+  own reason to change (see Why).
 
 ## Review notes
 
@@ -73,7 +76,7 @@ State the decision so a reviewer can disagree with it:
   That is a judgment; the numbers only show it is smaller.
 ```
 
-Take the numbers from the `make metrics-diff` report. For an **accept**, replace the evidence table with the exception's reason and its revisit condition, and say what you considered and rejected.
+Take the numbers from the `make metrics-diff` report. If the report has a **What this change adds** section, quote what it says about your new functions and say, for each helper with one caller, why it stays: that is the question a reviewer will ask. A repo on a kit older than 1.8.0 prints no such section; list the new functions and their callers yourself. For an **accept**, replace the evidence table with the exception's reason and its revisit condition, and say what you considered and rejected.
 
 The "Alert was" line matters: it is how the people running the guardrails learn whether a gate is prompting good decisions or producing noise. Answer it honestly, including "unhelpful".
 
