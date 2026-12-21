@@ -321,6 +321,52 @@ def test_a_parameter_or_a_local_variable_hides_the_outer_name() -> None:
     assert hits == Counter({"pkg.server.Server._emit": 1, "pkg.b._x": 1})
 
 
+def test_a_signature_is_read_where_the_function_is_defined() -> None:
+    # The parameter reuses the module's name: its annotation still means the module.
+    annotated = scan(
+        """
+        from pkg import b
+
+        def send(b: b.Remote):
+            return b._send()
+        """
+    )
+    defaulted = scan(
+        """
+        from pkg import b
+
+        def send(b=b._default):
+            return b
+        """
+    )
+    renamed = scan(
+        """
+        from pkg import b
+
+        def send(client: b.Remote):
+            return client._send()
+        """
+    )
+
+    assert annotated == renamed == Counter({"pkg.b.Remote._send": 1})
+    assert defaulted == Counter({"pkg.b._default": 1})
+
+
+def test_a_comprehension_s_variable_hides_the_module_only_inside_it() -> None:
+    hits = scan(
+        """
+        from pkg import b
+
+        def fetch(bs):
+            ids = [b._id for b in bs]  # the loop's b: some object's own attribute
+            keyed = sorted(bs, key=lambda b: b._rank)  # and a lambda's
+            return b._fetch(ids, keyed)  # the module's
+        """
+    )
+
+    assert hits == Counter({"pkg.b._fetch": 1})
+
+
 # --- a module that spans several files ([seams.modules]) --------------------- #
 SEARCH = {"search": ["pkg.sub", "pkg._util"]}  # pkg.sub is a package: it covers pkg.sub.deep
 
