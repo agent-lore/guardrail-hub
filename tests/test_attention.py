@@ -32,6 +32,7 @@ from guardrail_hub.lithos_tasks import (
     McpLithosTasks,
     TaskDraft,
     TaskRef,
+    finding_decisions,
     finding_tasks,
     task_arguments,
     tool_payload,
@@ -57,7 +58,9 @@ class FakeLithos:
 
     created: list[TaskDraft] = field(default_factory=list)
     existing: dict[str, TaskRef] = field(default_factory=dict)
+    decided: dict[str, Decision] = field(default_factory=dict)
     fail: bool = False
+    fail_decisions: bool = False
     fail_create: bool = False
     refuse_create: str = ""  # a Lithos error code create answers with
     create_delay: float = 0.0
@@ -68,7 +71,9 @@ class FakeLithos:
         return dict(self.existing)
 
     async def decisions(self) -> dict[str, Decision]:
-        return {}
+        if self.fail_decisions:
+            raise LithosError("Lithos at http://lithos timed out listing completed tasks")
+        return dict(self.decided)
 
     async def create(self, draft: TaskDraft) -> TaskRef:
         if self.fail_create:
@@ -179,6 +184,8 @@ def test_form_prefills_a_draft_that_creates_one_task(hub: Hub) -> None:
         "mini-project",
     )
     assert draft.finding_key == KEY
+    # What the finding measures now is recorded: a decision is compared with it later.
+    assert isinstance(draft.metadata["guardrail_values"][KEY], int)
     page = hub.client.get("/attention?created=0123456789abcdef").text
     assert "Created Lithos task" in page and "task <code>01234567</code>" in page
 
@@ -192,6 +199,64 @@ def test_an_existing_task_is_linked_not_duplicated(hub: Hub) -> None:
     assert "already covers this finding" in form
     assert made.headers["location"].endswith("created=feedfacecafe0000")
     assert hub.lithos.created == []
+
+
+def test_a_standing_decision_shows_instead_of_the_task_action(hub: Hub) -> None:
+    decision = Decision(
+        id="deadbeefcafe0000",
+        title="Leave route",
+        outcome="decision: leave - one dispatch table",
+        resolved_at="2999-01-01T00:00:00Z",
+    )
+
+    before = hub.client.get("/attention").text.count("Create task")
+    hub.lithos.decided[KEY] = decision
+    page = hub.client.get("/attention")
+
+    assert "decided <code>deadbeef</code>" in page.text
+    assert "decision: leave - one dispatch table" in page.text
+    assert 0 < page.text.count("Create task") < before  # other findings keep their action
+
+
+def test_a_decision_made_before_the_code_last_grew_does_not_hide_the_task_action(
+    hub: Hub,
+) -> None:
+    hub.lithos.decided[KEY] = Decision(
+        id="deadbeefcafe0000", title="Leave route", outcome="x", resolved_at="2020-01-01T00:00:00Z"
+    )
+
+    page = hub.client.get("/attention")
+
+    assert "decided <code>" not in page.text
+    assert "Create task" in page.text
+
+
+def test_an_accepted_finding_s_decision_shows_in_every_window(tmp_path: Path) -> None:
+    accepted = (
+        '\n[[exceptions]]\nmetric = "function_complexity"\ntarget = "mini.core.route"\n'
+        + 'limit = 12\nreason = "one flat dispatch table"\nreview = "PR #1"\n'
+    )
+    hub = _hub(tmp_path, policy=accepted)  # near its limit: listed under exceptions
+    hub.lithos.decided[KEY] = Decision(
+        id="deadbeefcafe0000", title="Keep", outcome="x", resolved_at="2999-01-01T00:00:00Z"
+    )
+
+    week = hub.client.get("/attention", params={"days": 7}).text
+    month = hub.client.get("/attention", params={"days": 30}).text
+
+    assert "decided <code>deadbeef</code>" in week
+    assert "decided <code>deadbeef</code>" in month
+
+
+def test_decisions_that_cannot_be_read_are_said_so_not_shown_as_none(hub: Hub) -> None:
+    hub.lithos.fail_decisions = True
+
+    page = hub.client.get("/attention")
+
+    assert page.status_code == 200
+    assert "Recorded decisions could not be read from Lithos" in page.text
+    assert "timed out listing completed tasks" in page.text
+    assert "Create task" in page.text  # the findings and their actions still show
 
 
 def test_cross_origin_post_is_refused(hub: Hub) -> None:
@@ -372,6 +437,20 @@ def test_malformed_task_lists_from_lithos_are_skipped_not_fatal() -> None:
     assert finding_tasks({"tasks": "nope"}) == {}
 
 
+def test_the_value_a_task_recorded_is_read_only_when_it_is_a_number() -> None:
+    def decided(values: object) -> int | None:
+        metadata = {"guardrail_finding": KEY, "guardrail_values": values}
+        task = {"id": "t-1", "resolved_at": "2026-12-01T00:00:00Z", "metadata": metadata}
+        return finding_decisions({"tasks": [task]})[KEY].value
+
+    assert decided({KEY: 14}) == 14
+    assert decided({KEY: "14"}) is None
+    assert decided({KEY: True}) is None
+    assert decided({"another|key|x": 14}) is None
+    assert decided([14]) is None
+    assert decided(None) is None
+
+
 # ── Regressions from the review of #10 ────────────────────────────────
 
 
@@ -515,6 +594,17 @@ def test_an_accepted_dependency_asks_whether_the_decision_holds_not_for_a_second
 
     assert "already accepts this finding" in text and "never add a second" in text
     assert "accept it with one file" not in text
+
+
+def test_an_accepted_finding_s_task_leaves_room_for_the_target_s_other_metric() -> None:
+    complex_and_accepted = _finding(accepted=True, exception_limit=19)
+
+    text = draft(ENTRY, complex_and_accepted, None, "http://hub/").description
+
+    # The kit keys an exception by metric and target: its length needs a second file.
+    assert "one exception per metric and target" in text
+    assert "never add a second for this metric" in text
+    assert "a file of its own" in text and "per target," not in text
 
 
 def test_unused_headroom_asks_to_lower_the_limit() -> None:

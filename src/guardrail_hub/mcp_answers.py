@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from guardrail_hub import findings, triage
+from guardrail_hub.budgets import budget_statuses
 from guardrail_hub.errors import LithosError
 from guardrail_hub.findings import Coverage, Finding, FindingHistory
 from guardrail_hub.lithos_tasks import Decision, LithosTasks, TaskRef
@@ -67,9 +68,24 @@ class LithosView:
         found = self.decided.get(key)
         return None if found is None else dataclasses.asdict(found)
 
-    def count(self, known: Mapping[str, Any], keys: Sequence[str]) -> int | None:
-        """How many of ``keys`` Lithos has (None: it could not be asked)."""
-        return sum(key in known for key in keys) if self.state == "ok" else None
+    def decided_on(self) -> dict[str, triage.Recorded]:
+        """Each finding's newest recorded decision (empty when Lithos is unknown)."""
+        return {key: triage.Recorded(d.resolved_at, d.value) for key, d in self.decided.items()}
+
+    def decision_state(self, finding: Finding) -> triage.DecisionState | None:
+        """Whether a recorded decision still covers the finding (None: Lithos is unknown)."""
+        if self.state != "ok":
+            return None
+        return triage.decision_state(finding, self.decided_on())
+
+    def count(self, known: Mapping[str, TaskRef | Decision], keys: Sequence[str]) -> int | None:
+        """How many tasks Lithos has about ``keys`` (None: it could not be asked).
+
+        Tasks, not findings: one task that covers a file's five findings is one.
+        """
+        if self.state != "ok":
+            return None
+        return len({known[key].id for key in keys if key in known})
 
 
 class LithosReader:
@@ -147,6 +163,7 @@ def finding_row(finding: Finding) -> Payload:
         "over": round(finding.over, 2),
         "status": finding.status,
         "since_date": finding.since_date.isoformat(),
+        "grew_at": finding.grew_at.isoformat() if finding.grew_at else None,
         "accepted": finding.accepted,
         "marginal": triage.marginal(finding),
         "score": finding.score,
@@ -168,6 +185,8 @@ def finding_detail(finding: Finding, lithos: LithosView) -> Payload:
         "exception_review": finding.review,
         "task": lithos.task(finding.key),
         "prior_decision": lithos.decision(finding.key),
+        "decision_state": lithos.decision_state(finding),
+        "history_from": finding.history_from.isoformat() if finding.history_from else None,
     }
 
 
@@ -187,6 +206,7 @@ def cluster_row(cluster: Cluster, lithos: LithosView) -> Payload:
         "score": cluster.score,
         "churn": worst.churn,
         "open_findings": len(cluster.open),
+        "undecided_findings": len(cluster.pending),
         "accepted_findings": len(cluster.findings) - len(cluster.open),
         "targets": len(cluster.targets),
         "worst": {
@@ -198,6 +218,32 @@ def cluster_row(cluster: Cluster, lithos: LithosView) -> Payload:
         },
         "open_tasks": lithos.count(lithos.open, keys),
         "prior_decisions": lithos.count(lithos.decided, keys),
+    }
+
+
+def queue_page(
+    ranked: Sequence[Cluster], queue: Sequence[Cluster], after: str, limit: int
+) -> tuple[Sequence[Cluster], Payload] | None:
+    """One page of the work queue, and the cursor for the next.
+
+    ``after`` is the ``next_after`` of the page before (``"<repo>|<cluster>"``),
+    empty for the first page. It marks a place in the ranking, not a count, so
+    a cluster that leaves the queue between two pages shifts nothing. None
+    when ``after`` names a cluster that is not ranked any more.
+    """
+    rest = queue
+    if after:
+        repo, _, cluster_id = after.partition("|")
+        found = triage.ranked_after(ranked, queue, repo, cluster_id)
+        if found is None:
+            return None
+        rest = found
+    page = rest[: min(max(limit, 1), MAX_PAGE)]
+    more = len(rest) > len(page)
+    return page, {
+        "total": len(queue),
+        "remaining": len(rest) - len(page),
+        "next_after": f"{page[-1].repo}|{page[-1].id}" if more else None,
     }
 
 
@@ -220,9 +266,25 @@ def policy_payload(tip: Mapping[str, Any]) -> Payload:
         "limits": dict(review.get("limits") or {}),
         "policies": dict(review.get("policies") or {}),
         "gates": {gate: bool(review.get(gate)) for gate in GATES},
-        "budgets": dict(review.get("budgets") or {}),
+        "budgets": budget_rows(tip),
         "exceptions": len(review.get("exceptions", []) or []),
     }
+
+
+def budget_rows(tip: Mapping[str, Any]) -> list[Payload]:
+    """Each declared budget with its measured count and where it stands, by the kit's rule."""
+    review = tip.get("review") or {}
+    declared = {"budgets": review.get("budgets") or {}, "policies": review.get("policies") or {}}
+    return [
+        {
+            "key": status.key,
+            "limit": status.budget,
+            "actual": status.actual,
+            "state": status.level,
+            "policy": status.policy,
+        }
+        for status in budget_statuses(declared, tip)
+    ]
 
 
 def module_evidence(tip: Mapping[str, Any], module: str) -> Payload:
@@ -261,8 +323,14 @@ def dependency_evidence(tip: Mapping[str, Any], names: Sequence[str]) -> list[Pa
 
 
 def exception_rows(history: FindingHistory, rows: Sequence[Finding]) -> list[Payload]:
-    """Every accepted exception at the tip, the ones needing a decision first."""
+    """Every accepted exception at the tip, the ones needing a decision first.
+
+    ``blocks_pull_requests`` says whether the repo's own checks hold a pull
+    request to the limit: a lapse is reported everywhere, but it blocks only
+    where ``enforce_worsened`` is on.
+    """
     reviews = {(r.metric, r.target): r for r in findings.exception_reviews(history)}
+    enforced = bool(history.tip.get("review", {}).get("enforce_worsened"))
     values = {(f.metric, f.target): f.value for f in rows}
     listed = []
     for exc in history.tip.get("review", {}).get("exceptions", []) or []:
@@ -276,6 +344,7 @@ def exception_rows(history: FindingHistory, rows: Sequence[Finding]) -> list[Pay
                 "state": review.state if review else "ok",
                 "value": review.value if review else values.get(key),
                 "limit": exc.get("limit"),
+                "blocks_pull_requests": enforced and exc.get("limit") is not None,
                 "file": str(exc.get("file", "")),
                 "reason": str(exc.get("reason", "")),
                 "review": str(exc.get("review", "")),
@@ -316,10 +385,14 @@ def checkout_payload(status: RepoStatus) -> Payload:
 
 
 def repo_status(
-    entry: RepoEntry, history: FindingHistory | None, rows: Sequence[Finding], covered: Coverage
+    entry: RepoEntry,
+    history: FindingHistory | None,
+    rows: Sequence[Finding],
+    covered: Coverage,
+    decided: Mapping[str, triage.Recorded],
 ) -> Payload:
     """One repo's line in ``fleet_status`` (the tool adds its checkout)."""
-    clusters = triage.cluster_findings(rows)
+    clusters = triage.cluster_findings(rows, decided)
     reviews = findings.exception_reviews(history) if history and not history.error else []
     return {
         "repo": entry.name,
@@ -327,7 +400,9 @@ def repo_status(
         "lithos_project": entry.lithos_project,
         "coverage": coverage_payload(covered),
         "findings": finding_counts(rows),
-        "clusters": {band: sum(c.band == band for c in clusters) for band in ("act", "watch")},
+        "clusters": {
+            band: sum(c.band == band for c in clusters) for band in ("act", "watch", "decided")
+        },
         "exceptions_needing_decision": len(reviews),
         "gates": policy_payload(history.tip if history else {})["gates"],
     }

@@ -32,6 +32,7 @@ from guardrail_hub.lithos_tasks import (
     TaskDraft,
     TaskRef,
     finding_decisions,
+    finding_tasks,
 )
 from guardrail_hub.mcp_answers import LITHOS_RETRY_S, LithosReader
 from guardrail_hub.models import RepoEntry
@@ -137,7 +138,7 @@ async def test_fleet_status_counts_what_is_open_and_says_which_commit(hub: Hub) 
     assert mini["checkout"] == {"managed": False, "fetched_at": "", "error": ""}
     # sprawl is too long and too complex, and Api -> Store is new; route is accepted.
     assert mini["findings"] == {"open": 3, "accepted": 1, "new": 3, "worsened": 0, "marginal": 0}
-    assert mini["clusters"] == {"act": 2, "watch": 0}
+    assert mini["clusters"] == {"act": 2, "watch": 0, "decided": 0}
     assert mini["exceptions_needing_decision"] == 1  # route sits at its limit
     assert mini["gates"] == {
         "enforce_new": False,
@@ -156,7 +157,7 @@ async def test_the_queue_is_one_cluster_per_file_ranked_worst_first(hub: Hub) ->
     assert core["worst"]["target"] == "mini.core.sprawl"
     assert (core["band"], core["status"]) == ("act", "new")
     assert (core["open_tasks"], core["prior_decisions"]) == (0, 0)
-    assert (queue["total"], queue["next_offset"], queue["below_floor"]) == (2, None, 0)
+    assert (queue["total"], queue["next_after"], queue["below_floor"]) == (2, None, 0)
 
 
 async def test_every_list_names_the_commit_it_describes_rows_or_not(hub: Hub) -> None:
@@ -185,11 +186,28 @@ async def test_a_task_on_an_accepted_finding_still_marks_its_file_as_being_worke
 
 async def test_the_queue_pages(hub: Hub) -> None:
     first = await hub.tools.work_queue(limit=1)
-    second = await hub.tools.work_queue(limit=1, offset=first["next_offset"])
+    second = await hub.tools.work_queue(limit=1, after=first["next_after"])
 
-    assert (first["total"], first["next_offset"]) == (2, 1)
+    assert (first["total"], first["remaining"], first["next_after"]) == (2, 1, f"mini|{CORE}")
     assert [c["cluster"] for c in second["clusters"]] == ["dependencies"]
-    assert second["next_offset"] is None
+    assert (second["remaining"], second["next_after"]) == (0, None)
+
+
+async def test_a_decision_recorded_between_two_pages_skips_nothing(hub: Hub) -> None:
+    first = await hub.tools.work_queue(limit=1)
+    # The agent decides the file it just read, as the skill tells it to, then pages on.
+    _decide(hub, "function_complexity", "function_length")
+
+    second = await hub.tools.work_queue(limit=1, after=first["next_after"])
+
+    assert [c["cluster"] for c in first["clusters"]] == [CORE]
+    assert [c["cluster"] for c in second["clusters"]] == ["dependencies"]  # not skipped
+    assert (second["total"], second["next_after"]) == (1, None)
+
+
+async def test_a_cursor_for_a_cluster_that_is_gone_is_refused_with_what_to_do(hub: Hub) -> None:
+    with pytest.raises(ToolError, match="Start the queue again without `after`"):
+        await hub.tools.work_queue(after="mini|src/mini/gone.py")
 
 
 async def test_a_cluster_carries_the_evidence_for_its_decision(hub: Hub) -> None:
@@ -270,6 +288,172 @@ async def test_a_recorded_decision_travels_with_the_finding(hub: Hub) -> None:
     assert queue["clusters"][0]["prior_decisions"] == 1
 
 
+def _decide(hub: Hub, *metrics: str, when: str = "2999-01-01T00:00:00Z") -> None:
+    for metric in metrics:
+        hub.lithos.decided[f"mini|{metric}|mini.core.sprawl"] = Decision(
+            id=f"t-{metric}", title="Leave sprawl", outcome="decision: leave", resolved_at=when
+        )
+
+
+async def test_a_cluster_with_a_standing_decision_leaves_the_queue_and_the_counts(
+    hub: Hub,
+) -> None:
+    _decide(hub, "function_complexity", "function_length")
+
+    queue = await hub.tools.work_queue()
+    everything = await hub.tools.work_queue(include_decided=True)
+    status = await hub.tools.fleet_status()
+    cluster = await hub.tools.get_cluster("mini", CORE)
+
+    assert [c["cluster"] for c in queue["clusters"]] == ["dependencies"]
+    assert queue["decided"] == 1
+    assert {c["cluster"]: c["band"] for c in everything["clusters"]} == {
+        CORE: "decided",
+        "dependencies": "act",
+    }
+    # The fleet's counts and the queue are the same answer.
+    assert status["repos"][0]["clusters"] == {"act": 1, "watch": 0, "decided": 1}
+    assert cluster["band"] == "decided"
+
+
+async def test_a_decision_older_than_the_code_or_covering_half_of_it_decides_nothing(
+    hub: Hub,
+) -> None:
+    _decide(hub, "function_complexity", "function_length", when="2020-01-01T00:00:00Z")
+    stale = await hub.tools.work_queue()
+
+    hub.lithos.decided.clear()
+    _decide(hub, "function_complexity")  # the length finding is still undecided
+    partial = await hub.tools.work_queue()
+
+    assert [c["cluster"] for c in stale["clusters"]] == [CORE, "dependencies"]
+    assert [c["cluster"] for c in partial["clusters"]] == [CORE, "dependencies"]
+    assert stale["decided"] == partial["decided"] == 0
+    # What is left to decide is named: the half that was decided is not the worst.
+    core = partial["clusters"][0]
+    assert (core["open_findings"], core["undecided_findings"]) == (2, 1)
+    assert core["worst"]["metric"] == "function_length"
+
+
+async def test_one_task_for_a_file_covers_every_finding_still_to_decide(hub: Hub) -> None:
+    found = await hub.tools.get_finding("mini", "function_complexity", "mini.core.sprawl")
+    draft = found["task_draft"]
+
+    assert draft["metadata"][FINDING_KEY] == SPRAWL_COMPLEXITY
+    assert draft["metadata"]["guardrail_covers"] == ["mini|function_length|mini.core.sprawl"]
+    assert "also covers" in draft["description"] and "function_length" in draft["description"]
+    assert found["finding"]["decision_state"] == "none"
+    # What each finding measures now travels with the task: the later comparison.
+    assert draft["metadata"]["guardrail_values"] == {
+        SPRAWL_COMPLEXITY: 41,
+        "mini|function_length|mini.core.sprawl": 82,
+    }
+
+    # Lithos lists that one task, completed: the hub reads it for both findings.
+    task = {
+        "id": "t-9",
+        "title": "Leave sprawl",
+        "outcome": "decision: leave",
+        "resolved_at": "2999-01-01T00:00:00Z",
+        "metadata": draft["metadata"],
+    }
+    hub.lithos.decided.update(finding_decisions({"tasks": [task]}))
+    queue = await hub.tools.work_queue()
+    again = await hub.tools.get_finding("mini", "function_length", "mini.core.sprawl")
+
+    assert [c["cluster"] for c in queue["clusters"]] == ["dependencies"]
+    assert again["finding"]["decision_state"] == "stands"
+    assert again["finding"]["prior_decision"]["id"] == "t-9"
+    assert again["finding"]["prior_decision"]["value"] == 82
+
+
+async def test_a_draft_for_an_accepted_finding_does_not_forbid_the_exceptions_it_covers(
+    hub: Hub,
+) -> None:
+    # route's complexity is accepted with room to spare, so no exception decision is
+    # pending; the same task covers sprawl's two open findings.
+    roomy = mini_architecture(with_store=True) + EXCEPTION.replace("limit = 12", "limit = 14")
+    commit_files(hub.repo, {"docs/architecture.toml": roomy}, "give route some room")
+    hub.store.backfill()
+    found = await hub.tools.get_finding("mini", "function_complexity", "mini.core.route")
+    draft = found["task_draft"]
+
+    assert found["finding"]["accepted"] is True
+    assert "mini|function_length|mini.core.sprawl" in draft["metadata"]["guardrail_covers"]
+    assert "one exception per metric and target" in draft["description"]
+    assert "exception per target" not in draft["description"]
+
+
+async def test_one_task_covering_two_findings_is_counted_once(hub: Hub) -> None:
+    found = await hub.tools.get_finding("mini", "function_complexity", "mini.core.sprawl")
+    task = {"id": "t-9", "title": "Sprawl", "metadata": found["task_draft"]["metadata"]}
+
+    hub.lithos.existing.update(finding_tasks({"tasks": [task]}))
+    while_open = (await hub.tools.work_queue())["clusters"][0]
+    hub.lithos.existing.clear()
+    done = {**task, "outcome": "decision: leave", "resolved_at": "2999-01-01T00:00:00Z"}
+    hub.lithos.decided.update(finding_decisions({"tasks": [done]}))
+    (core,) = [
+        c
+        for c in (await hub.tools.work_queue(include_decided=True))["clusters"]
+        if c["band"] == "decided"
+    ]
+
+    assert while_open["open_findings"] == 2
+    assert (while_open["open_tasks"], while_open["prior_decisions"]) == (1, 0)
+    assert (core["open_tasks"], core["prior_decisions"]) == (0, 1)
+
+
+async def test_a_task_recorded_at_a_lower_value_no_longer_decides_the_finding(hub: Hub) -> None:
+    # Decided when sprawl measured 14, in a year the history kept does not reach.
+    hub.lithos.decided[SPRAWL_COMPLEXITY] = Decision(
+        id="t-3", title="Sprawl", outcome="leave", resolved_at="2999-01-01T00:00:00Z", value=14
+    )
+    later = await hub.tools.get_finding("mini", "function_complexity", "mini.core.sprawl")
+
+    hub.lithos.decided[SPRAWL_COMPLEXITY] = Decision(
+        id="t-3", title="Sprawl", outcome="leave", resolved_at="2020-01-01T00:00:00Z", value=14
+    )
+    earlier = await hub.tools.get_finding("mini", "function_complexity", "mini.core.sprawl")
+
+    assert later["finding"]["decision_state"] == "stands"  # recorded after the rise
+    assert earlier["finding"]["decision_state"] == "grew"  # 14 then, 41 now
+    assert earlier["finding"]["history_from"] is not None
+
+
+async def test_a_draft_covers_only_as_many_findings_as_the_hub_reads_back(hub: Hub) -> None:
+    branches = "".join(f"    if x == {i}: return {i}\n" for i in range(11))  # short: no long file
+    many = "\n\n".join(f"def f{n}(x: int) -> int:\n{branches}    return -1" for n in range(53))
+    commit_files(hub.repo, {"src/mini/many.py": many + "\n"}, "fifty-three dispatch tables")
+    hub.store.backfill()
+
+    found = await hub.tools.get_finding("mini", "function_complexity", "mini.many.f0")
+    draft = found["task_draft"]
+    covers = draft["metadata"]["guardrail_covers"]
+    task = {"id": "t-1", "title": "Many", "metadata": draft["metadata"]}
+
+    assert len(covers) == 50  # 52 others in the file
+    assert len(draft["metadata"]["guardrail_values"]) == 51
+    assert draft["description"].count("\n- `mini.many.f") == 50
+    assert "2 more in this file are not covered" in draft["description"]
+    # The hub reads back exactly what the draft promised.
+    assert set(finding_tasks({"tasks": [task]})) == {
+        "mini|function_complexity|mini.many.f0",
+        *covers,
+    }
+
+
+def test_what_a_task_covers_is_untrusted_and_bounded() -> None:
+    task = _task("t-1", "2026-12-01T00:00:00Z")
+    task["metadata"]["guardrail_covers"] = ["r|function_length|pkg.f", 7, None, *["x"] * 80]
+
+    decided = finding_decisions({"tasks": [task]})
+
+    assert "r|function_length|pkg.f" in decided
+    assert all(isinstance(key, str) for key in decided)
+    assert finding_decisions({"tasks": [{**task, "metadata": {"guardrail_covers": ["a"]}}]}) == {}
+
+
 async def test_lithos_down_reads_as_unknown_never_as_no_tasks(hub: Hub) -> None:
     hub.lithos.fail = True
 
@@ -317,7 +501,22 @@ async def test_exceptions_list_with_their_state_and_filter_to_decisions(hub: Hub
 
     (row,) = listed["exceptions"]
     assert (row["repo"], row["state"], row["value"], row["limit"]) == ("mini", "near_limit", 12, 12)
+    assert row["blocks_pull_requests"] is False  # the repo does not set enforce_worsened
     assert listed["complete"] is True
+
+
+async def test_an_exception_limit_blocks_only_where_the_repo_enforces_worsening(
+    hub: Hub,
+) -> None:
+    enforcing = mini_architecture(with_store=True).replace(
+        "[budgets]", "[review]\nenforce_worsened = true\n\n[budgets]"
+    )
+    commit_files(hub.repo, {"docs/architecture.toml": enforcing + EXCEPTION}, "enforce worsening")
+    hub.store.backfill()
+
+    (row,) = (await hub.tools.list_exceptions())["exceptions"]
+
+    assert row["blocks_pull_requests"] is True
 
 
 async def test_policy_names_the_thresholds_gates_and_kit_state(hub: Hub) -> None:
@@ -329,6 +528,9 @@ async def test_policy_names_the_thresholds_gates_and_kit_state(hub: Hub) -> None
         "module_lines": 800,
     }
     assert set(policy["gates"]) == {"enforce_new", "enforce_worsened", "enforce_new_edges"}
+    assert policy["budgets"] == [
+        {"key": "component_cycles", "limit": 0, "actual": 0, "state": "ok", "policy": "invariant"}
+    ]
     assert policy["exceptions"] == 1
     assert policy["kit"]["canonical"]
     assert policy["kit"]["drifted_files"]  # the fixture repo never had the kit applied

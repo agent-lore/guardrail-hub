@@ -30,10 +30,10 @@ Web        = "FastAPI dashboard: overview, repo detail, doc viewer, compare, dri
 Store      = "In-process cache over the scanners, keyed on checkout state (HEAD sha + mtimes)."
 RepoScan   = "Worktree scanner: one registered checkout -> RepoSnapshot with badges, never a crash."
 History    = "The time-series layer: the hub's own per-commit measurements (canonical analyzer, cached), the metric history built from them, plus the hotspot derivation, the budget-change ledger, change-coupling mining, findings over time (when each finding appeared, how it moved, which exceptions need a decision), and triage (findings grouped into one decision per file, with a floor under which nothing is queued)."
-Budgets    = "[budgets] declarations vs measured metrics -> ok/tight/breach/unknown traffic lights."
+Budgets    = "[budgets] declarations vs measured metrics, by the kit's ratchet rule -> ok/held/slack/breach/unknown traffic lights."
 Drift      = "AST-normalized comparison of a repo's kit copy against the canonical kit."
 Installer  = "guardrail-hub apply: writes the kit + a prefilled architecture.toml, prints the wiring."
-Kit        = "Access to the canonical kit: files, manifest roster, version."
+Kit        = "Access to the canonical kit: files, manifest roster, version, and its policy engine (the rules the hub shares with each repo's own checks)."
 DocsRender = "Markdown rendering for generated docs: mermaid fences, escape-link rewriting, containment."
 Gitio      = "The one git subprocess seam (rev-parse, status, first-parent log, show, clone/fetch)."
 Checkouts  = "Hub-managed default-branch clones of registered repos: resolve entry paths, clone, fetch + hard-reset refresh."
@@ -76,17 +76,16 @@ Foundation  = ["Config", "Models", "Logging", "Errors"]
 # Changing an invariant requires an explicit architecture decision. CI enforces
 # every declared invariant budget; see AGENTS.md for the policy.
 #
-# Only invariants and ceilings with real headroom live here. Counts are NOT
-# pinned at the measured value: every PR that moved one had to edit the same
-# line, so parallel PRs conflicted. The base-relative checks in [review] carry
-# the ratchet instead — a new or worsened over-threshold function/module, or a
+# A budget is a ratchet for a count that no per-entity check covers. Sizes and
+# counts of functions, modules and dependencies are NOT declared here: a count
+# of those ignored the exception files, and every PR that moved one had to edit
+# the same line. The base-relative checks in [review] carry that ratchet
+# instead — a new or worsened over-threshold function/module, or a
 # new cross-component dependency, is a finding in the PR that introduces it —
 # and an accepted finding is one file under docs/architecture-exceptions/.
 [budgets]
 component_cycles       = 0    # no component-level cycles today; keep it that way
 module_cycles          = 0    # no module-level cycles today; keep it that way
-modules_over_800_lines = 0    # no god modules today; keep it that way
-max_module_lines       = 800  # review threshold; retain useful headroom rather than pinning to today's maximum
 cross_module_private_refs = 0  # no cross-module private reaches today; keep it that way
 tests_private_imports     = 0  # tests use only the public surface; keep it that way
 
@@ -129,8 +128,6 @@ component_cycles = "invariant"
 module_cycles = "invariant"
 cross_module_private_refs = "invariant"
 tests_private_imports = "invariant"
-modules_over_800_lines = "review"
-max_module_lines = "review"
 function_complexity = "review"
 function_length = "review"
 module_lines = "review"

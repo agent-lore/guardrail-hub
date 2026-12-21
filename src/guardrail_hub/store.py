@@ -411,8 +411,12 @@ class RepoStore:
             if cached is not None and cached[0] == key:
                 return cached[1]
         # Every mainline point, measured or not: the newest is what "current" means.
-        commits = [(p.sha, p.date) for p in self.history(entry)]
-        result = findings.build_history(entry.name, commits, lambda sha: self._full(entry, sha))
+        points = self.history(entry)
+        commits = [(p.sha, p.date) for p in points]
+        times = {p.sha: p.timestamp for p in points if p.timestamp}
+        result = findings.build_history(
+            entry.name, commits, lambda sha: self._full(entry, sha), times
+        )
         with self._lock:
             self._findings[entry.name] = (key, result)
         return result

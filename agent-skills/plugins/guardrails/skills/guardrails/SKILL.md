@@ -1,7 +1,7 @@
 ---
 name: guardrails
 description: |
-  Use when deciding what to do about an architecture guardrail finding (a function or module over a length or complexity threshold, or a new cross-component dependency), when a pull request is blocked in CI by the Quality review (the quality gate, `make metrics-diff CHECK=1`), or when triaging findings across repos through the guardrail hub's MCP tools. Covers the judgment call (refactor along a real seam, accept with an exception file, or leave it), the vendored kit's commands, exception files, safe refactoring, and recording the decision.
+  Use when deciding what to do about an architecture guardrail finding (a function or module over a length or complexity threshold, or a new cross-component dependency), when a pull request is blocked in CI by the Quality review (the quality gate, `make metrics-diff CHECK=1`), or when triaging findings across repos through the guardrail hub's MCP tools. Covers the judgment call (refactor along a real seam, which may mean merging shallow modules as well as splitting, accept with an exception file, or leave it), the vendored kit's commands, exception files, safe refactoring, recording the decision, and working alongside an architecture review.
 ---
 
 # Guardrails
@@ -31,8 +31,8 @@ Every decision ends in exactly one of these. Choose before you touch the code.
 
 | Outcome | When | What you produce |
 |---|---|---|
-| **Refactor** | There is a real seam: a piece with its own name, its own reason to change, or behavior testable on its own | A behavior-preserving pull request |
-| **Accept** | The code is cohesive as it is and separating it would scatter it | One exception file, with the reason |
+| **Refactor** | The result is a deeper module: more behavior behind a smaller interface. Either a piece with its own name and its own reason to change comes out, or shallow pieces that are only understood together are merged | A behavior-preserving pull request |
+| **Accept** | The code is cohesive as it is and separating it would scatter it | One exception file per `(metric, target)` accepted, each with the reason |
 | **Policy** | The metric is wrong for this *kind* of code, in several places | An issue or proposal for the kit or the repo's policy; no code change |
 | **Leave** | The finding is standing, nothing blocks on it, and neither a refactor nor an exception is worth a pull request | A recorded decision, nothing else |
 
@@ -48,15 +48,20 @@ Without the hub, in the repo: `make metrics-diff` shows what your branch changes
 
 ### 2. Take one cluster
 
-`work_queue(repo="<name>")` ranks **clusters**: every finding in one file, or every new dependency in one repo. One cluster is one read of the code, one decision, at most one pull request. Take from the top.
+`work_queue(repo="<name>")` ranks **clusters**: every finding in one file, or every new dependency in one repo. One cluster is one read of the code and one decision. Take from the top. To read further down, pass `next_after` back as `after`: it marks a place in the ranking, so a decision recorded while you page does not make you skip a file.
 
 Skip a cluster when `open_tasks` is above zero and someone else holds the task. When `prior_decisions` is above zero, read the decision first (step 3) and only decide again if its `revisit` condition has come true.
 
-Clusters below the triage floor (standing, within 25% of the threshold) are not in the queue. Leave them: no refactor, no exception file, no task.
+Two kinds of cluster are not in the queue. Leave both alone:
+
+- **Below the triage floor** (standing, within 25% of the threshold): no refactor, no exception file, no task.
+- **Decided**: every open finding has a recorded decision, and none has grown since. A finding that grows after its decision puts the cluster back. `include_decided=True` lists them when you are asked to review old decisions.
 
 ### 3. Read the evidence, then the code
 
 `get_cluster(repo, cluster)` returns each finding with its trend and the commit it dates from, the module's size, component and tier, which modules import it, its churn (`hotspot`), what it changes together with (`co_changes`), existing exceptions, the repo's `policy.gates`, and `prior_decision` per finding.
+
+If the repo keeps them, read `CONTEXT.md` (its domain vocabulary: name things with it) and `docs/adr/` for the area. An ADR is a decision already made, exactly like `prior_decision`, and it stays in force until someone revises it. Do not propose what it declined as if it were new. If the friction is real (the condition it names has come true, or there is evidence it did not have), say so explicitly: name the ADR, describe the concrete friction, and propose reopening it as its own decision for a person to make.
 
 Then read the code itself, its tests, and `git log -p` for the file. When reading through the hub, pass the cluster's `source.revision` to `get_source` so the code is the code the findings describe. The numbers say where to look, not what to do.
 
@@ -68,18 +73,18 @@ Unless you were told to act on your own judgment, present your decisions as a ba
 
 ### 5. Claim the work
 
-If the repo has a Lithos project, `get_finding(repo, metric, target)` returns a `task_draft`. File it unchanged with your agent id, then claim it:
+If the repo has a Lithos project, call `get_finding(repo, metric, target)` for the cluster's `worst` finding. It returns a `task_draft` that covers every finding in the file still waiting for a decision (`metadata.guardrail_covers`): one file, one task, one decision. File it unchanged with your agent id, then claim it:
 
 ```
 lithos_task_create(**task_draft, agent="<your-id>")
 lithos_task_claim(task_id=..., aspect="guardrail decision", agent="<your-id>", ttl_minutes=120)
 ```
 
-The draft's tags and `metadata.guardrail_finding` are how the hub and other agents recognise the task: do not edit them. `task_draft` is `null` when a task is already open or when `lithos.state` is not `ok`. **Never file a task while Lithos is `unavailable`**: one may already exist.
+The draft's tags, `metadata.guardrail_finding` and `metadata.guardrail_covers` are how the hub and other agents recognise the task and what it decides: do not edit them. `metadata.guardrail_values` is what each finding measures now; file it as drafted (step 7 corrects it if the code changes before you complete the task). If your decision does not hold for one of the covered findings (you refactor one function and leave another), take that key out of `guardrail_covers` before filing and decide it in a task of its own. A draft covers at most 50 other findings; for a larger file its description says how many are left for a second task. `task_draft` is `null` when a task is already open or when `lithos.state` is not `ok`. **Never file a task while Lithos is `unavailable`**: one may already exist.
 
 ### 6. Do it
 
-- **Refactor**: `references/pull-requests.md` (tests first, one cluster per pull request, the checks to run).
+- **Refactor**: `references/pull-requests.md` (tests first, one architectural decision per pull request listing every cluster it touches, the checks to run).
 - **Accept**: `references/exceptions.md` (the file, the limit, the review trigger).
 - **Policy**: write up the kind of code, the places it occurs, and what the metric should do instead. Change nothing in `tests/guardrail/` or `[review]`.
 - **Leave**: go to step 7.
@@ -96,7 +101,17 @@ If a check fails, fix it and run all three again; do not push a red branch for C
 
 ### 7. Record the decision
 
-Complete the task with an outcome in this form, so the next agent reads it as `prior_decision` instead of deciding again:
+If a covered finding no longer measures what the draft recorded (your refactor landed, or someone else's change moved it while the task was open), correct the record first. The task should say what the code measured when you decided, not when you started:
+
+```
+lithos_task_update(task_id=..., agent="<your-id>", metadata={"guardrail_values": {
+    "<every key the draft listed>": <what it measures now>,
+}})
+```
+
+Take the numbers from your `make metrics-diff` report. Send every key, changed or not: the update replaces the whole map. A finding now under its threshold keeps its key, with its new number. For a leave or an accept completed straight away, nothing changed and there is nothing to correct. The hub falls back on these numbers only once its history no longer reaches back to your decision; a number that is wrong then makes the decision `unverified`, and the file returns to the queue.
+
+Then complete the task with an outcome in this form, so the next agent reads it as `prior_decision` instead of deciding again:
 
 ```
 lithos_task_complete(task_id=..., agent="<your-id>", outcome="""
@@ -107,14 +122,28 @@ revisit: <what would change this decision>
 """)
 ```
 
+Afterwards the cluster should be gone from `work_queue`. If it is still there, `undecided_findings` says how many findings your task did not cover and `worst` names the first of them: `get_cluster` shows `decision_state` per finding. `grew` means the history shows the finding rising, or coming back, after the task was completed. `unverified` means the hub's history starts after an older decision and the finding no longer measures what that task recorded, so it cannot tell whether the code grew before the decision or after it: read the code and record the decision again.
+
 For a **leave**, file the task and complete it straight away. Without Lithos, the decision lives in the pull request or the exception file; tell the user a "leave" was not recorded anywhere.
+
+## Alongside an architecture review
+
+A repo may also get periodic architecture reviews that look for **deepening** opportunities: merging shallow modules into deep ones. The guardrails must not undo that work, and the two must not argue.
+
+- **The thresholds only say "too big".** Nothing measures code that is too scattered. Many small modules that are only understood together, helpers with one caller, and layers that only forward are the cost a threshold pushes you toward. Weigh it yourself: `references/decision-rubric.md` has the deletion test.
+- **A merge can be the refactor.** When a finding sits in a tangle of small modules, the better change may be fewer, deeper modules, and the numbers may go *up*. That is a legitimate outcome: accept the larger module with an exception whose reason is the merge.
+- **A deliberate merge will be blocked** where `enforce_new` is on (a module newly over the threshold). That is the gate asking for the decision to be written down, not a verdict: add the exception file in the same pull request.
+- **One record of decisions.** An exception file and a completed task tell an architecture review "this was looked at and kept whole"; an ADR tells you "this was looked at and decided". Read both before proposing anything. When a decision here is one a future architecture review would otherwise re-propose, name the ADR in the exception's `review` field, or offer to write one.
+- **The queue is not the review.** `work_queue` only lists code that is over a number. Fragmentation sits below every threshold, so a periodic architecture review covers the whole repo, files with no findings included: places where one change means visiting several small modules, or learning too many interfaces. Do not approximate that with a minimum file size or a lines-per-interface ratio; those reward padding.
+- **Two vocabularies.** The kit's **component** is a named group of files in `docs/architecture.toml`, and its **module** is one file. An architecture review may call anything with an interface a "module", at any scale, and avoid the word "component". When you write for the kit (exception targets, `architecture.toml`), use the kit's names exactly; in prose, say which you mean.
 
 ## Hard Rules
 
 - **Never split, extract or add a forwarding layer only to get under a number.** If you cannot name the new piece without "helper", "part" or "utils", there is no seam.
-- **Never raise a threshold, a `[budgets]` value or a `[review]` setting to make a check pass.** A policy change is its own decision, made by a person.
+- **Never extract a function only so it can be tested.** Test through the interface callers use; if that is too hard, the module has the wrong shape, which is a finding worth more than the number.
+- **Never raise a threshold, a `[budgets]` value or a `[review]` setting to make a check pass.** A policy change is its own decision, made by a person. Lowering a budget to its measured count when the report says it is `slack` is not a policy change: do it.
 - **Never edit files under `tests/guardrail/`** or the kit's `scripts/`. They are vendored; a difference is drift. Report a kit bug instead.
-- **Never add a second exception for a target that has one.** Change the existing file.
+- **Never add a second exception for the same `(metric, target)`.** Change the existing file. A function that is both too long and too complex needs two files, one per metric: the kit matches an exception by metric and target, so accepting its complexity leaves its length blocked. One decision can justify both.
 - **Invariants take no exception.** A dependency cycle or a broken layering contract is fixed in the code, or the architecture is revised explicitly in `docs/architecture.toml` with the reason.
 - **A refactor changes no behavior.** A bug you find goes in its own pull request.
 - **Do not claim an improvement the evidence does not show.** Tests passing shows the behavior held, not that the design is better.

@@ -13,7 +13,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-BudgetLevel = Literal["ok", "tight", "breach", "unknown"]
+# held: a non-zero budget at its measured count. slack: the count is below it.
+BudgetLevel = Literal["ok", "held", "slack", "breach", "unknown"]
 DriftStatus = Literal["same", "differs", "missing", "extra", "error"]
 
 

@@ -7,9 +7,12 @@ back to the copy hatch force-includes as ``guardrail_hub/_kit``.
 
 from __future__ import annotations
 
+import functools
+import importlib.util
 import pathlib
 import tomllib
 from dataclasses import dataclass
+from types import ModuleType
 
 from guardrail_hub.errors import KitError
 
@@ -30,6 +33,23 @@ def kit_version() -> str:
         return (kit_root() / "VERSION").read_text(encoding="utf-8").strip()
     except OSError as exc:
         raise KitError(f"cannot read kit VERSION: {exc}") from exc
+
+
+@functools.lru_cache(maxsize=1)
+def engine() -> ModuleType:
+    """The kit's policy rules (``scripts/quality.py``), loaded from the canonical kit.
+
+    Every rule the hub shares with a repo's own checks is asked of this module,
+    never restated. It is the hub's copy: code from a monitored repo never runs.
+    """
+    spec = importlib.util.spec_from_file_location(
+        "guardrail_quality", kit_root() / "scripts/quality.py"
+    )
+    if spec is None or spec.loader is None:
+        raise KitError("canonical quality engine unavailable")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 @dataclass(frozen=True)

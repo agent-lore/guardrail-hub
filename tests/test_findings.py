@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime
 from typing import Any
 
-from guardrail_hub import findings
+from guardrail_hub import findings, triage
 from guardrail_hub.findings import attention_board, build_history, repo_findings
 from guardrail_hub.models import ModuleHotspot
 from guardrail_hub.review import engine
@@ -126,6 +126,121 @@ def test_a_new_dependency_is_a_finding_but_an_old_one_is_the_architecture() -> N
     rows = repo_findings(h, 30, TODAY, {})
 
     assert [(f.target, f.status, f.value) for f in rows] == [("Web -> Store", "new", None)]
+
+
+def test_a_finding_remembers_when_its_value_last_rose() -> None:
+    h = history(
+        (ago(90), measured({"pkg.a.run": 12, "pkg.a.steady": 11})),
+        (ago(40), measured({"pkg.a.run": 14, "pkg.a.steady": 11})),
+        (ago(20), measured({"pkg.a.run": 13, "pkg.a.steady": 11, "pkg.a.late": 20})),
+        (ago(2), measured({"pkg.a.run": 13, "pkg.a.steady": 11, "pkg.a.late": 20})),
+    )
+
+    found = by_target(repo_findings(h, 30, TODAY, {}))
+
+    grew = {target: f.grew_at.date() if f.grew_at else None for target, f in found.items()}
+    assert grew == {
+        "pkg.a.run": ago(40),  # the later drop is not a rise
+        "pkg.a.steady": None,  # there from the first commit kept, and flat since
+        "pkg.a.late": ago(20),
+    }
+    # Only the day is known here, so the end of it is used: a decision recorded
+    # that day does not count as made since.
+    assert found["pkg.a.late"].grew_at == datetime.datetime.combine(
+        ago(20), datetime.time.max, datetime.UTC
+    )
+
+
+def test_history_sliding_past_a_flat_finding_never_reads_as_growth() -> None:
+    points = [(ago(days), measured({"pkg.a.run": 12})) for days in (60, 40, 20)]
+
+    whole = by_target(repo_findings(history(*points), 30, TODAY, {}))["pkg.a.run"]
+    slid = by_target(repo_findings(history(*points[1:]), 30, TODAY, {}))["pkg.a.run"]
+
+    # The first commit kept is not when it grew, wherever the window starts.
+    assert whole.grew_at is None and slid.grew_at is None
+    # How far back the hub can vouch for that moves with the window.
+    assert whole.history_from == datetime.datetime.combine(ago(60), datetime.time.max, datetime.UTC)
+    assert slid.history_from == datetime.datetime.combine(ago(40), datetime.time.max, datetime.UTC)
+
+
+def _decided_then(*days: tuple[int, int], decided_days_ago: int, value: int | None) -> list[str]:
+    """The decision's state as the history is cut shorter from the old end."""
+    points = [(ago(when), measured({"pkg.a.run": measure})) for when, measure in days]
+    stamp = f"{ago(decided_days_ago).isoformat()}T09:00:00+00:00"
+    decided = {"repo|function_complexity|pkg.a.run": triage.Recorded(stamp, value)}
+    states = []
+    for kept in range(len(points)):
+        (found,) = repo_findings(history(*points[kept:]), 30, TODAY, {})
+        states.append(triage.decision_state(found, decided))
+    return states
+
+
+def test_a_finding_that_grew_after_its_decision_stays_open_as_the_history_slides() -> None:
+    grew = ((80, 14), (60, 20), (40, 20), (20, 20))  # decided at 14, 70 days ago
+    out_of_view = ["grew", *["unverified"] * 3]
+
+    # Once the rise scrolls out of view the hub cannot tell, and never says "stands".
+    assert _decided_then(*grew, decided_days_ago=70, value=14) == out_of_view
+    assert _decided_then(*grew, decided_days_ago=70, value=None) == out_of_view
+    # Only the tip measured (a backfill in progress) is the same question.
+    assert _decided_then((20, 20), decided_days_ago=70, value=14) == ["unverified"]
+    assert _decided_then((20, 20), decided_days_ago=70, value=None) == ["unverified"]
+
+
+def test_a_flat_finding_keeps_its_decision_as_the_history_slides() -> None:
+    flat = ((80, 14), (60, 14), (40, 14), (20, 14))
+
+    assert _decided_then(*flat, decided_days_ago=70, value=14) == ["stands"] * 4
+    # An older task recorded no value: it stands while the history reaches back to it.
+    assert _decided_then(*flat, decided_days_ago=70, value=None) == ["stands", *["unverified"] * 3]
+
+
+def test_a_refactored_function_that_grows_back_is_not_hidden_by_its_task() -> None:
+    # Drafted at 20, refactored 60 days ago, task completed 50 days ago, grown back since.
+    back_as_new = ((80, 20), (60, 8), (40, 16), (20, 16))  # 8 is under the threshold: gone
+    back_as_worse = ((80, 20), (60, 13), (40, 16), (20, 16))
+    seen_then_not = ["grew", "grew", "unverified", "unverified"]
+
+    for regrown in (back_as_new, back_as_worse):
+        # The draft's 20 is more than today's 16, and proves nothing about growth since.
+        assert _decided_then(*regrown, decided_days_ago=50, value=20) == seen_then_not
+        # Corrected to the refactored value or not recorded at all, the answer is the same.
+        assert _decided_then(*regrown, decided_days_ago=50, value=None) == seen_then_not
+    assert _decided_then(*back_as_worse, decided_days_ago=50, value=13) == seen_then_not
+
+
+def test_a_rise_before_the_decision_never_reads_as_growth_after_it() -> None:
+    # Drafted at 14, grown to 20 while the task was open, completed at 20, 50 days ago.
+    rose_first = ((80, 14), (60, 20), (40, 20), (20, 20))
+
+    # The draft's value is stale: beyond the history that is "cannot tell", not "grew".
+    assert _decided_then(*rose_first, decided_days_ago=50, value=14) == [
+        "stands",
+        "stands",
+        "unverified",
+        "unverified",
+    ]
+    # Corrected when the task was completed, it vouches however much history is kept.
+    assert _decided_then(*rose_first, decided_days_ago=50, value=20) == ["stands"] * 4
+
+
+def test_the_commit_s_own_timestamp_dates_a_rise_when_the_store_supplies_it() -> None:
+    commits = [(f"{i:040x}", ago(days)) for i, days in enumerate((30, 10))]
+    by_sha = dict(
+        zip(
+            (sha for sha, _ in commits),
+            (measured({"pkg.a.run": 5}), measured({"pkg.a.run": 12})),
+            strict=True,
+        )
+    )
+    stamp = f"{ago(10).isoformat()}T16:20:00+02:00"
+
+    h = build_history("repo", commits, by_sha.get, {commits[1][0]: stamp})
+    assert h is not None
+    (found,) = repo_findings(h, 30, TODAY, {})
+
+    assert found.grew_at == datetime.datetime.fromisoformat(stamp).astimezone(datetime.UTC)
 
 
 def _exception(target: str, limit: int | None, metric: str = "function_complexity") -> dict:

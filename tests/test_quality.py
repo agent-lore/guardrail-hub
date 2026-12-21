@@ -7,8 +7,11 @@ import tomllib
 from copy import deepcopy
 
 from scripts.quality import (
+    BUDGET_ACTUALS,
     NEAR_LIMIT,
+    REMOVED_BUDGETS,
     UNUSED_HEADROOM,
+    budget_state,
     exception_state,
     merge_exception_files,
     policy_config,
@@ -385,6 +388,94 @@ def test_invariant_breach_guidance_never_offers_an_exception() -> None:
     rendered = render_report(report(old, new))
     assert "The repository breaks the invariant `module_cycles`" in rendered
     assert "architecture-exceptions" not in rendered.split("Why this change is blocked")[1]
+
+
+def _budgeted(limit: int, actual: int | None, mode: str = "invariant") -> dict:
+    """A snapshot with one budget, ``module_cycles``, and its measured count."""
+    new = snapshot(3)
+    new["review"] = policy_config(
+        {"budgets": {"module_cycles": limit}, "policies": {"module_cycles": mode}}
+    )
+    if actual is not None:
+        new["review"]["actuals"] = {"module_cycles": actual}
+    return new
+
+
+def test_a_budget_is_a_ratchet_held_at_the_measured_count() -> None:
+    states = {actual: budget_state(actual, 3) for actual in (None, 0, 2, 3, 4)}
+
+    assert states == {None: "unmeasured", 0: "slack", 2: "slack", 3: "held", 4: "breach"}
+    assert budget_state(0, 0) == "held"
+
+
+def test_lowering_a_budget_is_suggested_only_when_the_count_fell_below_it() -> None:
+    held = report(snapshot(3), _budgeted(3, 3))
+    slack = report(snapshot(3), _budgeted(3, 2))
+    context = report(snapshot(3), _budgeted(3, 2, "context"))
+
+    assert held["suggestions"] == []  # a ratchet at its count is where it belongs
+    assert slack["suggestions"] == [
+        "Review lowering budget module_cycles to 2: the count is below its limit of 3, "
+        + "and a budget follows the count down."
+    ]
+    assert context["suggestions"] == []
+    assert [row["state"] for row in slack["budgets"]] == ["slack"]
+
+
+def test_a_removed_ceiling_says_what_replaced_it_and_blocks_nothing() -> None:
+    new = snapshot(3)
+    new["review"] = policy_config(
+        {"budgets": {"max_module_lines": 950}, "policies": {"max_module_lines": "review"}}
+    )
+
+    result = report(snapshot(3), new)
+
+    assert not policy_errors(new["review"])  # an older config still measures
+    assert not result["blocked"]
+    assert any(
+        "max_module_lines was removed in kit 1.7.5" in w and "[review] module_lines" in w
+        for w in result["warnings"]
+    )
+    assert not set(REMOVED_BUDGETS) & set(BUDGET_ACTUALS)
+
+
+def test_a_count_an_older_kit_stored_for_a_removed_ceiling_is_ignored() -> None:
+    new = snapshot(3)
+    new["review"] = policy_config({"budgets": {"max_module_lines": 800}})
+    new["review"]["actuals"] = {"max_module_lines": 595}  # as kit 1.7.4 measured it
+
+    result = report(snapshot(3), new)
+
+    assert result["suggestions"] == []  # never "lower it to 595"
+    assert [(row["actual"], row["state"]) for row in result["budgets"]] == [(None, "unmeasured")]
+    assert any("was removed in kit 1.7.5" in w for w in result["warnings"])
+
+
+def test_a_removed_ceiling_declared_invariant_blocks_with_the_way_out() -> None:
+    new = snapshot(3)
+    new["review"] = policy_config(
+        {"budgets": {"max_module_lines": 950}, "policies": {"max_module_lines": "invariant"}}
+    )
+
+    result = report(snapshot(3), new)
+
+    # An invariant nothing measures any more must not pass silently.
+    assert result["blocked"] == [{"target": "measurement", "metric": "max_module_lines"}]
+    assert "delete it from [budgets] and [policies]" in render_report(result)
+
+
+def test_a_custom_threshold_warns_that_the_summary_counts_ignore_it() -> None:
+    new = snapshot(3)
+    new["review"] = policy_config({"review": {"function_complexity": 15}})
+
+    custom = report(snapshot(3), new)["warnings"]
+    default = report(snapshot(3), snapshot(3))["warnings"]
+
+    assert custom == [
+        "[review] function_complexity is 15, but the summary count functions_over_10 "
+        + "and the trend charts still count at 10."
+    ]
+    assert default == []
 
 
 _CODE_SPAN = re.compile(r"(`+) ?(.*?) ?\1")

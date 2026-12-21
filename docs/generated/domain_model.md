@@ -18,6 +18,7 @@ classDiagram
     +id str
     +path str
     +module str
+    +settled frozenset[str]
   }
   class Coverage {
     +repo str
@@ -57,6 +58,8 @@ classDiagram
     +score float
     +reason str
     +review str
+    +grew_at datetime.datetime | None
+    +history_from datetime.datetime | None
   }
   class FindingHistory {
     +repo str
@@ -66,9 +69,14 @@ classDiagram
     +head str
     +error str
     +boundary str
+    +times Mapping[str, str]
   }
   class FleetHotspot {
     +repo str
+  }
+  class Recorded {
+    +at str
+    +value int | None
   }
   class RepoSummary {
     +new int

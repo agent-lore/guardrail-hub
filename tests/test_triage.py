@@ -6,7 +6,18 @@ import dataclasses
 import datetime
 
 from guardrail_hub.findings import Finding
-from guardrail_hub.triage import DEPENDENCIES, cluster_findings, marginal, work_queue
+from guardrail_hub.triage import (
+    DEPENDENCIES,
+    Recorded,
+    cluster_findings,
+    decision_state,
+    marginal,
+    ranked_after,
+    settled,
+    work_queue,
+)
+
+GREW = datetime.datetime(2026, 6, 1, 12, 0, tzinfo=datetime.UTC)
 
 
 def _finding(**changes: object) -> Finding:
@@ -15,6 +26,7 @@ def _finding(**changes: object) -> Finding:
         module="pkg.mod", value=30, threshold=10, policy="review", status="standing", before=30,
         since_sha="a" * 40, since_date=datetime.date(2026, 6, 1), accepted=False,
         exception_limit=None, trend=(30,), churn=0.0, score=5.0,
+        grew_at=GREW,
     )  # fmt: skip
     return dataclasses.replace(base, **changes)  # type: ignore[arg-type]
 
@@ -132,3 +144,159 @@ def test_clusters_rank_by_score_across_repos_and_never_merge_them() -> None:
     ranked = [(c.repo, c.id) for c in cluster_findings(rows)]
 
     assert ranked == [("a", "src/pkg/z.py"), ("b", "src/pkg/mod.py"), ("a", "src/pkg/mod.py")]
+
+
+# ── Recorded decisions ─────────────────────────────────────────────────
+
+KEY = "r|function_complexity|pkg.mod.run"
+
+
+def test_a_decision_stands_until_the_finding_grows_again() -> None:
+    finding = _finding()  # last grew at 12:00 UTC on 1 June
+
+    assert settled(finding, {KEY: Recorded("2026-11-30T09:00:00Z")})
+    assert settled(finding, {KEY: Recorded("2026-06-01T12:00:00Z")})  # decided as it landed
+    assert settled(finding, {KEY: Recorded("2026-06-01T15:00:00Z")})  # later the same day
+    assert not settled(finding, {KEY: Recorded("2026-06-01T09:00:00Z")})  # it grew later that day
+    assert not settled(finding, {KEY: Recorded("2026-05-31T23:59:59Z")})
+    assert not settled(finding, {})
+
+
+def test_a_decision_s_time_is_compared_as_an_instant_whatever_its_offset() -> None:
+    finding = _finding()
+
+    assert settled(finding, {KEY: Recorded("2026-06-01T14:30:00+02:00")})  # 12:30 UTC
+    assert not settled(finding, {KEY: Recorded("2026-06-01T13:30:00+02:00")})  # 11:30 UTC
+    assert settled(finding, {KEY: Recorded("2026-06-01T12:00:00")})  # no offset reads as UTC
+    assert not settled(finding, {KEY: Recorded("")})  # a decision with no time settles nothing
+    assert not settled(finding, {KEY: Recorded("last tuesday")})
+
+
+KEPT_FROM = datetime.datetime(2026, 3, 1, tzinfo=datetime.UTC)  # the oldest commit kept
+
+
+def test_a_flat_finding_stays_decided_while_the_history_reaches_back_to_the_decision() -> None:
+    flat = _finding(grew_at=None, history_from=KEPT_FROM)  # no rise in the history kept
+
+    assert settled(flat, {KEY: Recorded("2026-03-01T00:00:00Z")})
+    assert settled(flat, {KEY: Recorded("2026-11-30T09:00:00Z")})
+    assert not settled(flat, {})
+
+
+def test_a_decision_older_than_the_history_is_unverified_not_standing() -> None:
+    # Decided at 14, then 20 for longer than the history is kept: the rise has
+    # scrolled out of it, and nothing left says the finding ever grew.
+    grown = _finding(value=20, grew_at=None, history_from=KEPT_FROM)
+    older = {KEY: Recorded("2026-01-10T09:00:00Z")}
+
+    assert decision_state(grown, older) == "unverified"
+    assert not settled(grown, older)
+    assert decision_state(grown, {KEY: Recorded("")}) == "unverified"  # no time to compare
+    assert decision_state(_finding(grew_at=None), older) == "unverified"  # no history at all
+
+
+def test_beyond_the_history_the_recorded_value_vouches_only_for_an_unchanged_finding() -> None:
+    older = "2026-01-10T09:00:00Z"  # before the oldest commit kept
+    flat = _finding(value=14, grew_at=None, history_from=KEPT_FROM)
+    now_20 = _finding(value=20, grew_at=None, history_from=KEPT_FROM)
+
+    assert settled(flat, {KEY: Recorded(older, value=14)})  # 14 then, 14 now
+    # Any other number changed after the draft, on a side of the decision nobody can see.
+    assert decision_state(flat, {KEY: Recorded(older, value=18)}) == "unverified"
+    assert decision_state(now_20, {KEY: Recorded(older, value=14)}) == "unverified"
+    assert decision_state(_finding(value=14), {KEY: Recorded("", value=14)}) == "stands"
+    assert decision_state(_finding(value=20), {KEY: Recorded("", value=14)}) == "unverified"
+
+
+def test_a_rise_the_history_shows_after_the_decision_outranks_the_recorded_value() -> None:
+    # Drafted at 20, refactored, decided in May; it grew back to 16 on 1 June.
+    regrown = _finding(value=16)
+    in_may = "2026-05-01T00:00:00Z"
+
+    assert decision_state(regrown, {KEY: Recorded(in_may, value=20)}) == "grew"  # 16 is under 20
+    assert decision_state(regrown, {KEY: Recorded(in_may, value=16)}) == "grew"
+    assert not settled(regrown, {KEY: Recorded(in_may, value=20)})
+
+
+def test_a_rise_between_the_draft_and_the_decision_does_not_reopen_it() -> None:
+    # Drafted at 14, grew to 20 on 1 June, decided afterwards with the code in view.
+    finding = _finding(value=20)
+
+    assert settled(finding, {KEY: Recorded("2026-06-02T09:00:00Z", value=14)})
+    assert decision_state(finding, {KEY: Recorded("2026-05-31T09:00:00Z", value=14)}) == "grew"
+
+
+def test_a_decision_says_why_it_no_longer_stands() -> None:
+    finding = _finding()
+
+    assert decision_state(finding, {}) == "none"
+    assert decision_state(finding, {KEY: Recorded("2026-11-30T09:00:00Z")}) == "stands"
+    assert decision_state(finding, {KEY: Recorded("2026-05-31T23:59:59Z")}) == "grew"
+    assert decision_state(finding, {KEY: Recorded("last tuesday")}) == "unverified"
+
+
+def test_a_cluster_whose_open_findings_are_all_decided_leaves_the_queue() -> None:
+    rows = [_finding(), _finding(target="pkg.other.run", path="src/pkg/other.py")]
+
+    clusters = cluster_findings(rows, {KEY: Recorded("2026-11-30T09:00:00Z")})
+    bands = {c.id: c.band for c in clusters}
+
+    assert bands == {"src/pkg/mod.py": "decided", "src/pkg/other.py": "act"}
+    assert [c.id for c in work_queue(clusters)] == ["src/pkg/other.py"]
+    assert {c.id for c in work_queue(clusters, include_decided=True)} == set(bands)
+
+
+def test_one_undecided_finding_keeps_its_cluster_in_the_queue() -> None:
+    decided = {KEY: Recorded("2026-11-30T09:00:00Z")}
+    growing = _finding(metric="function_length", value=200, threshold=75)
+    barely = _finding(metric="function_length", value=80, threshold=75)
+
+    (with_work,) = cluster_findings([_finding(), growing], decided)
+    (below_floor,) = cluster_findings([_finding(), barely], decided)
+
+    assert with_work.band == "act"
+    assert below_floor.band == "watch"  # what is left undecided is marginal
+
+
+def test_without_decisions_nothing_is_decided() -> None:
+    (cluster,) = cluster_findings([_finding()])
+
+    assert cluster.band == "act" and cluster.settled == frozenset()
+
+
+def test_the_worst_finding_named_is_the_worst_still_to_decide() -> None:
+    decided = {KEY: Recorded("2026-11-30T09:00:00Z")}
+    length = _finding(metric="function_length", value=200, threshold=75, score=3.0)
+
+    (cluster,) = cluster_findings([_finding(score=9.0), length], decided)
+
+    assert [f.metric for f in cluster.pending] == ["function_length"]
+    assert cluster.worst.metric == "function_length"
+    assert cluster.score == 9.0  # the rank does not move when a decision is recorded
+
+
+def _three() -> list[Finding]:
+    return [
+        _finding(target=f"pkg.{name}.run", path=f"src/pkg/{name}.py", score=score)
+        for name, score in (("a", 9.0), ("b", 6.0), ("c", 3.0))
+    ]
+
+
+def test_paging_resumes_by_place_in_the_ranking_not_by_count() -> None:
+    ranked = cluster_findings(_three())
+    assert [c.id for c in ranked_after(ranked, work_queue(ranked), "r", "src/pkg/a.py") or []] == [
+        "src/pkg/b.py",
+        "src/pkg/c.py",
+    ]
+
+    # A is decided after its page was read: B is still next, not C.
+    ranked = cluster_findings(
+        _three(), {"r|function_complexity|pkg.a.run": Recorded("2026-11-30T09:00:00Z")}
+    )
+    queue = work_queue(ranked)
+    resumed = ranked_after(ranked, queue, "r", "src/pkg/a.py")
+
+    assert [c.id for c in queue] == ["src/pkg/b.py", "src/pkg/c.py"]
+    assert [c.id for c in resumed or []] == ["src/pkg/b.py", "src/pkg/c.py"]
+    assert ranked_after(ranked, queue, "r", "src/pkg/c.py") == []
+    assert ranked_after(ranked, queue, "r", "src/pkg/gone.py") is None

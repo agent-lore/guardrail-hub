@@ -21,8 +21,8 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from guardrail_hub.hotspots import decay_weight
+from guardrail_hub.kit import engine
 from guardrail_hub.models import ModuleHotspot
-from guardrail_hub.review import engine
 
 WINDOWS = (7, 30, 90, 180)
 DEFAULT_WINDOW = 30
@@ -55,6 +55,8 @@ class FindingHistory:
     error: str = ""
     # Where history restarts after a measurement-scope change ("" = it does not).
     boundary: str = ""
+    # Each commit's committer timestamp (ISO 8601), by sha, where it is known.
+    times: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def current(self) -> bool:
@@ -86,6 +88,15 @@ class Finding:
     # The accepted exception's own words (empty when there is none).
     reason: str = ""
     review: str = ""
+    # When the value last rose, or the finding appeared (UTC): a decision
+    # recorded since then was made about the code as it is now. None when the
+    # history the hub retains shows neither: the finding is older than that
+    # history and has not grown in it.
+    grew_at: datetime.datetime | None = None
+    # The oldest commit the hub compares against (UTC). Before it the hub knows
+    # nothing: a rise there cannot be seen, so with no ``grew_at`` it can vouch
+    # for "has not grown" only from here on.
+    history_from: datetime.datetime | None = None
 
     @property
     def key(self) -> str:
@@ -185,13 +196,18 @@ def _policy_error(config: Mapping[str, Any]) -> str:
 
 
 def build_history(
-    repo: str, commits: Sequence[tuple[str, datetime.date]], load: Loader
+    repo: str,
+    commits: Sequence[tuple[str, datetime.date]],
+    load: Loader,
+    times: Mapping[str, str] | None = None,
 ) -> FindingHistory | None:
     """Walk the mainline once (oldest first); None when nothing is measured yet.
 
     ``commits`` includes unmeasured ones: the newest of them is the ``head``,
     so a history whose last measured commit is older says it is not current.
+    ``times`` is each commit's committer timestamp by sha, where known.
     """
+    times = times or {}
     measured, boundary = _comparable_tail(
         [(sha, date, m) for sha, date in commits if (m := load(sha)) is not None]
     )
@@ -201,10 +217,10 @@ def build_history(
     shas = tuple((sha, date) for sha, date, _ in measured)
     error = _policy_error(tip.get("review", {}))
     if error:
-        return FindingHistory(repo, shas, {}, tip, head=head, error=error)
+        return FindingHistory(repo, shas, {}, tip, head=head, error=error, times=times)
     per_commit = [_rows_at(metrics, tip.get("review", {})) for _, _, metrics in measured]
     values = {key: tuple(rows.get(key) for rows in per_commit) for key in set().union(*per_commit)}
-    return FindingHistory(repo, shas, values, tip, head=head, boundary=boundary)
+    return FindingHistory(repo, shas, values, tip, head=head, boundary=boundary, times=times)
 
 
 def _base_index(history: FindingHistory, start: datetime.date) -> int:
@@ -219,6 +235,42 @@ def _streak_start(series: tuple[int | None, ...]) -> int:
     while i > 0 and series[i - 1] is not None:
         i -= 1
     return i
+
+
+def _last_rise(series: tuple[int | None, ...]) -> int | None:
+    """The newest commit at which the value went up, or appeared.
+
+    None when the series shows neither: the finding was already there at the
+    first commit kept and has not grown since. That is not a rise at the first
+    commit: the window of commits kept moves on, and its start means nothing.
+    """
+    for i in range(len(series) - 1, 0, -1):
+        before, after = series[i - 1], series[i]
+        if after is not None and (before is None or after > before):
+            return i
+    return None
+
+
+def _committed_at(history: FindingHistory, index: int) -> datetime.datetime:
+    """When commit ``index`` was made, in UTC.
+
+    Without its timestamp only the day is known, and the end of that day is
+    used: a decision recorded the same day then does not count as made since,
+    which keeps a finding in view rather than hiding one that grew afterwards.
+    """
+    sha, date = history.commits[index]
+    try:
+        at = datetime.datetime.fromisoformat(history.times.get(sha, ""))
+    except ValueError:
+        at = datetime.datetime.combine(date, datetime.time.max)
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=datetime.UTC)
+    return at.astimezone(datetime.UTC)
+
+
+def _grew_at(history: FindingHistory, series: tuple[int | None, ...]) -> datetime.datetime | None:
+    rose = _last_rise(series)
+    return None if rose is None else _committed_at(history, rose)
 
 
 def _worsened_at(series: tuple[int | None, ...], base: int) -> int:
@@ -307,6 +359,8 @@ def _finding(ctx: _Context, identity: Identity, status: Status, since: int) -> F
         score=score(over, churn, (ctx.today - since_date).days, accepted),
         reason=str(exc.get("reason", "")),
         review=str(exc.get("review", "")),
+        grew_at=_grew_at(ctx.history, series),
+        history_from=_committed_at(ctx.history, 0),
     )
 
 
@@ -347,6 +401,11 @@ def repo_findings(
 def suggested_limit(value: int) -> int:
     """The limit the kit suggests for an exception whose value is ``value``."""
     return engine().suggested_limit(value)
+
+
+def limit_margin() -> int:
+    """The room, in percent, a suggested limit leaves above the value (the kit's)."""
+    return engine().MARGIN_PERCENT
 
 
 def _current_value(tip: Mapping[str, Any], metric: str, target: str) -> int | None:

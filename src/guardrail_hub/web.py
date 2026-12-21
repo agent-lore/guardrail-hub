@@ -80,7 +80,7 @@ COMPARE_ROWS = [
 
 
 def _worst_level(snapshot: RepoSnapshot) -> str:
-    order = ("breach", "unknown", "tight", "ok")
+    order = ("breach", "unknown", "slack", "held", "ok")
     levels = {b.level for b in snapshot.budgets if b.policy == "invariant"}
     if "breach" not in levels and any(
         b.level == "breach" and b.policy == "review" for b in snapshot.budgets

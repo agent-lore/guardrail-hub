@@ -21,6 +21,90 @@ EXCEPTIONS_DIR = "docs/architecture-exceptions/"
 # no longer says anything about the code. In between, nothing needs deciding.
 NEAR_LIMIT = 0.9
 UNUSED_HEADROOM = 0.75
+# The room a suggested limit leaves above the value, in percent: enough to land
+# between the two marks.
+MARGIN_PERCENT = 15
+
+# One entry per declarable [budgets] key: a repository-wide count (or a
+# statistic) and how to read it from a snapshot. A budget is a ratchet, see
+# ``budget_state``. The hub reads this map too, so it keeps no copy of it.
+BUDGET_ACTUALS: dict[str, Any] = {
+    "complexity_p90": lambda m: m["complexity"]["p90"],
+    "component_cycles": lambda m: len(m["graph"]["component_cycles"]),
+    "cross_component_edges": lambda m: m["graph"]["cross_component_edges"],
+    "cross_component_module_edges": lambda m: m["graph"]["cross_component_module_edges"],
+    "cross_module_private_refs": lambda m: m["seams"]["cross_module_private_refs"],
+    "functions_over_10": lambda m: m["complexity"]["functions_over_10"],
+    "functions_over_75_lines": lambda m: m["complexity"]["function_lengths"]["over_75"],
+    "module_cycles": lambda m: m["graph"]["module_cycle_count"],
+    "modules_over_800_lines": lambda m: len(m["size"]["modules_over_800"]),
+    "tests_private_imports": lambda m: m["seams"]["tests_private_imports"],
+    "tier_skipping_edges": lambda m: m["graph"]["tier_skipping_edges"],
+}
+# Ceilings over the largest function or module, removed in kit 1.7.5, and the
+# [review] metric that judges each one instead. A ceiling over all of them was
+# one number for several entities: it blocked nothing under a review policy,
+# it ignored the exception files that accept one entity, and it was raised
+# whenever any of them grew.
+REMOVED_BUDGETS = {
+    "max_function_complexity": "function_complexity",
+    "max_module_lines": "module_lines",
+}
+# The summary counts that carry a threshold in their name. They count at the
+# default threshold whatever [review] sets.
+_FIXED_COUNTS = {
+    "function_complexity": "functions_over_10",
+    "function_length": "functions_over_75_lines",
+    "module_lines": "modules_over_800_lines",
+}
+
+
+def budget_actual(metrics: dict[str, Any], key: str) -> int:
+    """Measured value for a ``[budgets]`` key. Raises KeyError for unknown keys."""
+    return int(BUDGET_ACTUALS[key](metrics))
+
+
+def budget_state(actual: int | None, limit: int) -> str:
+    """Where a ``[budgets]`` count stands against its limit.
+
+    A budget is a ratchet: it sits at the measured count and follows it down.
+
+    ``held``: at the limit, which is where a ratchet belongs.
+    ``slack``: the count fell and the limit did not follow: lower it.
+    ``breach``: over the limit.
+    ``unmeasured``: the key has no supported measurement.
+
+    The pull-request report and the guardrail hub both ask this function, so
+    they cannot disagree about whether a budget needs changing.
+    """
+    if actual is None:
+        return "unmeasured"
+    if actual > limit:
+        return "breach"
+    return "slack" if actual < limit else "held"
+
+
+def removed_budget_note(key: str) -> str | None:
+    """What to do about a removed ``[budgets]`` key (None: the key was not removed)."""
+    metric = REMOVED_BUDGETS.get(key)
+    if metric is None:
+        return None
+    return (
+        f"Budget {key} was removed in kit 1.7.5: delete it from [budgets] and [policies]. "
+        + f"[review] {metric} judges each one against its threshold, and one file in "
+        + f"{EXCEPTIONS_DIR} accepts one with a limit of its own."
+    )
+
+
+def threshold_warnings(config: dict) -> list[str]:
+    """One warning per [review] threshold that the fixed summary counts ignore."""
+    limits = config.get("limits", {})
+    return [
+        f"[review] {metric} is {limits[metric]}, but the summary count {count} and the "
+        + f"trend charts still count at {ENTITY_LIMITS[metric]}."
+        for metric, count in sorted(_FIXED_COUNTS.items())
+        if metric in limits and limits[metric] != ENTITY_LIMITS[metric]
+    ]
 
 
 def merge_exception_files(architecture: dict, files: dict[str, str]) -> dict:
@@ -222,8 +306,8 @@ def exception_state(value: int | None, limit: int | None, threshold: int | None)
 
 
 def suggested_limit(value: int) -> int:
-    """A limit that leaves ``value`` clear of both marks: 15% above it, rounded up."""
-    return -(-value * 115 // 100)
+    """A limit that leaves ``value`` clear of both marks: ``MARGIN_PERCENT`` above it, rounded up."""
+    return -(-value * (100 + MARGIN_PERCENT) // 100)
 
 
 def violation_changes(old: dict, new: dict) -> list[dict]:
@@ -443,30 +527,39 @@ def report(old: dict, new: dict) -> dict:
     suggestions.extend(
         f"Review removing exception {e['metric']} for {e['target']}." for e in retired
     )
-    for key, limit in config.get("budgets", {}).items():
-        actual = config.get("actuals", {}).get(key)
-        if actual is None:
-            warnings.append(f"Budget {key} has no supported measurement.")
-            if policy_mode(config, key) == "invariant":
+    warnings.extend(threshold_warnings(config))
+    # A snapshot measured by an older kit may still carry a count for a key
+    # that is no longer a budget: it is not one, whatever was stored.
+    actuals = {
+        key: value for key, value in config.get("actuals", {}).items() if key not in REMOVED_BUDGETS
+    }
+    budgets = [
+        {
+            "key": key,
+            "limit": limit,
+            "actual": actuals.get(key),
+            "policy": policy_mode(config, key),
+            "state": budget_state(actuals.get(key), limit),
+        }
+        for key, limit in sorted(config.get("budgets", {}).items())
+    ]
+    for row in budgets:
+        key, state, mode = row["key"], row["state"], row["policy"]
+        if state == "unmeasured":
+            warnings.append(
+                removed_budget_note(key) or f"Budget {key} has no supported measurement."
+            )
+            if mode == "invariant":
                 blocked.append({"target": "measurement", "metric": key})
-            continue
-        mode = policy_mode(config, key)
-        if actual > limit and mode == "invariant":
+        elif state == "breach" and mode == "invariant":
             blocked.append({"target": "repository", "metric": key})
-        if 0 <= actual < limit and mode != "context":
+        elif state == "slack" and mode != "context":
             suggestions.append(
-                f"Review lowering budget {key}: actual {actual}, accepted ceiling {limit}."
+                f"Review lowering budget {key} to {row['actual']}: the count is below "
+                + f"its limit of {row['limit']}, and a budget follows the count down."
             )
     return {
-        "budgets": [
-            {
-                "key": key,
-                "limit": value,
-                "actual": config.get("actuals", {}).get(key),
-                "policy": policy_mode(config, key),
-            }
-            for key, value in sorted(config.get("budgets", {}).items())
-        ],
+        "budgets": budgets,
         "measurements": {"before": old.get("measurement", {}), "after": new.get("measurement", {})},
         "warnings": warnings,
         "violations": changes,
@@ -540,7 +633,10 @@ def _remedy(row: dict) -> str:
             + "measured the same way."
         )
     if target == "measurement":
-        return f"Invariant budget {_code(metric)} has no supported measurement: fix the key in [budgets]."
+        return (
+            removed_budget_note(str(metric))
+            or f"Invariant budget {_code(metric)} has no supported measurement: fix the key in [budgets]."
+        )
     if not _exception_eligible(row):
         subject = "The repository" if target == "repository" else _code(target)
         return (
@@ -611,7 +707,7 @@ def render_report(result: dict) -> str:
             else f"- removed dependency {_cell(row['target'])}"
         )
     for row in result["budgets"]:
-        if row["actual"] is not None and row["actual"] > row["limit"]:
+        if row["state"] == "breach":
             lines.append(
                 f"- {row['policy']} budget {row['key']}: {row['actual']} exceeds {row['limit']}."
             )

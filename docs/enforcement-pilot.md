@@ -37,7 +37,8 @@ flags enabled:
   that the scope changed, marking a boundary for domain counts only.
 
 Aggregate counts are reported in the delta table, not budgeted: `[budgets]`
-keeps only the invariants and the 800-line module ceiling. Dependency contracts,
+keeps only the invariants (the 800-line module ceiling went with kit 1.7.5:
+`[review] module_lines` judges each module). Dependency contracts,
 zero-cycle budgets, and zero private-access budgets remain invariants. Renames
 appear as removal/addition: inspect those pairs rather than claiming an automatic
 improvement. Policy edits require a design rationale in the PR because the

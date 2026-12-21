@@ -37,7 +37,14 @@ from guardrail_hub.drift import compare_repo
 from guardrail_hub.errors import RepoAccessError
 from guardrail_hub.findings import Coverage, Finding, FindingHistory
 from guardrail_hub.kit import kit_version
-from guardrail_hub.lithos_tasks import LithosTasks, task_arguments
+from guardrail_hub.lithos_tasks import (
+    COVERS_KEY,
+    MAX_COVERED,
+    VALUES_KEY,
+    LithosTasks,
+    baselines,
+    task_arguments,
+)
 from guardrail_hub.mcp_answers import (
     LithosReader,
     LithosView,
@@ -54,6 +61,7 @@ from guardrail_hub.mcp_answers import (
     module_evidence,
     paged,
     policy_payload,
+    queue_page,
     repo_status,
 )
 from guardrail_hub.models import RepoEntry
@@ -110,6 +118,46 @@ class _Evidence:
     covered: Coverage
 
 
+def _also_covered(rows: list[Finding], finding: Finding, lithos: LithosView) -> list[Finding]:
+    """The other findings in the same file that one task for ``finding`` decides too:
+    still waiting for a decision, and with no task of their own. Worst first."""
+    clusters = triage.cluster_findings(rows, lithos.decided_on())
+    cluster = next((c for c in clusters if finding in c.findings), None)
+    if cluster is None:
+        return []
+    others = [f for f in cluster.pending if f.key != finding.key and f.key not in lithos.open]
+    return sorted(others, key=lambda f: (-f.score, f.key))
+
+
+def _covering(arguments: dict[str, Any], others: list[Finding]) -> Payload:
+    """A task's arguments as an agent files them: no ``agent``, and deciding ``others`` too.
+
+    A task covers as many findings as the hub reads back from one
+    (``MAX_COVERED``); the description says how many a larger file leaves.
+    """
+    draft = {name: value for name, value in arguments.items() if name != "agent"}
+    if not others:
+        return draft
+    covered, left = others[:MAX_COVERED], len(others[MAX_COVERED:])
+    metadata = draft["metadata"]
+    measured = {**metadata.get(VALUES_KEY, {}), **{f.key: f.value for f in covered}}
+    listed = "\n".join(f"- `{f.target}` {f.metric}: {f.value}" for f in covered)
+    rest = (
+        f"\n\n{left} more in this file are not covered by this task. Decide them in a "
+        + "second one: `get_finding` for any of them drafts it once this task is filed."
+        if left
+        else ""
+    )
+    return {
+        **draft,
+        "metadata": {**metadata, COVERS_KEY: [f.key for f in covered], **baselines(measured)},
+        "description": draft["description"]
+        + "\n\nOne decision for the file. This task also covers:\n"
+        + listed
+        + rest,
+    }
+
+
 class HubTools:
     """The hub's MCP tools. Each method's docstring is what an agent reads."""
 
@@ -141,8 +189,9 @@ class HubTools:
         For every registered repo: which commit its findings describe
         (`coverage.state` is current, behind, unmeasured or invalid), how many
         findings are open, new or worse in the last `days` (7, 30, 90 or 180),
-        how many clusters are worth a decision (`act`) or sit below the triage
-        floor (`watch`), how many exceptions need a decision, and which
+        how many clusters are worth a decision (`act`), sit below the triage
+        floor (`watch`) or have a recorded decision that still stands
+        (`decided`), how many exceptions need a decision, and which
         findings block that repo's pull requests (`gates`). `checkout.fetched_at`
         is when the hub last fetched the repo: `current` means current as of
         that fetch, so a merge since then is not in any answer until the hub
@@ -161,9 +210,10 @@ class HubTools:
         by_repo: dict[str, list[Finding]] = {c.repo: [] for c in covered}
         for row in rows:
             by_repo[row.repo].append(row)
+        decided = lithos.decided_on()
         repos = [
             {
-                **repo_status(entry, history, by_repo.get(entry.name, []), cover),
+                **repo_status(entry, history, by_repo.get(entry.name, []), cover, decided),
                 "checkout": checkout_payload(snapshot.status),
             }
             for entry, history, cover, snapshot in zip(
@@ -183,34 +233,56 @@ class HubTools:
         repo: str = "",
         days: int = findings.DEFAULT_WINDOW,
         limit: int = DEFAULT_PAGE,
-        offset: int = 0,
+        after: str = "",
         include_watch: bool = False,
+        include_decided: bool = False,
     ) -> Payload:
         """The ranked list of decisions to make, one cluster per file.
 
         A cluster is every finding in one file (or every new cross-component
-        dependency of one repo, cluster `dependencies`): one read of the code,
-        one decision, at most one pull request. Ranked by the worst open
+        dependency of one repo, cluster `dependencies`): one read of the code
+        and one decision. Ranked by the worst open
         finding: how far over, how busy the code is, how recent.
 
         Clusters whose open findings are all standing and within 25% of their
         threshold are below the triage floor and left out; they need no
         refactor and no exception file. `include_watch` lists them too.
-        `open_tasks` and `prior_decisions` count what Lithos already holds for
-        the cluster's findings (null when Lithos cannot be asked). Leave `repo`
-        empty for the whole fleet; page with `offset` and `next_offset`.
+        Clusters whose every open finding has a recorded decision (a completed
+        Lithos task) are left out as well, for as long as the decision still
+        describes the code: once a finding grows after its decision, the
+        cluster is back in the queue. `include_decided` lists them, to review
+        old decisions. When Lithos cannot be asked, no cluster counts as
+        decided, so the queue is longer, never shorter.
+        `undecided_findings` is how many of a cluster's open findings still
+        wait for a decision, and `worst` is the worst of those.
+        `open_tasks` and `prior_decisions` count the tasks Lithos already holds
+        for the cluster's findings (null when Lithos cannot be asked). Leave `repo`
+        empty for the whole fleet. For the next page pass `next_after` back as
+        `after`, until it is null: it marks a place in the ranking, not a
+        count, so a decision recorded between two pages (yours or another
+        agent's) takes its cluster out without skipping the one below it.
         `not_current` lists repos whose findings are missing or out of date.
         """
         rows, covered = await self._fleet(repo, days)
         lithos = await self._lithos.view()
-        clusters = triage.cluster_findings(rows)
-        queue = triage.work_queue(clusters, include_watch=include_watch)
-        page, where = paged(queue, offset, limit)
+        clusters = triage.cluster_findings(rows, lithos.decided_on())
+        queue = triage.work_queue(
+            clusters, include_watch=include_watch, include_decided=include_decided
+        )
+        found = queue_page(clusters, queue, after, limit)
+        if found is None:
+            raise ToolError(
+                f"cannot resume after {after!r}: that cluster is no longer measured (its "
+                + "findings were resolved, or the hub measured a newer commit). Start the "
+                + "queue again without `after`."
+            )
+        page, where = found
         return {
             **completeness(covered),
             "days": window(days),
             "lithos": lithos.payload(),
             "below_floor": sum(c.band == "watch" for c in clusters),
+            "decided": sum(c.band == "decided" for c in clusters),
             **where,
             "clusters": [cluster_row(c, lithos) for c in page],
         }
@@ -231,13 +303,11 @@ class HubTools:
         `source` names the revision to pass to `get_source`.
         """
         evidence = await self._evidence(repo, days)
-        found = next(
-            (c for c in triage.cluster_findings(evidence.rows) if c.id == cluster),
-            None,
-        )
+        lithos = await self._lithos.view()
+        clusters = triage.cluster_findings(evidence.rows, lithos.decided_on())
+        found = next((c for c in clusters if c.id == cluster), None)
         if found is None or evidence.history is None:
             raise _absent(f"no cluster {cluster!r} in {repo!r}", evidence.covered)
-        lithos = await self._lithos.view()
         tip = evidence.history.tip
         names = set(found.targets)
         return {
@@ -333,11 +403,22 @@ class HubTools:
         `task_draft` holds the arguments for Lithos's `lithos_task_create`
         (add your own `agent` id): its tags and metadata are what let the hub
         and other agents recognise the task as this finding's, so file it
-        unchanged. It is null when a task is already open (`task`), when the
+        unchanged. The draft also covers the other findings in the same file
+        that still wait for a decision (`metadata.guardrail_covers`): one
+        file is one decision, so completing this one task settles them all.
+        It is null when a task is already open (`task`), when the
         repo has no Lithos project, or when the finding describes an older
         commit than the newest one. `prior_decision` is the outcome of the
-        newest completed task about this finding: read it before deciding
-        again.
+        newest completed task about this finding, and `decision_state` says
+        whether it still describes the code: `stands`, `grew` (the history
+        shows the value rising after it), `unverified` (the hub's history
+        starts after the decision, at `history_from`, and the finding no
+        longer measures what the task recorded, so it cannot tell) or `none`.
+        Only `stands` keeps the finding out of the queue. Read it before
+        deciding again. The draft's `metadata.guardrail_values` records what
+        each finding measures now: the only evidence left once the history
+        no longer reaches back to the decision, so correct it before
+        completing a task whose code changed after the draft.
         """
         evidence = await self._evidence(repo, days)
         key = f"{repo}|{metric}|{target}"
@@ -374,15 +455,19 @@ class HubTools:
             None,
         )
         arguments = task_arguments(draft(entry, finding, review, self._url, days), agent="")
-        return {name: value for name, value in arguments.items() if name != "agent"}
+        return _covering(arguments, _also_covered(evidence.rows, finding, lithos))
 
     async def list_exceptions(self, repo: str = "", needs_decision: bool = False) -> Payload:
         """The accepted exceptions (docs/architecture-exceptions/), with their state.
 
         `state` is ok, or why the exception needs a decision: `lapsed` (the
-        code grew past its limit), `near_limit` (within 10% of it), `retired`
-        (the target is gone or back under its threshold: remove the file) or
-        `unused_headroom` (the value is at most 75% of the limit: lower it).
+        code grew past its limit), `near_limit` (the value is at 90% of the
+        limit or more: an early warning, still accepted), `retired` (the
+        target is gone or back under its threshold: remove the file) or
+        `unused_headroom` (the value is at 75% of the limit or less: lower
+        it). `blocks_pull_requests` says whether that repo's own checks hold a
+        pull request to the limit: a lapse is reported everywhere, but it
+        blocks only where the repo sets `enforce_worsened`.
         `needs_decision` keeps only those. `reason` and `review` are the
         repo's own words for why the finding was accepted.
         """
@@ -406,7 +491,11 @@ class HubTools:
         `limits` are the review thresholds; `gates` say which findings block a
         pull request there (`enforce_new`: a new over-threshold function or
         module; `enforce_worsened`: an existing one that grew;
-        `enforce_new_edges`: a new cross-component dependency). `kit` compares
+        `enforce_new_edges`: a new cross-component dependency). `budgets` are
+        the repo-wide counts it ratchets (cycles, private reaches), each with
+        its measured `actual` and `state`: `ok` or `held` (at its count:
+        nothing to do), `slack` (the count fell: lower the budget to it),
+        `breach`, or `unknown` (not measured, or a key the kit removed). `kit` compares
         the repo's vendored guardrail kit with the hub's canonical one:
         `drifted_files` lists kit files that differ, which are fixed by
         re-applying the kit, never by editing them. The kit is read from the

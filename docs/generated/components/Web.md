@@ -11,7 +11,7 @@ FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, the 
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
-| `guardrail_hub.mcp_answers` | M | 2 | 14 |
+| `guardrail_hub.mcp_answers` | M | 2 | 16 |
 | `guardrail_hub.web` | M | 0 | 3 |
 | `guardrail_hub.web_attention` | M | 0 | 10 |
 | `guardrail_hub.web_mcp` | M | 1 | 4 |
@@ -26,8 +26,10 @@ FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, the 
 - def `finding_row` — One finding without its history: what a list shows.
 - def `finding_detail` — One finding with its history, its exception and what Lithos holds about it.
 - def `cluster_row` — One cluster as the work queue lists it.
+- def `queue_page` — One page of the work queue, and the cursor for the next.
 - def `paged` — One page of ``rows`` and where the next one starts (None: this is the last).
 - def `policy_payload` — The thresholds a repo reviews against, and which findings block its pull requests.
+- def `budget_rows` — Each declared budget with its measured count and where it stands, by the kit's rule.
 - def `module_evidence` — What the measurement says about a module, and its cross-component neighbours.
 - def `dependency_evidence` — The imports behind each named dependency ("Source -> Target").
 - def `exception_rows` — Every accepted exception at the tip, the ones needing a decision first.
@@ -62,7 +64,7 @@ FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, the 
 
 ## Dependencies
 
-- Depends on: [Config](Config.md), [DocsRender](DocsRender.md), [Drift](Drift.md), [Errors](Errors.md), [History](History.md), [Kit](Kit.md), [Lithos](Lithos.md), [Logging](Logging.md), [Models](Models.md), [Store](Store.md)
+- Depends on: [Budgets](Budgets.md), [Config](Config.md), [DocsRender](DocsRender.md), [Drift](Drift.md), [Errors](Errors.md), [History](History.md), [Kit](Kit.md), [Lithos](Lithos.md), [Logging](Logging.md), [Models](Models.md), [Store](Store.md)
 - Used by: [Cli](Cli.md)
 
 [← all generated docs](../README.md)

@@ -1,32 +1,31 @@
-"""Budget classification: [budgets] declarations vs measured metrics.
+"""Budget classification: [budgets] declarations against the measured metrics.
 
-Mirrors the kit's ``budget_actual`` mapping (tests/guardrail/_metrics_toolkit.py
-in each repo). An unknown budget key classifies as ``unknown`` (grey in the UI)
-rather than raising — repos may grow new budget keys before the hub learns them.
+The canonical kit says which keys are budgets, how each is read from a
+snapshot, what a key's default policy is, and where a count stands against its
+limit (``budget_state`` in ``scripts/quality.py``). The hub asks it and keeps
+no copy of any of that. A key the kit does not know (a newer repo's, or one the
+kit has removed) classifies as ``unknown``, grey in the UI, rather than raising.
+
+The canonical kit is part of the hub, not of a monitored repo: like findings
+and measurement, budgets cannot be classified without it, and its absence is a
+broken installation, not a badge.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from typing import Any
 
+from guardrail_hub.kit import engine
 from guardrail_hub.models import BudgetLevel, BudgetStatus
 
-# Public so tests can assert it mirrors the kit's BUDGET_ACTUALS key-for-key.
-BUDGET_ACTUALS: dict[str, Callable[[Mapping[str, Any]], int]] = {
-    "complexity_p90": lambda m: m["complexity"]["p90"],
-    "component_cycles": lambda m: len(m["graph"]["component_cycles"]),
-    "cross_component_edges": lambda m: m["graph"]["cross_component_edges"],
-    "cross_component_module_edges": lambda m: m["graph"]["cross_component_module_edges"],
-    "cross_module_private_refs": lambda m: m["seams"]["cross_module_private_refs"],
-    "functions_over_10": lambda m: m["complexity"]["functions_over_10"],
-    "functions_over_75_lines": lambda m: m["complexity"]["function_lengths"]["over_75"],
-    "max_function_complexity": lambda m: m["complexity"]["max"],
-    "max_module_lines": lambda m: m["size"]["max_module_lines"],
-    "module_cycles": lambda m: m["graph"]["module_cycle_count"],
-    "modules_over_800_lines": lambda m: len(m["size"]["modules_over_800"]),
-    "tests_private_imports": lambda m: m["seams"]["tests_private_imports"],
-    "tier_skipping_edges": lambda m: m["graph"]["tier_skipping_edges"],
+# The kit's states under the names the views use. A budget of zero that holds
+# is simply ok; a non-zero one that holds is a ratchet on debt still there.
+_LEVELS: dict[str, BudgetLevel] = {
+    "unmeasured": "unknown",
+    "breach": "breach",
+    "slack": "slack",
+    "held": "held",
 }
 
 
@@ -37,24 +36,15 @@ def budget_actual(metrics: Mapping[str, Any], key: str) -> int | None:
         and metrics.get("measurement", {}).get("capabilities", {}).get("seams") == "unsupported"
     ):
         return None
-    extractor = BUDGET_ACTUALS.get(key)
-    if extractor is None:
-        return None
     try:
-        value = extractor(metrics)
-    except (KeyError, TypeError, ValueError):
+        return engine().budget_actual(dict(metrics), key)
+    except (KeyError, TypeError, ValueError, OverflowError):
         return None
-    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 def _level(budget: int, actual: int | None) -> BudgetLevel:
-    if actual is None:
-        return "unknown"
-    if actual > budget:
-        return "breach"
-    if actual == budget and budget != 0:
-        return "tight"
-    return "ok"
+    state = engine().budget_state(actual, budget)
+    return "ok" if state == "held" and budget == 0 else _LEVELS[state]
 
 
 def budget_statuses(
@@ -64,6 +54,8 @@ def budget_statuses(
     declared = architecture.get("budgets", {})
     if not isinstance(declared, Mapping):
         return ()
+    policies = architecture.get("policies", {})
+    config = {"policies": policies if isinstance(policies, Mapping) else {}}
     statuses: list[BudgetStatus] = []
     for key in sorted(declared):
         raw = declared[key]
@@ -77,9 +69,7 @@ def budget_statuses(
                 actual=actual,
                 headroom=None if actual is None else raw - actual,
                 level=_level(raw, actual),
-                policy=architecture.get("policies", {}).get(
-                    key, "invariant" if key in {"component_cycles", "module_cycles"} else "review"
-                ),
+                policy=engine().policy_mode(config, key),
             )
         )
     return tuple(statuses)

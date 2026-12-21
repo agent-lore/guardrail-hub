@@ -24,7 +24,7 @@ import pathlib
 from typing import Any
 
 import networkx as nx
-from scripts.quality import policy_config
+from scripts.quality import BUDGET_ACTUALS, budget_actual, policy_config
 from tests.guardrail import _diagram_toolkit as dt
 from tests.guardrail import _measurement, _private_access
 from tests.guardrail._common import (
@@ -584,27 +584,3 @@ def compute_metrics() -> dict[str, Any]:
         )
     }
     return result
-
-
-# One entry per declarable [budgets] key. Module-level so the hub (and any
-# other reader) can cross-check its own mirror of this map against the kit's.
-BUDGET_ACTUALS: dict[str, Any] = {
-    "complexity_p90": lambda m: m["complexity"]["p90"],
-    "component_cycles": lambda m: len(m["graph"]["component_cycles"]),
-    "cross_component_edges": lambda m: m["graph"]["cross_component_edges"],
-    "cross_component_module_edges": lambda m: m["graph"]["cross_component_module_edges"],
-    "cross_module_private_refs": lambda m: m["seams"]["cross_module_private_refs"],
-    "functions_over_10": lambda m: m["complexity"]["functions_over_10"],
-    "functions_over_75_lines": lambda m: m["complexity"]["function_lengths"]["over_75"],
-    "max_function_complexity": lambda m: m["complexity"]["max"],
-    "max_module_lines": lambda m: m["size"]["max_module_lines"],
-    "module_cycles": lambda m: m["graph"]["module_cycle_count"],
-    "modules_over_800_lines": lambda m: len(m["size"]["modules_over_800"]),
-    "tests_private_imports": lambda m: m["seams"]["tests_private_imports"],
-    "tier_skipping_edges": lambda m: m["graph"]["tier_skipping_edges"],
-}
-
-
-def budget_actual(metrics: dict[str, Any], key: str) -> int:
-    """Measured value for a ``[budgets]`` key. Raises KeyError for unknown keys."""
-    return int(BUDGET_ACTUALS[key](metrics))

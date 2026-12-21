@@ -20,10 +20,10 @@ from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from guardrail_hub import findings
+from guardrail_hub import findings, triage
 from guardrail_hub.errors import LithosError, LithosRefusal
 from guardrail_hub.findings import AttentionBoard, ExceptionReview, Finding, FindingHistory
-from guardrail_hub.lithos_tasks import LithosTasks, TaskDraft, TaskRef
+from guardrail_hub.lithos_tasks import Decision, LithosTasks, TaskDraft, TaskRef, baselines
 from guardrail_hub.models import RepoEntry
 from guardrail_hub.store import RepoStore
 
@@ -161,7 +161,8 @@ def _review_question(review: ExceptionReview) -> str:
     if review.state == "unused_headroom" and review.value is not None:
         return (
             f"**Question:** lower the limit in {where} to {findings.suggested_limit(review.value)} "
-            + f"(today's value of {review.value} plus 15%), to lock in the gain? Keep more "
+            + f"(today's value of {review.value} plus {findings.limit_margin()}%), to lock in "
+            + "the gain? Keep more "
             + "headroom only where the code is expected to grow for a reason."
         )
     return (
@@ -187,8 +188,9 @@ def _finding_question(finding: Finding) -> str:
     if finding.accepted:
         return (
             "**Question:** an exception already accepts this finding. Does that decision still "
-            + "hold? If not, change the code and remove the exception file; the kit allows one "
-            + "exception per target, so never add a second."
+            + "hold? If not, change the code and remove the exception file. The kit allows one "
+            + "exception per metric and target, so never add a second for this metric; another "
+            + "metric on the same target is a finding of its own, with a file of its own."
         )
     if finding.metric == "component_edge":
         return (
@@ -219,6 +221,7 @@ def draft(
     if subject is None:
         raise ValueError("a task needs a finding or an exception to be about")
     repo_page = f"{hub_url}repos/{quote(entry.name)}"
+    key = f"{entry.name}|{subject.metric}|{subject.target}"
     description = "\n".join(
         [
             f"Raised from the guardrail hub for **{entry.name}**: `{subject.target}`.",
@@ -235,13 +238,14 @@ def draft(
         title=f"{entry.name}: {_title(finding, review)}"[:MAX_TITLE],
         description=description,
         project=entry.lithos_project,
-        finding_key=f"{entry.name}|{subject.metric}|{subject.target}",
+        finding_key=key,
         metadata={
             "repo": entry.name,
             "metric": subject.metric,
             "target": subject.target,
             "filed_from": "guardrail-hub",
             "priority": "low",
+            **baselines({key: subject.value}),
         },
     )
 
@@ -306,6 +310,26 @@ async def _open_tasks(lithos: LithosTasks | None) -> tuple[dict[str, TaskRef], s
         return {}, str(exc)
 
 
+async def _decisions(deps: _Deps, repo: str, days: int) -> tuple[dict[str, Decision], str]:
+    """The recorded decisions that still stand, by finding, and why they are unknown.
+
+    The same rule as the agents' work queue (``triage.settled``): a decision
+    stops counting once its finding grows again. Every finding at the tip is
+    checked, accepted ones included, so a row reads the same in every window
+    and whichever list it appears in.
+    """
+    if deps.lithos is None:
+        return {}, ""
+    try:
+        recorded = await deps.lithos.decisions()
+    except LithosError as exc:
+        return {}, str(exc)
+    decided_on = {key: triage.Recorded(d.resolved_at, d.value) for key, d in recorded.items()}
+    name = repo if deps.store.entry(repo) is not None else None
+    rows, _ = await asyncio.to_thread(deps.store.fleet_findings, name, days)
+    return {f.key: recorded[f.key] for f in rows if triage.settled(f, decided_on)}, ""
+
+
 def _usable(history: FindingHistory | None) -> FindingHistory:
     """A history a task may be raised from: measured, current, and policy-valid (else 409)."""
     if history is None:
@@ -358,12 +382,17 @@ async def attention_page(
     deps = _deps(request)
     board = await _board(deps.store, window(days), repo)
     tasks, lithos_error = await _open_tasks(deps.lithos)
+    decisions, decisions_error = (
+        ({}, "") if lithos_error else await _decisions(deps, repo, window(days))
+    )
     return deps.templates.TemplateResponse(
         request,
         "attention.html",
         {
             "active_view": "attention",
             "board": board,
+            "decisions": decisions,
+            "decisions_error": decisions_error,
             "windows": findings.WINDOWS,
             "repo": repo,
             "repos": [e.name for e in deps.store.entries],

@@ -65,7 +65,7 @@ Findings that were already there and did not grow never block. You are not requi
 | `resolved` | over at the base, not now |
 | `unverified` | the two sides cannot be compared (see below) |
 
-Below it: dependencies added and removed, modules and models added, and suggestions (an exception with unused headroom, a retired exception). With `CHECK=1`, a blocked run ends with **Why this change is blocked**, naming each finding and the two ways out: refactor along a real seam, or add an exception file with the `metric`, `target` and minimum `limit` it prints.
+Below it: dependencies added and removed, modules and models added, and suggestions (an exception with unused headroom, a retired exception, a budget whose count fell below it: lower the budget to the count it names). With `CHECK=1`, a blocked run ends with **Why this change is blocked**, naming each finding and the two ways out: refactor along a real seam, or add an exception file with the `metric`, `target` and minimum `limit` it prints.
 
 Things that surprise people:
 
@@ -82,7 +82,8 @@ Things that surprise people:
 | A public model's module is neither included nor excluded in `[domain]` | Add the module to `include_modules` (it is a domain type) or `exclude_modules` (it is not), with a comment saying which type and why |
 | A component has no `[component_docs]` line | Add one line describing the component |
 | A layering or cycle contract fails | Fix the import. This is an invariant, not a review finding |
-| A budget fails | The code crossed a ceiling. Fix the code, or stop and ask: raising a budget is a person's decision |
+| A budget fails | An invariant count (cycles, private reaches across modules) went up. Fix the code, or stop and ask: raising a budget is a person's decision |
+| `Budget max_module_lines was removed in kit 1.7.5` | Delete the key from `[budgets]` and `[policies]`. Each module over the threshold is a finding of its own: decide it like any other, and move a comment that explained why a module stays whole into that module's exception file |
 
 A new module belongs to a component: add it to `[components]` in `docs/architecture.toml`, and to the import-linter lists in `pyproject.toml` if the repo keeps them.
 

@@ -157,12 +157,11 @@ def build_architecture_skeleton(
     budgets = [
         "# component_cycles       = 0     # invariant",
         "# module_cycles          = 0     # invariant",
-        "# max_module_lines       = 800   # ceiling with headroom, not today's largest module",
-        "# modules_over_800_lines = TODO  # 0 if there are none today",
-        "# cross_module_private_refs = TODO  # python-only seam; an invariant once it is 0",
-        "# tests_private_imports     = TODO  # python-only seam; an invariant once it is 0",
-        "# Counts of functions, edges, and the like are deliberately absent: [review]",
-        "# checks them against the PR's base instead of a number pinned here.",
+        "# cross_module_private_refs = TODO  # python-only seam; today's count, then down",
+        "# tests_private_imports     = TODO  # python-only seam; today's count, then down",
+        "# A budget is a ratchet: set it to today's count and lower it as the count",
+        "# falls. Sizes and counts of functions, modules and dependencies are",
+        "# deliberately absent: [review] judges each one against the PR's base.",
     ]
     skeleton = template.format(
         kit_version=kit_version(),
@@ -254,8 +253,8 @@ _CHECKLIST = """\
    empty docs/generated/ — conftest.py writes all artifacts up front).
 6. Read .guardrail/metrics.md (written by `make diagrams`; the snapshot is
    never committed) and choose [budgets] using the policy in
-   tests/guardrail/AGENTS.md: declare invariants and ceilings with headroom,
-   do not pin counts at today's values.
+   tests/guardrail/AGENTS.md: a budget is a ratchet at today's count, for
+   counts that [review] does not already judge per function or module.
 7. Run `make diagrams` again after the budget edit and commit docs/generated/.
 8. Add the Makefile targets and the CI 'Diagram drift' job (snippets above);
    update .PHONY. Add the guardrail policy to the repo-root agent instructions
@@ -284,8 +283,8 @@ _CHECKLIST_CPP = """\
    from an empty docs/generated/ — conftest.py writes all artifacts up front).
 6. Read .guardrail/metrics.md (written by the test run; the snapshot is
    never committed) and choose [budgets] using the policy in
-   tests/guardrail/AGENTS.md: declare invariants and ceilings with headroom,
-   do not pin counts at today's values.
+   tests/guardrail/AGENTS.md: a budget is a ratchet at today's count, for
+   counts that [review] does not already judge per function or module.
 7. Run the tests again after the budget edit and commit docs/generated/.
 8. Wire a `diagrams` target for this instance into the repo Makefile and add
    the drift gate (`git status --porcelain <root>/docs/generated`) to CI —

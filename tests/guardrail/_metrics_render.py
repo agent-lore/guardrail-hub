@@ -13,13 +13,12 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from scripts.quality import policy_mode, render_report, report
+from scripts.quality import budget_state, policy_mode, render_report, report
 from tests.guardrail._common import LANGUAGE, load_architecture, with_header
 from tests.guardrail._metrics_toolkit import (
     COMPLEXITY_THRESHOLD,
     FUNCTION_LENGTH_THRESHOLD,
     GOD_MODULE_LINES,
-    budget_actual,
 )
 from tests.guardrail._private_access import DETAIL_CAP
 
@@ -34,7 +33,9 @@ def _budget_table(metrics: dict[str, Any], budgets: dict[str, int]) -> list[str]
         "",
         "Only invariant budgets block generation; review/context thresholds are reported.",
         "Accepted budgets from `docs/architecture.toml [budgets]`, enforced in CI by",
-        "`tests/guardrail/test_metrics_budgets.py`. Headroom = budget - actual.",
+        "`tests/guardrail/test_metrics_budgets.py`. A budget is a ratchet: `held` at",
+        "the measured count is where it belongs, and `slack` means the count fell and",
+        "the budget should follow it down.",
         "",
         "Architectural invariants (dependency restrictions and prohibited cycles)",
         "require an explicit architecture decision to change. Size and complexity",
@@ -43,13 +44,14 @@ def _budget_table(metrics: dict[str, Any], budgets: dict[str, int]) -> list[str]
         "is clearer, adjust the relevant threshold and explain the design tradeoff",
         "in the same PR. Lower thresholds when that protects useful improvements.",
         "",
-        "| Metric | Actual | Budget | Headroom | Policy |",
-        "|---|---:|---:|---:|---|",
+        "| Metric | Actual | Budget | State | Policy |",
+        "|---|---:|---:|---|---|",
     ]
+    actuals = metrics.get("review", {}).get("actuals", {})
     for key in sorted(budgets):
-        actual = budget_actual(metrics, key)
+        actual = actuals.get(key)
         lines.append(
-            f"| `{key}` | {actual} | {budgets[key]} | {budgets[key] - actual} | {policy_mode(metrics.get('review', {}), key)} |"
+            f"| `{key}` | {'—' if actual is None else actual} | {budgets[key]} | {budget_state(actual, budgets[key])} | {policy_mode(metrics.get('review', {}), key)} |"
         )
     return lines
 
@@ -155,7 +157,7 @@ def _seams_section(metrics: dict[str, Any]) -> list[str]:
     lines = [
         "## Seams",
         "",
-        "Private-name reaches across module seams. Both counts can be pinned as",
+        "Private-name reaches across module seams. Both counts can be held as",
         "`[budgets]` ratchets (`cross_module_private_refs`, `tests_private_imports`).",
         "",
     ]

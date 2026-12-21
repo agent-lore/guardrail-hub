@@ -15,33 +15,18 @@ from __future__ import annotations
 
 import functools
 import hashlib
-import importlib.util
 import json
 import tomllib
 from collections.abc import Callable
 from pathlib import PurePosixPath
-from types import ModuleType
 from typing import Any
 
 from guardrail_hub import gitio
 from guardrail_hub.budgets import budget_statuses
 from guardrail_hub.errors import RepoAccessError
 from guardrail_hub.history import snapshot_path
-from guardrail_hub.kit import kit_root
+from guardrail_hub.kit import engine
 from guardrail_hub.models import Measurement, RepoEntry
-
-
-@functools.lru_cache(maxsize=1)
-def engine() -> ModuleType:
-    """Use the shipped canonical engine; never execute code from monitored repos."""
-    spec = importlib.util.spec_from_file_location(
-        "guardrail_quality", kit_root() / "scripts/quality.py"
-    )
-    if spec is None or spec.loader is None:
-        raise RuntimeError("canonical quality engine unavailable")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def verify_source(entry: RepoEntry, sha: str, snapshot: dict) -> None:
