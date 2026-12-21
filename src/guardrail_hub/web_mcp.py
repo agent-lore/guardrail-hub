@@ -243,12 +243,11 @@ class HubTools:
         `source` names the revision to pass to `get_source`.
         """
         evidence = await self._evidence(repo, days)
-        known = any(c.id == cluster for c in triage.cluster_findings(evidence.rows))
-        if not known or evidence.history is None:
-            raise _absent(f"no cluster {cluster!r} in {repo!r}", evidence.covered)
-        lithos = await self._lithos.view()  # asked only for a cluster that exists
+        lithos = await self._lithos.view()
         clusters = triage.cluster_findings(evidence.rows, lithos.decided_on())
-        found = next(c for c in clusters if c.id == cluster)
+        found = next((c for c in clusters if c.id == cluster), None)
+        if found is None or evidence.history is None:
+            raise _absent(f"no cluster {cluster!r} in {repo!r}", evidence.covered)
         tip = evidence.history.tip
         names = set(found.targets)
         return {
