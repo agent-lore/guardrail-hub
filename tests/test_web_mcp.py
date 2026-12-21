@@ -691,6 +691,28 @@ async def test_a_fleet_keeps_each_repo_s_answer_with_its_own_coverage(tmp_path: 
         await tools.get_cluster("invalid", CORE)
 
 
+async def test_a_malformed_seams_setting_is_reported_not_raised_by_the_policy_tool(
+    tmp_path: Path,
+) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    malformed = mini_architecture(with_store=True) + '\n[seams]\nmodules = ["mini.core"]\n'
+    commit_files(repo, {"docs/architecture.toml": malformed}, "a list where a table belongs")
+    config = HubConfig(
+        repos=(RepoEntry(name="mini", path=repo),),
+        server=ServerConfig(),
+        measure=MeasureConfig(enabled=True, dir=tmp_path / "cache"),
+    )
+    store = RepoStore(config)
+    store.backfill()
+
+    policy = await HubTools(store, None, URL).repo_policy("mini")
+
+    # The tool an agent uses to see what is wrong must not be what breaks.
+    assert policy["coverage"]["state"] == "invalid"
+    assert "[seams.modules] must be a table" in policy["coverage"]["note"]
+    assert policy["seam_modules"] == {}
+
+
 async def test_unknown_names_are_refused_with_what_exists(hub: Hub) -> None:
     with pytest.raises(ToolError, match="the hub knows: mini"):
         await hub.tools.work_queue(repo="nope")

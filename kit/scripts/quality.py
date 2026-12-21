@@ -143,6 +143,9 @@ def seam_module_of(module: str, declared: dict) -> str | None:
     return None
 
 
+_DOTTED_NAME = re.compile(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)*")
+
+
 def _seam_errors(config: dict) -> list[str]:
     """What is wrong with ``[seams]``: an unknown setting, a malformed entry, a file claimed twice."""
     errors = []
@@ -161,6 +164,11 @@ def _seam_errors(config: dict) -> list[str]:
             errors.append(f"[seams.modules] {name} must list its files as dotted module names")
             continue
         for prefix in prefixes:
+            if not _DOTTED_NAME.fullmatch(prefix):
+                errors.append(
+                    f"[seams.modules] {name}: {prefix!r} is not a dotted module name "
+                    + "(write pkg.module, not a file path)"
+                )
             for other, claimed_by in owner.items():
                 nested = (
                     prefix == other
