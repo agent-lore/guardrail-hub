@@ -121,6 +121,12 @@ def test_metrics_merge_pairs_and_language_sections(cpp_project: Path) -> None:
     # the seams scan is python-only; cpp instances carry the zeroed section
     assert metrics["seams"]["cross_module_private_refs"] == 0
     assert metrics["seams"]["tests_private_detail"] == []
+    # callers are resolved for Python only: no function is judged, none has a
+    # line or a parameter count; who imports a module is language-blind
+    assert metrics["shape"]["functions_judged"] == 0
+    assert metrics["shape"]["single_caller_functions"] == 0
+    assert not any("callers" in f or "line" in f for f in metrics["functions"].values())
+    assert all("importers" in module for module in metrics["modules"].values())
     assert metrics["size"]["components"]["Core"]["modules"] == 1
     # complexity comes from lizard for cpp: Engine::run + main are the only
     # function DEFINITIONS (log.h holds a declaration, which lizard skips)

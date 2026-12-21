@@ -202,7 +202,8 @@ snapshot itself.
 Open a repository's **Compare revisions and review changes** link. Choose any two
 commit refs; JSON is available at `/repos/NAME/changes.json?base=REF&head=REF`.
 The view shows added/removed dependencies, changed import evidence, component and
-module moves, domain changes, individual violations, and policy/budget decisions.
+module moves, domain changes, individual violations, what the change added
+(see the next section), and policy/budget decisions.
 Green diagram edges are added, red dashed edges are removed, and amber edges
 have changed importing modules. Malformed or
 missing revision data produces an unavailable message, never an inferred gain.
@@ -214,6 +215,42 @@ without interpolation; language, scope, and definitions must agree before values
 are compared. Hotspots label the legacy unnormalized fallback separately from
 churn density multiplied by current module complexity. They are review priorities,
 not predictions or progress scores.
+
+## What a change added: context, never a finding
+
+Every threshold says "too big", so the cheapest way under one is to scatter the
+code: helpers with one caller, functions that only pass their arguments on, a
+module one other module imports. The comparison shows that under **What this
+change adds**:
+
+- Where a finding got smaller, the new functions only its target calls (directly
+  or through another new helper), or the new modules only that module imports.
+  The number moved; this is where the code went.
+- Other new functions with one caller, new functions that only forward, and new
+  modules with one importer, in one line.
+- The longest parameter list among the new functions.
+
+Nothing in the section blocks, no threshold applies to it, and none of its
+counts can be declared in `[budgets]`. It is a prompt for the deletion test:
+imagine deleting the new piece. If its code would simply move back into its one
+caller, nothing was separated; if the complexity would reappear in several
+callers, it is earning its keep. A helper with one caller is often right.
+
+The measurement behind it (`shape` in the snapshot, and `line`, `params`,
+`callers`, `caller` and `forwards` on each function) is static and deliberately
+incomplete:
+
+- A caller is a place the source names the function: a call, or passing it
+  along. Tests are not callers.
+- A function is judged only where every caller can be seen. A public method
+  (called through instances), a decorated function (called by a framework) and
+  a nested function carry no `callers` count.
+- Python only. A C++ instance reports who imports each module and nothing per
+  function.
+
+Across a whole repository most judged functions have one caller; that is what
+ordinary decomposition looks like. The totals are there to trend, not to
+minimise.
 
 ## Optional test-effectiveness evidence
 

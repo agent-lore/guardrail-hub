@@ -26,6 +26,16 @@ A finding sometimes sits in code that is already too scattered. The refactor is 
 
 Merging these gives one deeper module, and may put it over a threshold. Accept that with an exception whose reason is the merge (`exceptions.md`). Count it as a refactor: it changes no behavior and the same safety steps apply.
 
+## After you split: read what the change added
+
+Run `make metrics-diff` and read **What this change adds** (`kit-commands.md`). If it pairs the finding you resolved with helpers only that function calls, apply the deletion test to each one before you push:
+
+- **It has a name a reader would search for, and a reason to change that its caller does not share:** keep it. One caller is fine.
+- **It exists to hold lines:** `_part_two`, `_handle_rest`, a helper that takes most of its caller's local variables as parameters. Put it back, and accept the finding instead (`exceptions.md`).
+- **It only passes its arguments on:** the same deletion test applies; a forwarding body alone decides nothing. A delegate is often what keeps a dependency private: `store.entry(name)` forwards to a dictionary, and deleting it would make every caller know there is one. Remove a delegate only when its callers would need to know nothing more without it, and the seam that tests and other adapters use stays where it is.
+
+Quote the section in the pull request (`pull-requests.md`), so the reviewer sees what you saw.
+
 ## Signals to accept
 
 Keep the code together, and record why, when:

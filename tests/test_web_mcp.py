@@ -217,9 +217,19 @@ async def test_a_cluster_carries_the_evidence_for_its_decision(hub: Hub) -> None
     sprawl = cluster["targets"][0]["findings"]
     assert {f["metric"] for f in sprawl} == {"function_complexity", "function_length"}
     assert all(f["since_sha"] == hub.head and f["trend"][-1] == f["value"] for f in sprawl)
+    # Where to look in the source, and that nothing in it calls sprawl.
+    assert cluster["targets"][0]["function"] == {"line": 27, "params": 1, "callers": 0}
     assert cluster["module"]["component"] == "Core"
     assert cluster["module"]["tier"] == "Core"
     assert cluster["module"]["imported_by_other_components"] == ["mini.api"]
+    # How scattered the module already is: context for a decision to split it further.
+    assert cluster["module"]["shape"] == {
+        "functions_judged": 2,
+        "single_caller_functions": 0,
+        "forwarding_functions": 0,
+        "max_parameters": 1,
+        "imported_by_modules": 1,
+    }
     assert cluster["policy"]["limits"]["function_complexity"] == 10
     assert cluster["source"] == {"path": CORE, "revision": hub.head}
     assert cluster["links"]["repo_page"] == URL + "repos/mini"

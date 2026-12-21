@@ -205,9 +205,13 @@ explaining the affected code and why the design is clearer. One file per
 exception means parallel PRs never edit the same lines. A module that passed a
 threshold because shallow ones were merged into it is accepted the same way,
 and the merge is the reason. Keep the acceptance proportionate; remove or
-tighten exceptions after improvements. The thresholds only say "too big":
-nothing measures code that is too scattered, so a change that adds modules,
-functions and dependencies while moving no number is not an improvement.
+tighten exceptions after improvements. The thresholds only say "too big": no
+threshold says "too scattered", so a change that adds modules, functions and
+dependencies while moving no number is not an improvement. The PR comparison
+shows it as context under "What this change adds" (new functions with one
+caller, functions that only forward, modules with one importer, and the
+helpers added for a function whose finding got smaller); that section never
+blocks and none of its counts can be a budget.
 `[policies]` makes this distinction executable: only invariants block generation.
 The PR comparison measures the base and the head in the same job and enforces
 what `[review]` enables: new or worsened over-threshold functions/modules, and

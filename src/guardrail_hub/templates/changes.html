@@ -53,6 +53,20 @@
 <table class="data-table"><thead><tr><th>Kind</th><th>Change</th><th>Identity / evidence</th><th>Before → after</th></tr></thead>
 <tbody>{% for row in comparison.structure %}<tr><td>{{ row.kind }}</td><td>{{ row.status }}</td><td><code>{{ row.item }}</code></td><td>{{ row.get("before", "") }} → {{ row.get("after", "") }}</td></tr>{% endfor %}</tbody></table>
 </section>
+{% set shape = comparison.shape %}
+{% if shape and (shape.single_caller or shape.forwarding or shape.single_importer) %}
+<section class="panel"><h2>What this change adds</h2>
+<p>Context for review, never a finding: nothing here blocks, and no threshold applies. A helper with one caller is fine when it has a name and a reason of its own.</p>
+{% for row in shape.relieved %}
+<p><code>{{ row.target }}</code>: {% for finding in row.findings %}{{ finding.metric }} went from {{ finding.before }} to {{ finding.after }}{% if not loop.last %} and {% endif %}{% endfor %}, and this change added, for it alone: {% for name in row.added %}<code>{{ name }}</code>{% if not loop.last %}, {% endif %}{% endfor %}. If that code would simply move back, the number moved and the design did not.</p>
+{% endfor %}
+<table class="data-table"><thead><tr><th>New</th><th>Name</th><th>Used only by</th><th>Parameters</th></tr></thead>
+<tbody>{% for row in shape.single_caller %}<tr><td>function with one caller</td><td><code>{{ row.target }}</code></td><td><code>{{ row.caller }}</code></td><td>{{ row.params }}</td></tr>{% endfor %}
+{% for name in shape.forwarding %}<tr><td>function that only forwards</td><td><code>{{ name }}</code></td><td></td><td></td></tr>{% endfor %}
+{% for row in shape.single_importer %}<tr><td>module with one importer</td><td><code>{{ row.target }}</code></td><td><code>{{ row.importer }}</code></td><td></td></tr>{% endfor %}</tbody></table>
+{% if shape.widest %}<p>Longest parameter list among the {{ shape.new_functions }} new function{{ "" if shape.new_functions == 1 else "s" }}: {{ shape.widest.params }}, on <code>{{ shape.widest.target }}</code>.</p>{% endif %}
+</section>
+{% endif %}
 <section class="panel"><h2>Policy and budget decisions</h2>
 {% for row in comparison.configuration %}<p><strong>{{ row.key }}</strong>: <code>{{ row.before }}</code> → <code>{{ row.after }}</code></p>{% else %}<p>No policy changes.</p>{% endfor %}
 {% for row in comparison.evidence_changes %}<p>Outcome {{ row.status }}: {{ row.item }}</p>{% endfor %}

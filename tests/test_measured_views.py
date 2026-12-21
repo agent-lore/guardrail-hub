@@ -23,7 +23,7 @@ from tests.conftest import (
     mini_architecture,
 )
 
-from guardrail_hub import measure, repo_scan, review
+from guardrail_hub import gitio, measure, repo_scan, review
 from guardrail_hub.cli import main
 from guardrail_hub.config import HubConfig, MeasureConfig, ServerConfig
 from guardrail_hub.history import series as history_series
@@ -100,6 +100,52 @@ def test_comparison_reads_measured_revisions_and_names_the_new_dependency(world:
     assert not result["blocked"]  # the fixture enables no enforcement
 
 
+def test_comparison_names_the_new_module_only_one_other_imports(world: World) -> None:
+    result = world.store.comparison(world.entry, world.adopted, world.grown)
+
+    # Context, not a finding: mini.store arrived with one importer.
+    assert result["shape"]["single_importer"] == [{"target": "mini.store", "importer": "mini.api"}]
+    assert result["shape"]["relieved"] == []
+
+
+def test_a_split_made_to_shorten_a_function_is_shown_with_the_finding_it_resolved(
+    tmp_path: Path,
+) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    steps = "".join(f"    x += {i}\n" for i in range(90))
+    commit_files(
+        repo, {"src/mini/core.py": f"def double(x: int) -> int:\n{steps}    return 2 * x\n"}, "long"
+    )
+    long = gitio.head_sha(repo)
+    thirds = "".join(
+        f"\n\ndef _{name}(x: int) -> int:\n"
+        + "".join(f"    x += {i}\n" for i in range(30))
+        + "    return x\n"
+        for name in "abc"
+    )
+    split = "def double(x: int) -> int:\n    return 2 * _c(_b(_a(x)))\n" + thirds
+    commit_files(repo, {"src/mini/core.py": split}, "split to get under the threshold")
+    config = _config(repo, tmp_path / "cache")
+
+    result = RepoStore(config).comparison(config.repos[0], long, gitio.head_sha(repo))
+
+    (finding,) = result["violations"]
+    assert (finding["metric"], finding["status"]) == ("function_length", "resolved")
+    assert (finding["before"], finding["after"]) == (92, 2)
+    # The number moved; the report says where the code went, and blocks nothing.
+    (relieved,) = result["shape"]["relieved"]
+    assert relieved["target"] == "mini.core.double"
+    assert relieved["added"] == ["mini.core._a", "mini.core._b", "mini.core._c"]
+    assert not result["blocked"]
+    # The page says what the command line says, the longest parameter list included.
+    store = RepoStore(config)
+    page = TestClient(create_app(config, lambda _: store)).get(
+        f"/repos/mini/changes?base={long}&head={gitio.head_sha(repo)}"
+    )
+    assert "Longest parameter list among the 3 new functions: 1, on" in page.text
+    assert "<code>mini.core._a</code>" in page.text
+
+
 def test_comparison_against_an_unmeasurable_revision_reports_why(world: World) -> None:
     result = world.store.comparison(world.entry, world.pre_kit, world.grown)
 
@@ -128,6 +174,7 @@ def test_changes_page_lists_the_dependency_finding(world: World) -> None:
     assert page.status_code == 200
     assert "Api -&gt; Store" in page.text
     assert "no exception recorded" in page.text
+    assert "What this change adds" in page.text and "module with one importer" in page.text
 
 
 def test_default_comparison_is_the_previous_commit_before_anything_is_measured(

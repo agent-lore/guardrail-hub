@@ -24,6 +24,8 @@ UNUSED_HEADROOM = 0.75
 # The room a suggested limit leaves above the value, in percent: enough to land
 # between the two marks.
 MARGIN_PERCENT = 15
+# How many new helpers or modules the report's context section names per list.
+SHAPE_DETAIL_CAP = 8
 
 # One entry per declarable [budgets] key: a repository-wide count (or a
 # statistic) and how to read it from a snapshot. A budget is a ratchet, see
@@ -424,6 +426,81 @@ def structure_changes(old: dict, new: dict) -> list[dict]:
     return changes
 
 
+def _relieved(changes: list[dict], helpers: dict[str, dict], modules: dict[str, dict]) -> list:
+    """Findings that got smaller, each with what the change added for it alone.
+
+    A function's new helpers are the new functions only it calls, directly or
+    through another new helper. A module's are the new modules only it imports.
+    """
+
+    def root(name: str) -> str:
+        seen = set()
+        while name in helpers and name not in seen:
+            seen.add(name)
+            name = helpers[name].get("caller", "")
+        return name
+
+    rows: dict[str, dict] = {}
+    for change in changes:
+        if change.get("status") not in ("resolved", "improved"):
+            continue
+        target = change["target"]
+        if change["metric"] == "module_lines":
+            own = [name for name, stats in modules.items() if stats.get("importer") == target]
+        else:
+            own = [name for name in helpers if root(name) == target]
+        if own:
+            row = rows.setdefault(target, {"target": target, "findings": [], "added": own})
+            row["findings"].append({k: change[k] for k in ("metric", "before", "after", "status")})
+    return [rows[target] for target in sorted(rows)]
+
+
+def shape_changes(old: dict, new: dict, changes: list[dict] | None = None) -> dict:
+    """What the head adds that no size threshold sees: context, never a finding.
+
+    Of the functions and modules that exist only at the head: the functions
+    with exactly one caller in the source tree, the ones that only forward
+    their arguments, the modules one other module imports, and the longest
+    parameter list. ``relieved`` pairs each finding in ``changes`` that got
+    smaller with the new helpers only its target uses: the number moved, and
+    this is where the code went. A moved or renamed function counts as new, as
+    it does for a finding. Nothing here blocks. Nothing is called new unless
+    the base lists what it had: functions and modules are checked separately,
+    and two revisions measured over different scopes are not compared at all.
+    """
+
+    def added_to(section: str) -> dict:
+        before, after = old.get(section), new.get(section)
+        listed = isinstance(before, dict) and isinstance(after, dict)
+        if not (listed and "shape" in new and comparable(old, new)):
+            return {}
+        return {name: stats for name, stats in sorted(after.items()) if name not in before}
+
+    added = added_to("functions")
+    helpers = {name: stats for name, stats in added.items() if stats.get("callers") == 1}
+    modules = {n: s for n, s in added_to("modules").items() if s.get("importers") == 1}
+    measured = [(stats["params"], name) for name, stats in added.items() if "params" in stats]
+    most = max((params for params, _ in measured), default=0)
+    return {
+        "new_functions": len(added),
+        "single_caller": [
+            {"target": name, "caller": stats.get("caller", ""), "params": stats.get("params")}
+            for name, stats in helpers.items()
+        ],
+        "forwarding": [name for name, stats in added.items() if stats.get("forwards")],
+        "single_importer": [
+            {"target": name, "importer": stats.get("importer", "")}
+            for name, stats in modules.items()
+        ],
+        "widest": (
+            {"params": most, "target": min(name for params, name in measured if params == most)}
+            if measured
+            else None
+        ),
+        "relieved": _relieved(changes or [], helpers, modules),
+    }
+
+
 def dependency_diagram(old: dict, new: dict) -> str:
     if "edges" not in old.get("graph", {}) or "edges" not in new.get("graph", {}):
         return ""
@@ -565,6 +642,7 @@ def report(old: dict, new: dict) -> dict:
         "violations": changes,
         "edges": edges,
         "structure": structure_changes(old, new),
+        "shape": shape_changes(old, new, changes),
         "configuration": _configuration_changes(old, new),
         "evidence_changes": _set_changes(
             old.get("quality", {}).get("outcomes", []),
@@ -679,6 +757,73 @@ def blocked_guidance(blocked: list[dict]) -> list[str]:
     return lines
 
 
+def _counted(count: int, one: str, many: str) -> str:
+    return f"{count} {one if count == 1 else many}"
+
+
+def _named(items: list[str]) -> str:
+    """Up to ``SHAPE_DETAIL_CAP`` names in code spans, then how many were left out."""
+    shown = ", ".join(_code(item) for item in items[:SHAPE_DETAIL_CAP])
+    left = len(items) - SHAPE_DETAIL_CAP
+    return shown + (f" and {left} more" if left > 0 else "")
+
+
+def _relieved_line(row: dict) -> str:
+    target, added = _code(row["target"]), row["added"]
+    moved = " and ".join(
+        f"{f['metric']} went from {f['before']} to {f['after']}" for f in row["findings"]
+    )
+    if any(f["metric"] == "module_lines" for f in row["findings"]):
+        what = _counted(len(added), "new module is imported", "new modules are imported")
+    else:
+        what = _counted(len(added), "new function is called", "new functions are called")
+    return f"- {target}: {moved}, and {what} only from it: {_named(added)}."
+
+
+def shape_guidance(shape: dict) -> list[str]:
+    """The report's context section: what the change scattered. Empty when it added none."""
+    helpers, forwarding = shape.get("single_caller", []), shape.get("forwarding", [])
+    modules, relieved = shape.get("single_importer", []), shape.get("relieved", [])
+    if not (helpers or forwarding or modules):
+        return []
+    context = "Context for review, never a finding: nothing here blocks, and no threshold applies."
+    if relieved:
+        context += (
+            " Where a finding got smaller, the new pieces only its target uses are listed "
+            + "with it. Imagine deleting each one: if its code would simply move back, the "
+            + "number moved and the design did not."
+        )
+    lines = ["", "#### What this change adds", "", context, ""]
+    lines.extend(_relieved_line(row) for row in relieved)
+    told = {name for row in relieved for name in row["added"]}
+    parts = []
+    others = [row["target"] for row in helpers if row["target"] not in told]
+    if others:
+        parts.append(
+            _counted(len(others), "function", "functions") + f" with one caller ({_named(others)})"
+        )
+    if forwarding:
+        parts.append(
+            _counted(len(forwarding), "function that only passes", "functions that only pass")
+            + f" arguments on to another call ({_named(forwarding)})"
+        )
+    lone = [row["target"] for row in modules if row["target"] not in told]
+    if lone:
+        parts.append(
+            _counted(len(lone), "module", "modules")
+            + f" imported by one other module ({_named(lone)})"
+        )
+    if parts:
+        lines.append(f"- {'Also new' if relieved else 'New'}: " + "; ".join(parts) + ".")
+    widest = shape.get("widest")
+    if widest:
+        lines.append(
+            f"- Longest parameter list among the {_counted(shape['new_functions'], 'new function', 'new functions')}: "
+            + f"{widest['params']}, on {_code(widest['target'])}."
+        )
+    return lines
+
+
 def render_report(result: dict) -> str:
     lines = ["### Quality review", ""]
     lines.extend(f"- {_cell(w)}" for w in result["warnings"])
@@ -727,5 +872,6 @@ def render_report(result: dict) -> str:
             f"- Policy/configuration {row['key']}: {_cell(row['before'])} → {_cell(row['after'])}"
         )
     lines.extend(f"- {_cell(s)}" for s in result["suggestions"])
+    lines.extend(shape_guidance(result.get("shape", {})))
     lines.extend(blocked_guidance(result["blocked"]))
     return "\n".join(lines) + "\n"

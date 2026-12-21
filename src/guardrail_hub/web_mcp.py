@@ -57,6 +57,7 @@ from guardrail_hub.mcp_answers import (
     exception_rows,
     finding_detail,
     finding_row,
+    function_shape,
     kit_source,
     module_evidence,
     paged,
@@ -295,9 +296,13 @@ class HubTools:
         `cluster` is the id `work_queue` returned (a file path, or
         `dependencies`). Returns every finding in it by target, each with its
         trend since the window began, the commit it dates from, its exception,
-        its Lithos task and any decision already recorded about it; the
+        its Lithos task and any decision already recorded about it; where a
+        function starts and who calls it (`function`: `line`, `params`, and
+        `callers` where every caller can be seen); the
         module's size, component and tier, which modules in other components
-        import it, how often it changes (`hotspot`) and what it changes
+        import it, how scattered it already is (`module.shape`: functions
+        with one caller, functions that only forward; context, never a
+        finding), how often it changes (`hotspot`) and what it changes
         together with (`co_changes`); the repo's thresholds and gates; and
         whether coverage or mutation evidence exists for the measured commit.
         `source` names the revision to pass to `get_source`.
@@ -319,7 +324,11 @@ class HubTools:
             "coverage": coverage_payload(evidence.covered),
             "lithos": lithos.payload(),
             "targets": [
-                {"target": target, "findings": [finding_detail(f, lithos) for f in rows]}
+                {
+                    "target": target,
+                    "function": function_shape(tip, target),
+                    "findings": [finding_detail(f, lithos) for f in rows],
+                }
                 for target, rows in found.targets.items()
             ],
             "exceptions": [
