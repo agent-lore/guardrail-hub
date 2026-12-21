@@ -9,8 +9,9 @@ Restructuring a long function you did not write, with tests that may not reach i
    ```bash
    uv run pytest --cov=<package> --cov-report=term-missing tests/<relevant tests>
    ```
-3. **If branches you will move are not covered, write characterization tests first**: tests that record what the code does today, including behavior that looks odd. Commit them alone and see them pass *before* the refactor.
+3. **If branches you will move are not covered, write characterization tests first**: tests that record what the code does today, including behavior that looks odd. Write them through the interface callers use, not against the lines you are about to move, so they survive the move. Commit them alone and see them pass *before* the refactor.
 4. **Then refactor**, and do not touch those tests in the same commit. A test that had to change is telling you the behavior changed.
+5. **After a merge of shallow modules**, tests that called the merged-away pieces directly no longer have a subject. Replace them with tests at the new interface, see those pass, and only then delete the old ones, in a commit of its own. Do not keep both layers.
 
 If the behavior cannot be pinned (it depends on a live service, hardware or timing you cannot fake), say so and choose **accept** or **leave**. An untested rewrite is worse than a long function.
 

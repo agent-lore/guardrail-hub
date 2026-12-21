@@ -3,7 +3,7 @@
 
 # Kit
 
-Access to the canonical kit: files, manifest roster, version.
+Access to the canonical kit: files, manifest roster, version, and its policy engine (the rules the hub shares with each repo's own checks).
 
 **Tier:** Core
 
@@ -11,19 +11,20 @@ Access to the canonical kit: files, manifest roster, version.
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
-| `guardrail_hub.kit` | XS | 1 | 3 |
+| `guardrail_hub.kit` | XS | 1 | 4 |
 
 ## Public API
 
 ### `guardrail_hub.kit`
 - def `kit_root` — The canonical kit directory (checkout first, packaged copy as fallback).
 - def `kit_version`
+- def `engine` — The kit's policy rules (``scripts/quality.py``), loaded from the canonical kit.
 - class `KitFile` — One manifest entry: where the file lives in a target repo, and its role.
 - def `load_manifest` — Parse and validate kit/manifest.toml.
 
 ## Dependencies
 
 - Depends on: [Errors](Errors.md)
-- Used by: [Cli](Cli.md), [Drift](Drift.md), [History](History.md), [Installer](Installer.md), [Web](Web.md)
+- Used by: [Budgets](Budgets.md), [Cli](Cli.md), [Drift](Drift.md), [History](History.md), [Installer](Installer.md), [Web](Web.md)
 
 [← all generated docs](../README.md)

@@ -45,6 +45,7 @@ graph TD
   click RepoScan "components/RepoScan.md"
   click Store "components/Store.md"
   click Web "components/Web.md"
+  Budgets --> Kit
   Budgets --> Models
   Checkouts --> Config
   Checkouts --> Errors
@@ -85,6 +86,7 @@ graph TD
   Store --> History
   Store --> Models
   Store --> RepoScan
+  Web --> Budgets
   Web --> Config
   Web --> DocsRender
   Web --> Drift
@@ -95,29 +97,29 @@ graph TD
   Web --> Logging
   Web --> Models
   Web --> Store
-  linkStyle 0 stroke:#bbb
   linkStyle 1 stroke:#bbb
   linkStyle 2 stroke:#bbb
-  linkStyle 4 stroke:#bbb
-  linkStyle 5 stroke:#999,stroke-dasharray:4
-  linkStyle 7 stroke:#999,stroke-dasharray:4
-  linkStyle 12 stroke:#bbb
+  linkStyle 3 stroke:#bbb
+  linkStyle 5 stroke:#bbb
+  linkStyle 6 stroke:#999,stroke-dasharray:4
+  linkStyle 8 stroke:#999,stroke-dasharray:4
   linkStyle 13 stroke:#bbb
-  linkStyle 15 stroke:#bbb
+  linkStyle 14 stroke:#bbb
   linkStyle 16 stroke:#bbb
-  linkStyle 18 stroke:#bbb
-  linkStyle 21 stroke:#bbb
+  linkStyle 17 stroke:#bbb
+  linkStyle 19 stroke:#bbb
   linkStyle 22 stroke:#bbb
-  linkStyle 25 stroke:#bbb
+  linkStyle 23 stroke:#bbb
   linkStyle 26 stroke:#bbb
   linkStyle 27 stroke:#bbb
-  linkStyle 29 stroke:#bbb
-  linkStyle 31 stroke:#bbb
-  linkStyle 33 stroke:#bbb
-  linkStyle 35 stroke:#bbb
-  linkStyle 38 stroke:#bbb
-  linkStyle 40 stroke:#999,stroke-dasharray:4
-  linkStyle 43 stroke:#999,stroke-dasharray:4
-  linkStyle 47 stroke:#999,stroke-dasharray:4
-  linkStyle 48 stroke:#999,stroke-dasharray:4
+  linkStyle 28 stroke:#bbb
+  linkStyle 30 stroke:#bbb
+  linkStyle 32 stroke:#bbb
+  linkStyle 34 stroke:#bbb
+  linkStyle 36 stroke:#bbb
+  linkStyle 39 stroke:#bbb
+  linkStyle 42 stroke:#999,stroke-dasharray:4
+  linkStyle 45 stroke:#999,stroke-dasharray:4
+  linkStyle 49 stroke:#999,stroke-dasharray:4
+  linkStyle 50 stroke:#999,stroke-dasharray:4
 ```

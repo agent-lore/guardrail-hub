@@ -321,9 +321,14 @@ h1 {
   color: var(--ok);
 }
 
-.traffic-tight {
+.traffic-slack {
   background: var(--warning-bg);
   color: #7a5410;
+}
+
+.traffic-held {
+  background: #e4e8ee;
+  color: #3d4a5c;
 }
 
 .traffic-breach {

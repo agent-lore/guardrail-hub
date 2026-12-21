@@ -1,0 +1,4 @@
+metric = "component_edge"
+target = "Web -> Budgets"
+reason = "`repo_policy` answers with each budget's measured count and state at the commit the findings describe, so an agent sees what the dashboard's budget table shows. That is `budget_statuses` over the measured tip, a pure function. Routing the call through `findings` or `RepoStore` would add a function that only forwards it."
+review = "Revisit if another view needs budgets at a commit other than a snapshot's: that would argue for the store owning it."

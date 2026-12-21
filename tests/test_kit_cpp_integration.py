@@ -46,7 +46,6 @@ cross_component_edges = 4
 component_cycles = 0
 module_cycles = 0
 modules_over_800_lines = 0
-max_module_lines = 800
 
 [domain]
 include_modules = []

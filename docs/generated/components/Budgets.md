@@ -3,7 +3,7 @@
 
 # Budgets
 
-[budgets] declarations vs measured metrics -> ok/tight/breach/unknown traffic lights.
+[budgets] declarations vs measured metrics, by the kit's ratchet rule -> ok/held/slack/breach/unknown traffic lights.
 
 **Tier:** Core
 
@@ -21,7 +21,7 @@
 
 ## Dependencies
 
-- Depends on: [Models](Models.md)
-- Used by: [History](History.md), [RepoScan](RepoScan.md)
+- Depends on: [Kit](Kit.md), [Models](Models.md)
+- Used by: [History](History.md), [RepoScan](RepoScan.md), [Web](Web.md)
 
 [← all generated docs](../README.md)

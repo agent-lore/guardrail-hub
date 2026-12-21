@@ -20,10 +20,10 @@ from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from guardrail_hub import findings
+from guardrail_hub import findings, triage
 from guardrail_hub.errors import LithosError, LithosRefusal
 from guardrail_hub.findings import AttentionBoard, ExceptionReview, Finding, FindingHistory
-from guardrail_hub.lithos_tasks import LithosTasks, TaskDraft, TaskRef
+from guardrail_hub.lithos_tasks import Decision, LithosTasks, TaskDraft, TaskRef
 from guardrail_hub.models import RepoEntry
 from guardrail_hub.store import RepoStore
 
@@ -161,7 +161,8 @@ def _review_question(review: ExceptionReview) -> str:
     if review.state == "unused_headroom" and review.value is not None:
         return (
             f"**Question:** lower the limit in {where} to {findings.suggested_limit(review.value)} "
-            + f"(today's value of {review.value} plus 15%), to lock in the gain? Keep more "
+            + f"(today's value of {review.value} plus {findings.limit_margin()}%), to lock in "
+            + "the gain? Keep more "
             + "headroom only where the code is expected to grow for a reason."
         )
     return (
@@ -306,6 +307,24 @@ async def _open_tasks(lithos: LithosTasks | None) -> tuple[dict[str, TaskRef], s
         return {}, str(exc)
 
 
+async def _decisions(lithos: LithosTasks | None, board: AttentionBoard) -> dict[str, Decision]:
+    """The recorded decisions that still stand for the board's findings.
+
+    The same rule as the agents' work queue (``triage.settled``): a decision
+    stops counting once its finding grows again. Lithos being down hides the
+    decisions, which the page already says, and never a finding.
+    """
+    if lithos is None:
+        return {}
+    try:
+        recorded = await lithos.decisions()
+    except LithosError:
+        return {}
+    decided_on = {key: found.resolved_at for key, found in recorded.items()}
+    rows = (*board.new_or_worse, *board.offenders)
+    return {f.key: recorded[f.key] for f in rows if triage.settled(f, decided_on)}
+
+
 def _usable(history: FindingHistory | None) -> FindingHistory:
     """A history a task may be raised from: measured, current, and policy-valid (else 409)."""
     if history is None:
@@ -358,12 +377,14 @@ async def attention_page(
     deps = _deps(request)
     board = await _board(deps.store, window(days), repo)
     tasks, lithos_error = await _open_tasks(deps.lithos)
+    decisions = {} if lithos_error else await _decisions(deps.lithos, board)
     return deps.templates.TemplateResponse(
         request,
         "attention.html",
         {
             "active_view": "attention",
             "board": board,
+            "decisions": decisions,
             "windows": findings.WINDOWS,
             "repo": repo,
             "repos": [e.name for e in deps.store.entries],

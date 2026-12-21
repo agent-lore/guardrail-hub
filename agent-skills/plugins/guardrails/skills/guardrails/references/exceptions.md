@@ -48,6 +48,8 @@ The reason has to survive a reader who disagrees. State what the code *is* and w
 
 If you cannot write a reason of the first kind, the outcome is probably **refactor** or **leave**, not accept.
 
+A module that passed its threshold because shallow modules were merged into it is accepted the same way, and the merge is the reason: "The task filter, its parser and its two normalizers, merged: each was only ever called by the next, and callers now use one `parse_filters`." Say what the interface is now, so a later reader does not split it back along the old lines.
+
 ## Choosing the limit
 
 The kit's comparison and the hub apply one rule (`exception_state` in `scripts/quality.py`): an exception whose value is at 90% of its limit or more is `near_limit`, and one whose value is at 75% or less has `unused_headroom`. So a new limit should put today's value between the two:
@@ -75,7 +77,7 @@ From kit 1.7.4, `make metrics-diff` suggests lowering a limit only when the valu
 |---|---|---|
 | `ok` | value between 75% and 90% of the limit | Nothing |
 | `near_limit` | value at 90% of the limit or more | Nothing yet: an early warning. The value stays accepted up to and including the limit; only growth past it reopens the decision |
-| `lapsed` | value above the limit | The finding is unaccepted again. Decide again from the start: has the code changed character, or only grown the way the reason expected? Refactor, or raise the limit and restate the reason |
+| `lapsed` | value above the limit | The finding is unaccepted again. It blocks the pull request that causes it only where the repo sets `enforce_worsened` (`blocks_pull_requests` in `list_exceptions`); elsewhere it is only reported, so nothing else will catch it. Decide again from the start: has the code changed character, or only grown the way the reason expected? Refactor, or raise the limit and restate the reason |
 | `unused_headroom` | value at 75% of the limit or less | Lower the limit towards today's value × 1.15, to keep the gain |
 | `retired` | the target is gone, or back under its threshold | Delete the file |
 

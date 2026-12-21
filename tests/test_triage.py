@@ -6,7 +6,7 @@ import dataclasses
 import datetime
 
 from guardrail_hub.findings import Finding
-from guardrail_hub.triage import DEPENDENCIES, cluster_findings, marginal, work_queue
+from guardrail_hub.triage import DEPENDENCIES, cluster_findings, marginal, settled, work_queue
 
 
 def _finding(**changes: object) -> Finding:
@@ -15,6 +15,7 @@ def _finding(**changes: object) -> Finding:
         module="pkg.mod", value=30, threshold=10, policy="review", status="standing", before=30,
         since_sha="a" * 40, since_date=datetime.date(2026, 6, 1), accepted=False,
         exception_limit=None, trend=(30,), churn=0.0, score=5.0,
+        grew_date=datetime.date(2026, 6, 1),
     )  # fmt: skip
     return dataclasses.replace(base, **changes)  # type: ignore[arg-type]
 
@@ -132,3 +133,48 @@ def test_clusters_rank_by_score_across_repos_and_never_merge_them() -> None:
     ranked = [(c.repo, c.id) for c in cluster_findings(rows)]
 
     assert ranked == [("a", "src/pkg/z.py"), ("b", "src/pkg/mod.py"), ("a", "src/pkg/mod.py")]
+
+
+# ── Recorded decisions ─────────────────────────────────────────────────
+
+KEY = "r|function_complexity|pkg.mod.run"
+
+
+def test_a_decision_stands_until_the_finding_grows_again() -> None:
+    finding = _finding(grew_date=datetime.date(2026, 6, 1))
+
+    assert settled(finding, {KEY: "2026-06-01T09:00:00Z"})  # decided the day it last grew
+    assert settled(finding, {KEY: "2026-11-30T09:00:00Z"})
+    assert not settled(finding, {KEY: "2026-05-31T23:59:59Z"})  # it grew after the decision
+    assert not settled(finding, {})
+    assert not settled(finding, {KEY: ""})  # a decision with no date settles nothing
+    assert not settled(dataclasses.replace(finding, grew_date=None), {KEY: "2026-11-30"})
+
+
+def test_a_cluster_whose_open_findings_are_all_decided_leaves_the_queue() -> None:
+    rows = [_finding(), _finding(target="pkg.other.run", path="src/pkg/other.py")]
+
+    clusters = cluster_findings(rows, {KEY: "2026-11-30T09:00:00Z"})
+    bands = {c.id: c.band for c in clusters}
+
+    assert bands == {"src/pkg/mod.py": "decided", "src/pkg/other.py": "act"}
+    assert [c.id for c in work_queue(clusters)] == ["src/pkg/other.py"]
+    assert {c.id for c in work_queue(clusters, include_decided=True)} == set(bands)
+
+
+def test_one_undecided_finding_keeps_its_cluster_in_the_queue() -> None:
+    decided = {KEY: "2026-11-30T09:00:00Z"}
+    growing = _finding(metric="function_length", value=200, threshold=75)
+    barely = _finding(metric="function_length", value=80, threshold=75)
+
+    (with_work,) = cluster_findings([_finding(), growing], decided)
+    (below_floor,) = cluster_findings([_finding(), barely], decided)
+
+    assert with_work.band == "act"
+    assert below_floor.band == "watch"  # what is left undecided is marginal
+
+
+def test_without_decisions_nothing_is_decided() -> None:
+    (cluster,) = cluster_findings([_finding()])
+
+    assert cluster.band == "act" and cluster.settled == frozenset()

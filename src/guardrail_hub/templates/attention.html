@@ -5,6 +5,8 @@
   {%- set key = repo ~ "|" ~ metric ~ "|" ~ target -%}
   {%- if tasks.get(key) -%}
     <span class="task-ref" title="{{ tasks[key].title }}">task <code>{{ tasks[key].id[:8] }}</code></span>
+  {%- elif decisions.get(key) -%}
+    <span class="task-ref task-decided" title="{{ decisions[key].outcome }}">decided <code>{{ decisions[key].id[:8] }}</code></span>
   {%- elif lithos_enabled and projects.get(repo) and not lithos_error and repo not in board.behind -%}
     <a class="task-action" href="/attention/task?{{ {'repo': repo, 'metric': metric, 'target': target, 'days': board.days} | urlencode }}">Create task</a>
   {%- else -%}

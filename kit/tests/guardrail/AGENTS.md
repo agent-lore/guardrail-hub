@@ -124,14 +124,33 @@ metrics alone is not evidence of a good change.
 - **Review thresholds:** file/function length, complexity, and dependency counts
   prompt design review, unless the project explicitly designates one as an
   invariant. Do not split files, extract helpers, or add forwarding layers solely
-  to satisfy a number. Refactor when there is a cohesive responsibility, a clear
-  interface, or independently testable behavior.
+  to satisfy a number. Refactor when the result is a deeper module: more behaviour
+  behind a smaller interface, which callers and tests use without knowing what
+  is inside. That can mean extracting a piece with its own name and its own
+  reason to change. It can equally mean merging small modules that only make
+  sense read together. A layer that only forwards, a function pulled out just to
+  be tested, and a helper extracted for one caller are suspect. Imagine
+  deleting the new piece: if its code would simply move back into its one
+  caller, nothing was separated; if the complexity would reappear in several
+  callers, it is earning its keep.
 
 If there is no clean seam and separation would scatter related logic, increase
-coupling, or reduce comprehensibility, keep the code together. Adjust the
-relevant threshold in `docs/architecture.toml` in the same PR, explaining the
-affected code and why the design is clearer. Keep the adjustment proportionate;
-lower thresholds after improvements where doing so protects useful gains.
+coupling, or reduce comprehensibility, keep the code together and accept the
+finding: one file under `docs/architecture-exceptions/` in the same PR, saying
+what the code is and why it is clearer whole. A module that passed a threshold
+because several shallow ones were merged into it is accepted the same way, and
+the merge is the reason. Keep the acceptance proportionate; remove or tighten
+exceptions after improvements.
+
+The thresholds only ever say "too big". Nothing here measures code that is too
+scattered, so that half of the judgment is yours: a change that adds modules,
+functions and dependencies while moving no number is not an improvement.
+
+Decisions are read before they are made again. An exception file is a recorded
+decision; so is an architecture decision record, where the project keeps them
+(`docs/adr/`). An architecture review does not re-propose a split that an
+exception file declined, and a guardrail finding does not reopen what an ADR
+settled, unless the condition either one names has come true.
 
 `[policies]` assigns `invariant`, `review`, or `context` to budget keys and
 entity metrics (`function_complexity`, `function_length`, `module_lines`,
@@ -144,15 +163,25 @@ CI must **never** auto-rewrite budgets, and agents must not silently bypass
 checks or raise budgets just to make a build pass. `test_budget_keys_are_known`
 catches a typo'd key so a budget can't be silently disabled.
 
-### Do not pin a count to today's value
+### A budget is a ratchet
 
-A `[budgets]` count pinned at the measured value (`cross_component_edges = 46`)
-is a second copy of the metric: every PR that moves it must edit the same line,
-so parallel PRs conflict, and the merged number is wrong anyway. Keep `[budgets]`
-for invariants (`component_cycles = 0`) and for ceilings with real headroom
-(`max_module_lines = 800`). Let the base-relative checks do the ratcheting: a
-new over-threshold function or module, a worsened one, or a new cross-component
-dependency is a finding in the PR that introduces it, whatever the total was.
+`[budgets]` is for repository-wide counts that no per-entity check covers:
+cycles (`component_cycles`, `module_cycles`) and private reaches across seams
+(`cross_module_private_refs`, `tests_private_imports`). Set one to today's
+count and lower it as the count falls. `held` at the measured value is where a
+budget belongs; when the count drops below it (`slack`) the report names the
+new value; an increase breaks it, which is the point. The line is edited only
+by a PR that improves the count.
+
+Do not declare what `[review]` already judges one entity at a time. A count
+such as `functions_over_10 = 46` or `cross_component_edges = 46` is a second
+copy of those findings: it ignores the exception files that accept one of
+them, and every PR that adds an accepted one must edit the same line, so
+parallel PRs conflict. A new over-threshold function or module, a worsened
+one, or a new cross-component dependency is a finding in the PR that
+introduces it, whatever the total was. The ceilings over the largest function
+or module (`max_module_lines`, `max_function_complexity`) were removed in kit
+1.7.5 for the same reason: delete them from `[budgets]` and `[policies]`.
 
 Accept a finding by adding **one file** under `docs/architecture-exceptions/`
 (any name, `.toml`): `metric`, `target`, `reason`, `review`, plus `limit` for

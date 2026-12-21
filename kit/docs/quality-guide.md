@@ -6,7 +6,8 @@ matter when interpreting a trend.
 
 ## Policies and exceptions
 
-`[budgets]` holds repository-wide ceilings. `[policies]` classifies each budget or
+`[budgets]` holds repository-wide counts, each a ratchet (see "A budget is a
+ratchet" below). `[policies]` classifies each budget or
 entity threshold as `invariant`, `review`, or `context`. Cycle budgets default to
 `invariant`; other keys default to `review`. Explicit dependency contracts remain
 invariants. An invariant breach fails generation; review findings remain visible
@@ -83,16 +84,32 @@ review = "PR #123"
 Inline tables and files are merged; the same `(metric, target)` in both is an
 error, and so is a file that does not parse. The file name is free.
 
-### Ratchet against the base, not against a pinned count
+### A budget is a ratchet
 
-A `[budgets]` count pinned at the measured value has to be edited by every pull
-request that moves it. Parallel pull requests then conflict on that line, and
-the textually merged number is wrong. Use `[budgets]` for invariants and for
-ceilings with headroom, and let the base-relative checks carry the ratchet:
+`[budgets]` is for repository-wide counts that no per-entity check covers:
+cycles and private reaches across seams. Set one to today's count and lower it
+as the count falls. The pull-request report and the guardrail hub apply the
+same rule (`budget_state` in `scripts/quality.py`):
 
-| Instead of pinning | Rely on |
+| State | When | What to do |
+|---|---|---|
+| `held` | the count is at the budget | Nothing: this is where a ratchet belongs |
+| `slack` | the count is below the budget | Lower the budget to the count; the report names it |
+| `breach` | the count is over the budget | An invariant blocks; a review budget is reported |
+| `unmeasured` | the key has no supported measurement | Fix or delete the key |
+
+Only a pull request that improves the count edits the line. Two that each
+lower it merge to a budget one above the count, which the next report calls
+`slack`.
+
+Do not declare a count that `[review]` already judges one entity at a time. It
+is a second copy of those findings: it ignores the exception files that accept
+one of them, and every pull request that adds an accepted one must edit the
+same line. Let the base-relative checks carry that ratchet:
+
+| Instead of declaring | Rely on |
 |---|---|
-| `functions_over_10`, `max_function_complexity` | `function_complexity` with `enforce_new` / `enforce_worsened` |
+| `functions_over_10` | `function_complexity` with `enforce_new` / `enforce_worsened` |
 | `functions_over_75_lines` | `function_length` with `enforce_new` / `enforce_worsened` |
 | `modules_over_800_lines` | `module_lines` with `enforce_new` / `enforce_worsened` |
 | `cross_component_edges`, `tier_skipping_edges` | `component_edge` with `enforce_new_edges` |
@@ -112,8 +129,22 @@ review = "PR #212"
 
 The exception stays as the record of why the dependency exists; the report
 suggests removing it once the dependency is gone. Seam counts
-(`cross_module_private_refs`, `tests_private_imports`) have no entity-level
-check yet: keep those as invariants at zero, or as ceilings.
+(`cross_module_private_refs`, `tests_private_imports`) and cycle counts have no
+entity-level check: those are the budgets, as invariants at today's count.
+
+The ceilings over the largest function or module (`max_module_lines`,
+`max_function_complexity`) were removed in kit 1.7.5. `[review]` judges each
+function and module against its own threshold and an exception file accepts
+one with a limit of its own, so a ceiling over all of them was one number for
+several entities: it blocked nothing under a review policy, it ignored the
+exceptions, and it was raised whenever any of them grew. Delete the keys from
+`[budgets]` and `[policies]`; the report and the kit's own tests say so until
+they are gone.
+
+The summary counts with a threshold in their name (`functions_over_10`,
+`functions_over_75_lines`, `modules_over_800_lines`) and the trend charts count
+at the default thresholds whatever `[review]` sets. Findings use the configured
+threshold. The report warns when the two differ.
 
 Set `[project] layering = "open"` (default) to permit downward dependencies across
 multiple tiers. Use `"adjacent"` only when direct dependencies must stay within a
@@ -129,8 +160,9 @@ configured dependency restrictions; C++ enforces downward direction directly.
    fails until they are gone) and switch the Makefile and CI wiring to
    `scripts/measure.py` (`guardrail-hub apply` prints the current snippets).
 3. Review policy classifications, measurement scope, and existing exceptions.
-   Move pinned review counts out of `[budgets]` and rationale comments into
-   exception files.
+   Move counts that `[review]` judges per entity out of `[budgets]`, delete the
+   removed ceilings (kit 1.7.5), and move rationale comments into exception
+   files: one per module or function they explain.
 4. Enable `enforce_new`, `enforce_worsened`, and/or `enforce_new_edges` if these
    review findings must block PRs until addressed or explicitly excepted.
 5. In PR CI, measure both sides and compare them:

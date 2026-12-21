@@ -128,6 +128,21 @@ def test_a_new_dependency_is_a_finding_but_an_old_one_is_the_architecture() -> N
     assert [(f.target, f.status, f.value) for f in rows] == [("Web -> Store", "new", None)]
 
 
+def test_a_finding_remembers_when_its_value_last_rose() -> None:
+    h = history(
+        (ago(90), measured({"pkg.a.run": 12, "pkg.a.steady": 11})),
+        (ago(40), measured({"pkg.a.run": 14, "pkg.a.steady": 11})),
+        (ago(20), measured({"pkg.a.run": 13, "pkg.a.steady": 11, "pkg.a.late": 20})),
+        (ago(2), measured({"pkg.a.run": 13, "pkg.a.steady": 11, "pkg.a.late": 20})),
+    )
+
+    found = by_target(repo_findings(h, 30, TODAY, {}))
+
+    assert found["pkg.a.run"].grew_date == ago(40)  # the later drop is not a rise
+    assert found["pkg.a.steady"].grew_date == ago(90)  # never moved since it appeared
+    assert found["pkg.a.late"].grew_date == ago(20)
+
+
 def _exception(target: str, limit: int | None, metric: str = "function_complexity") -> dict:
     exc = {"metric": metric, "target": target, "reason": "kept whole", "review": "PR #1"}
     return {**exc, "file": f"{target}.toml", **({"limit": limit} if limit is not None else {})}

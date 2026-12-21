@@ -23,7 +23,6 @@ def test_scan_healthy_repo(fixture_entry: RepoEntry) -> None:
         "cross_component_edges",
         "component_cycles",
         "modules_over_800_lines",
-        "max_module_lines",
     }
     assert [c.name for c in snapshot.components] == ["Core", "Web"]
     assert snapshot.components[0].tier == "Core"

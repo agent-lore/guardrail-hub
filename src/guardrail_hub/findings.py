@@ -21,8 +21,8 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from guardrail_hub.hotspots import decay_weight
+from guardrail_hub.kit import engine
 from guardrail_hub.models import ModuleHotspot
-from guardrail_hub.review import engine
 
 WINDOWS = (7, 30, 90, 180)
 DEFAULT_WINDOW = 30
@@ -86,6 +86,9 @@ class Finding:
     # The accepted exception's own words (empty when there is none).
     reason: str = ""
     review: str = ""
+    # When the value last rose, or the finding first appeared: a decision
+    # recorded since then was made about the code as it is now.
+    grew_date: datetime.date | None = None
 
     @property
     def key(self) -> str:
@@ -221,6 +224,15 @@ def _streak_start(series: tuple[int | None, ...]) -> int:
     return i
 
 
+def _last_rise(series: tuple[int | None, ...]) -> int:
+    """The newest commit at which the value went up, or appeared."""
+    for i in range(len(series) - 1, 0, -1):
+        before, after = series[i - 1], series[i]
+        if before is None or (after is not None and after > before):
+            return i
+    return 0
+
+
 def _worsened_at(series: tuple[int | None, ...], base: int) -> int:
     """The first commit after ``base`` whose value is above the base value."""
     start = series[base] or 0
@@ -307,6 +319,7 @@ def _finding(ctx: _Context, identity: Identity, status: Status, since: int) -> F
         score=score(over, churn, (ctx.today - since_date).days, accepted),
         reason=str(exc.get("reason", "")),
         review=str(exc.get("review", "")),
+        grew_date=ctx.history.commits[_last_rise(series)][1],
     )
 
 
@@ -347,6 +360,11 @@ def repo_findings(
 def suggested_limit(value: int) -> int:
     """The limit the kit suggests for an exception whose value is ``value``."""
     return engine().suggested_limit(value)
+
+
+def limit_margin() -> int:
+    """The room, in percent, a suggested limit leaves above the value (the kit's)."""
+    return engine().MARGIN_PERCENT
 
 
 def _current_value(tip: Mapping[str, Any], metric: str, target: str) -> int | None:

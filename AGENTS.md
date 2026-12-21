@@ -178,23 +178,36 @@ metrics alone is not evidence of a good change.
   architecture and explains why.
 - **Review thresholds:** file/function length, complexity, and dependency counts
   prompt design review. Do not split files, extract helpers, or add forwarding
-  layers solely to satisfy a number. Refactor when there is a cohesive
-  responsibility, a clear interface, or independently testable behavior.
+  layers solely to satisfy a number. Refactor when the result is a deeper
+  module: more behaviour behind a smaller interface, which callers and tests use without knowing what
+  is inside. That can mean extracting a piece with its own name and its own
+  reason to change. It can equally mean merging small modules that only make
+  sense read together. A layer that only forwards, a function pulled out just to
+  be tested, and a helper extracted for one caller are suspect. Imagine
+  deleting the new piece: if its code would simply move back into its one
+  caller, nothing was separated; if the complexity would reappear in several
+  callers, it is earning its keep.
 
 If there is no clean seam and separation would scatter related logic, increase
 coupling, or reduce comprehensibility, keep the code together and accept the
 finding: add **one file** under `docs/architecture-exceptions/` (metric,
 target, reason, review, and a limit for numeric metrics) in the same PR,
 explaining the affected code and why the design is clearer. One file per
-exception means parallel PRs never edit the same lines. Keep the acceptance
-proportionate; remove or tighten exceptions after improvements.
+exception means parallel PRs never edit the same lines. A module that passed a
+threshold because shallow ones were merged into it is accepted the same way,
+and the merge is the reason. Keep the acceptance proportionate; remove or
+tighten exceptions after improvements. The thresholds only say "too big":
+nothing measures code that is too scattered, so a change that adds modules,
+functions and dependencies while moving no number is not an improvement.
 `[policies]` makes this distinction executable: only invariants block generation.
 The PR comparison measures the base and the head in the same job and enforces
 what `[review]` enables: new or worsened over-threshold functions/modules, and
 new cross-component dependencies (`enforce_new_edges`).
-`[budgets]` holds invariants and ceilings with headroom only — **never pin a
-count at today's measured value** (every PR that moved it would edit the same
-line; the base-relative checks carry that ratchet).
+`[budgets]` holds ratchets: repository-wide counts that no per-entity check
+covers (cycles, private reaches across seams), set to today's count and
+lowered as it falls. **Never declare there what `[review]` judges per
+function, module or dependency** (a count of those ignores the exception
+files, and every PR that moved it would edit the same line).
 Never silently bypass checks or automatically raise budgets. See
 `docs/quality-guide.md` for configuration, comparison, and evidence contracts.
 

@@ -14,12 +14,12 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 | `guardrail_hub.archmap` | XS | 1 | 1 |
 | `guardrail_hub.budget_ledger` | S | 0 | 4 |
 | `guardrail_hub.coupling` | XS | 0 | 1 |
-| `guardrail_hub.findings` | M | 7 | 9 |
+| `guardrail_hub.findings` | M | 7 | 10 |
 | `guardrail_hub.history` | S | 0 | 9 |
 | `guardrail_hub.hotspots` | S | 0 | 2 |
 | `guardrail_hub.measure` | M | 0 | 4 |
-| `guardrail_hub.review` | S | 0 | 8 |
-| `guardrail_hub.triage` | S | 1 | 3 |
+| `guardrail_hub.review` | S | 0 | 7 |
+| `guardrail_hub.triage` | S | 1 | 4 |
 
 ## Public API
 
@@ -46,6 +46,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 - def `score` — Rank: how far over, times how busy the code is, times how recent.
 - def `repo_findings` — Every finding at the tip, classified against the window's start.
 - def `suggested_limit` — The limit the kit suggests for an exception whose value is ``value``.
+- def `limit_margin` — The room, in percent, a suggested limit leaves above the value (the kit's).
 - def `exception_reviews` — Accepted exceptions that have lapsed, are near their limit, or are stale.
 - def `attention_board` — The fleet's findings for one window, each section ranked.
 - class `RepoSummary` — What an overview card says about a repo's findings (default window).
@@ -76,7 +77,6 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 - def `backfill` — Measure the newest ``limit`` mainline commits of ``ref`` not yet cached.
 
 ### `guardrail_hub.review`
-- def `engine` — Use the shipped canonical engine; never execute code from monitored repos.
 - def `verify_source`
 - def `read_revision`
 - def `previous_revision` — The mainline commit ``sha`` is naturally compared with ("" = none).
@@ -87,9 +87,10 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 
 ### `guardrail_hub.triage`
 - def `marginal` — Standing and barely over: not worth a refactor or an exception on its own.
+- def `settled` — A recorded decision about the finding still stands.
 - class `Cluster` — Every finding in one file (or every new dependency in one repo).
 - def `cluster_findings` — Group findings into clusters, the highest-scoring cluster first.
-- def `work_queue` — The clusters worth a decision; ``include_watch`` adds those below the floor.
+- def `work_queue` — The clusters worth a decision.
 
 ## Dependencies
 

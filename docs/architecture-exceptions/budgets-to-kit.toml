@@ -1,0 +1,4 @@
+metric = "component_edge"
+target = "Budgets -> Kit"
+reason = "Which keys are budgets, how each is read from a snapshot, a key's default policy and where a count stands against its limit are the kit's rules. The hub used to keep its own copy of each, held in step by a test; it now asks the kit's policy engine, as findings already do, so the dashboard and a repo's own report cannot disagree. The alternative is passing the engine into every budget call from the store, which hides the dependency without removing it."
+review = "Revisit if budgets ever needs more of the kit than its policy engine."

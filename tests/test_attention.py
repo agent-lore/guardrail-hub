@@ -57,6 +57,7 @@ class FakeLithos:
 
     created: list[TaskDraft] = field(default_factory=list)
     existing: dict[str, TaskRef] = field(default_factory=dict)
+    decided: dict[str, Decision] = field(default_factory=dict)
     fail: bool = False
     fail_create: bool = False
     refuse_create: str = ""  # a Lithos error code create answers with
@@ -68,7 +69,7 @@ class FakeLithos:
         return dict(self.existing)
 
     async def decisions(self) -> dict[str, Decision]:
-        return {}
+        return dict(self.decided)
 
     async def create(self, draft: TaskDraft) -> TaskRef:
         if self.fail_create:
@@ -192,6 +193,36 @@ def test_an_existing_task_is_linked_not_duplicated(hub: Hub) -> None:
     assert "already covers this finding" in form
     assert made.headers["location"].endswith("created=feedfacecafe0000")
     assert hub.lithos.created == []
+
+
+def test_a_standing_decision_shows_instead_of_the_task_action(hub: Hub) -> None:
+    decision = Decision(
+        id="deadbeefcafe0000",
+        title="Leave route",
+        outcome="decision: leave - one dispatch table",
+        resolved_at="2999-01-01T00:00:00Z",
+    )
+
+    before = hub.client.get("/attention").text.count("Create task")
+    hub.lithos.decided[KEY] = decision
+    page = hub.client.get("/attention")
+
+    assert "decided <code>deadbeef</code>" in page.text
+    assert "decision: leave - one dispatch table" in page.text
+    assert 0 < page.text.count("Create task") < before  # other findings keep their action
+
+
+def test_a_decision_made_before_the_code_last_grew_does_not_hide_the_task_action(
+    hub: Hub,
+) -> None:
+    hub.lithos.decided[KEY] = Decision(
+        id="deadbeefcafe0000", title="Leave route", outcome="x", resolved_at="2020-01-01T00:00:00Z"
+    )
+
+    page = hub.client.get("/attention")
+
+    assert "decided <code>" not in page.text
+    assert "Create task" in page.text
 
 
 def test_cross_origin_post_is_refused(hub: Hub) -> None:

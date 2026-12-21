@@ -28,29 +28,29 @@ When `lithos.state` is not `ok`, every `task`, `prior_decision`, `open_tasks` an
 
 ## fleet_status(days=30)
 
-One row per repo: `coverage`, `checkout`, `findings` (`open`, `accepted`, `new`, `worsened`, `marginal`), `clusters` (`act`, `watch`), `exceptions_needing_decision`, `gates`, `lithos_project`. Start here.
+One row per repo: `coverage`, `checkout`, `findings` (`open`, `accepted`, `new`, `worsened`, `marginal`), `clusters` (`act`, `watch`, `decided`), `exceptions_needing_decision`, `gates`, `lithos_project`. Start here.
 
-## work_queue(repo="", days=30, limit=20, offset=0, include_watch=False)
+## work_queue(repo="", days=30, limit=20, offset=0, include_watch=False, include_decided=False)
 
 Ranked clusters. Page with `next_offset` until it is `null`.
 
 | Field | Meaning |
 |---|---|
 | `cluster` | the id to pass to `get_cluster`: a file path, or `dependencies` |
-| `band` | `act` (worth a decision) or `watch` (every open finding is marginal; only listed with `include_watch`) |
+| `band` | `act` (worth a decision); `watch` (every undecided open finding is marginal; only listed with `include_watch`); `decided` (every open finding has a recorded decision and none has grown since; only listed with `include_decided`) |
 | `status` | the most urgent of its open findings: `new`, `worsened`, `standing` |
 | `score` | rank: how far over, times how busy the code is, times how recent |
 | `worst` | the finding that sets the rank |
 | `open_findings`, `accepted_findings`, `targets` | size of the cluster |
 | `open_tasks`, `prior_decisions` | what Lithos holds for any finding in the file, accepted ones included (`null`: unknown) |
 
-`below_floor` counts the clusters left out.
+`below_floor` and `decided` count the clusters left out. A decision stops counting when its finding grows after it was recorded, and none count while `lithos.state` is not `ok`: the queue is then longer, never shorter. `fleet_status` counts clusters by the same rule.
 
 ## get_cluster(repo, cluster, days=30)
 
 The evidence for one decision.
 
-- `targets[]`: per function, module or dependency, its `findings[]`. Each finding has `value`, `threshold`, `over` (ratio), `status`, `before` (value at the start of the window), `trend`, `since_sha` and `since_date` (the commit it appeared at or first grew at), `accepted`, `exception_limit`, `exception_reason`, `task`, `prior_decision`.
+- `targets[]`: per function, module or dependency, its `findings[]`. Each finding has `value`, `threshold`, `over` (ratio), `status`, `before` (value at the start of the window), `trend`, `since_sha` and `since_date` (the commit it appeared at or first grew at), `grew_date` (when the value last rose: a decision recorded since then still describes the code), `accepted`, `exception_limit`, `exception_reason`, `task`, `prior_decision`.
 - `module`: `component`, `tier`, `lines`, `sloc`, `functions`, `max_complexity`, `imported_by_other_components`, `imports_from_other_components`. Imports inside the same component are not listed.
 - `hotspot`: decay-weighted `churn`, `commits`, and a `score` (churn density times complexity). `null` when the hub has no hotspot row for the module.
 - `co_changes[]`: modules in *other* components that change in the same commits, with `strength` (1.0: always together).
@@ -73,11 +73,11 @@ One finding in full, plus `task_draft`: the arguments for `lithos_task_create`, 
 
 ## list_exceptions(repo="", needs_decision=False)
 
-Every exception at the tip with `state`: `ok`, `lapsed`, `near_limit`, `retired`, `unused_headroom` (see `exceptions.md`), its `limit`, current `value`, `file`, `reason` and `review`.
+Every exception at the tip with `state`: `ok`, `lapsed`, `near_limit`, `retired`, `unused_headroom` (see `exceptions.md`), its `limit`, current `value`, `file`, `reason` and `review`. `blocks_pull_requests` is whether the repo's own checks hold a pull request to the limit: only where it sets `enforce_worsened`. Elsewhere a lapse is reported and nothing stops the code growing further.
 
 ## repo_policy(repo)
 
-`limits` (thresholds), `gates` (`enforce_new`, `enforce_worsened`, `enforce_new_edges`: what blocks a pull request there), `policies`, `budgets`, and `kit`: the canonical and installed kit versions and `drifted_files`. Drifted kit files are fixed by re-applying the kit, never by editing them. The kit is read from the hub's checkout as it stands, not from the measured commit: `kit.read_from` gives its `branch`, `head` and whether it is `dirty`, and when `managed` is false that is someone's working copy, so drift there may be an unmerged branch.
+`limits` (thresholds), `gates` (`enforce_new`, `enforce_worsened`, `enforce_new_edges`: what blocks a pull request there), `policies`, `budgets[]` (each repo-wide count the repo ratchets, with `limit`, measured `actual`, `policy` and `state`: `ok` or `held` at its count, `slack` when the count fell and the budget should follow it down, `breach`, or `unknown` for a key that is not measured or that the kit removed), and `kit`: the canonical and installed kit versions and `drifted_files`. Drifted kit files are fixed by re-applying the kit, never by editing them. The kit is read from the hub's checkout as it stands, not from the measured commit: `kit.read_from` gives its `branch`, `head` and whether it is `dirty`, and when `managed` is false that is someone's working copy, so drift there may be an unmerged branch.
 
 ## get_source(repo, path, revision="", start=1, limit=400)
 

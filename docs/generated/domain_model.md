@@ -18,6 +18,7 @@ classDiagram
     +id str
     +path str
     +module str
+    +settled frozenset[str]
   }
   class Coverage {
     +repo str
@@ -57,6 +58,7 @@ classDiagram
     +score float
     +reason str
     +review str
+    +grew_date datetime.date | None
   }
   class FindingHistory {
     +repo str

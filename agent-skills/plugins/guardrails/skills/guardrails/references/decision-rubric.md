@@ -8,11 +8,23 @@ A seam is real when you can point at it in the code. Look for:
 
 - **A piece with its own name.** You can say what it does in a few words without "helper", "part 2", "inner" or "utils": `parse_retry_after`, `render_task_row`.
 - **A different reason to change.** `git log -p` shows one part changing with the wire format and another with the business rule. `co_changes` in `get_cluster` showing the module changing together with modules of another component points the same way.
-- **Behavior testable on its own.** The piece takes inputs and returns a result, and a test for it would be shorter and clearer than the test through the whole function.
+- **It passes the deletion test.** Imagine the extracted piece deleted again. If its code would simply move back into its one caller, nothing was separated. If the complexity would reappear in several callers, the piece is earning its keep.
+- **The interface gets smaller.** Callers and tests need to know less to use the code afterwards, not more. A piece is not worth extracting just because it could then be unit-tested: tests belong at the interface callers use, and the bugs are usually in how the pieces are called.
 - **Duplication.** The same block, or the same validation loop, appears in a sibling function. Extracting it once removes code instead of moving it.
 - **A hotspot.** High `hotspot.churn` with high complexity: the code is hard *and* changed often, so the cost is paid repeatedly. Cold code that is merely long costs nobody.
-- **Tests are hard to write.** If covering a branch needs ten lines of setup unrelated to that branch, the function is doing several jobs.
+- **Tests are hard to write through the interface.** If covering a branch needs ten lines of setup unrelated to that branch, the function is doing several jobs, or the interface is in the wrong place.
 - **A module with two audiences.** Some importers use one half, others use the other half (`module.imported_by_other_components`).
+
+## Signals to merge instead of split
+
+A finding sometimes sits in code that is already too scattered. The refactor is then the opposite of what the number suggests:
+
+- **Understanding one thing means reading several small modules**, each of which only makes sense next to the others.
+- **A module's interface is nearly as complicated as what is inside it**: it forwards, renames or reorders, and callers must still know everything.
+- **Small modules always change together** (`co_changes` at high strength, or the same files in every commit of `git log`).
+- **A seam with one thing on each side.** An interface with a single implementation and no second one in sight, tests included, is indirection.
+
+Merging these gives one deeper module, and may put it over a threshold. Accept that with an exception whose reason is the merge (`exceptions.md`). Count it as a refactor: it changes no behavior and the same safety steps apply.
 
 ## Signals to accept
 
@@ -60,7 +72,8 @@ After a refactor, before you call it an improvement, look for these. Each one me
 | Sign | What it means |
 |---|---|
 | An extracted function takes five or more parameters | You cut across the data flow, not along a seam |
-| An extracted function is called from exactly one place and has no test of its own | The code moved; nothing was separated |
+| An extracted function is called from exactly one place, and deleting it would just move its code back | The code moved; nothing was separated |
+| A function was extracted so a test could reach it, and the test calls it directly | The test now tests past the interface; the caller is still untested |
 | A new module is imported by exactly one other module | A forwarding layer |
 | The new names say where the code came from (`_process_part_two`, `_handle_rest`) | There was no concept to name |
 | Total lines grew noticeably | Signatures and plumbing replaced nothing |
@@ -69,6 +82,8 @@ After a refactor, before you call it an improvement, look for these. Each one me
 | Tests changed in the same commit as the code they cover | The behavior was not pinned first |
 
 `make metrics-diff` lists added functions, added modules and added edges, so most of these can be read from its report. If two or more apply, revert and choose **accept** instead.
+
+The reverse check, for a merge: the merged module's callers and tests should need to know *less* than before. If they still reach for the same pieces under longer names, it was a concatenation, not a deepening.
 
 ## Worked examples
 
