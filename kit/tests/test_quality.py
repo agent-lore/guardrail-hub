@@ -642,10 +642,12 @@ def test_a_module_split_into_one_only_it_imports_is_shown_with_its_finding() -> 
     result = report(old, new)
 
     assert result["shape"]["relieved"][0]["added"] == ["pkg.big_helpers"]
+    text = render_report(result)
     assert (
-        "`pkg.big`: module_lines went from 900 to 500, and 1 new module is imported only "
-        + "from it: `pkg.big_helpers`. Imagine deleting it:"
-    ) in render_report(result)
+        "- `pkg.big`: module_lines went from 900 to 500, and 1 new module is imported only "
+        + "from it: `pkg.big_helpers`.\n"
+    ) in text
+    assert text.count("Imagine deleting each one") == 1  # said once, not per finding
 
 
 def test_shape_is_context_that_never_blocks_and_can_never_be_a_budget() -> None:
@@ -657,7 +659,7 @@ def test_shape_is_context_that_never_blocks_and_can_never_be_a_budget() -> None:
     result = report(old, new)
 
     assert len(result["shape"]["single_caller"]) == 15 and not result["blocked"]
-    assert "`pkg._h11` and 3 more" in render_report(result)  # twelve named, the rest counted
+    assert "`pkg._h07` and 7 more" in render_report(result)  # eight named, the rest counted
     shape_counts = {"single_caller_functions", "forwarding_functions", "single_importer_modules"}
     assert not shape_counts & set(BUDGET_ACTUALS)
     assert any(

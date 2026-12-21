@@ -25,7 +25,7 @@ UNUSED_HEADROOM = 0.75
 # between the two marks.
 MARGIN_PERCENT = 15
 # How many new helpers or modules the report's context section names per list.
-SHAPE_DETAIL_CAP = 12
+SHAPE_DETAIL_CAP = 8
 
 # One entry per declarable [budgets] key: a repository-wide count (or a
 # statistic) and how to read it from a snapshot. A budget is a ratchet, see
@@ -774,11 +774,7 @@ def _relieved_line(row: dict) -> str:
         what = _counted(len(added), "new module is imported", "new modules are imported")
     else:
         what = _counted(len(added), "new function is called", "new functions are called")
-    return (
-        f"- {target}: {moved}, and {what} only from it: {_named(added)}. Imagine deleting "
-        + f"{'it' if len(added) == 1 else 'them'}: if the code would simply move back into "
-        + f"{target}, the number moved and the design did not."
-    )
+    return f"- {target}: {moved}, and {what} only from it: {_named(added)}."
 
 
 def shape_guidance(shape: dict) -> list[str]:
@@ -787,13 +783,14 @@ def shape_guidance(shape: dict) -> list[str]:
     modules, relieved = shape.get("single_importer", []), shape.get("relieved", [])
     if not (helpers or forwarding or modules):
         return []
-    lines = [
-        "",
-        "#### What this change adds",
-        "",
-        "Context for review, never a finding: nothing here blocks, and no threshold applies.",
-        "",
-    ]
+    context = "Context for review, never a finding: nothing here blocks, and no threshold applies."
+    if relieved:
+        context += (
+            " Where a finding got smaller, the new pieces only its target uses are listed "
+            + "with it. Imagine deleting each one: if its code would simply move back, the "
+            + "number moved and the design did not."
+        )
+    lines = ["", "#### What this change adds", "", context, ""]
     lines.extend(_relieved_line(row) for row in relieved)
     told = {name for row in relieved for name in row["added"]}
     parts = []
