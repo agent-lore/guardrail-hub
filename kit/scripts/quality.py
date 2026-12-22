@@ -94,7 +94,8 @@ def budget_state(actual: int | None, limit: int) -> str:
 
 
 def _replacement(metric: str, mode: str) -> str:
-    """What the rule that replaced a removed key does with a finding, under its policy here."""
+    """What the rule that replaced a removed key does with a finding,
+    under its policy here."""
     edge = metric == EDGE_METRIC
     if mode == "invariant":
         what = "every new dependency" if edge else "every one over its threshold"
@@ -109,11 +110,12 @@ def _replacement(metric: str, mode: str) -> str:
         judged, accepted = "judges each new dependency in the pull request that adds it", "one"
     else:
         judged, accepted = "judges each one against its threshold", "one with a limit of its own"
-    return f"[review] {metric} {judged}, and one file in {EXCEPTIONS_DIR} accepts {accepted}."
+    return f"[review] {metric} {judged}, and one file in {EXCEPTIONS_DIR} accepts " + f"{accepted}."
 
 
 def _what_an_invariant_loses(metric: str, config: dict) -> str:
-    """Why deleting a removed key that was an invariant is a decision, not a clean-up."""
+    """Why deleting a removed key that was an invariant is a
+    decision, not a clean-up."""
     lead = "It was declared an invariant, so it blocked. "
     total = "a rule per function, module or dependency is not the same rule as a total. "
     ask = "get an explicit decision first."
@@ -125,9 +127,9 @@ def _what_an_invariant_loses(metric: str, config: dict) -> str:
         )
     if mode == "context":
         return (
-            f"{lead}Its replacement never blocks here, whatever the gates, so deleting the "
-            + f"key removes that block: {ask} Do not change a policy or switch a gate "
-            + "yourself to make this pass."
+            f"{lead}Its replacement never blocks here, whatever the gates, so "
+            + f"deleting the key removes that block: {ask} Do not change a policy or "
+            + "switch a gate yourself to make this pass."
         )
     gates = ("enforce_new_edges",) if metric == EDGE_METRIC else ("enforce_new", "enforce_worsened")
     known = [gate for gate in gates if isinstance(config.get(gate), bool)]
@@ -137,8 +139,8 @@ def _what_an_invariant_loses(metric: str, config: dict) -> str:
         + " or ".join(gates)
         + " is on"
         + (f" (here {here})" if here else "")
-        + f", and {total}Deleting the key may change what blocks: check the gates and {ask} "
-        + "Do not switch a gate yourself to make this pass."
+        + f", and {total}Deleting the key may change what blocks: check the gates "
+        + f"and {ask} Do not switch a gate yourself to make this pass."
     )
 
 
@@ -154,8 +156,9 @@ def removed_budget_note(key: str, config: dict | None = None) -> str | None:
         return None
     declared = config or {}
     note = (
-        f"Budget {key} was removed in kit {'1.7.5' if key in _CEILINGS else '1.9.1'}: delete it "
-        + f"from [budgets] and [policies]. {_replacement(metric, policy_mode(declared, metric))}"
+        f"Budget {key} was removed in kit "
+        + f"{'1.7.5' if key in _CEILINGS else '1.9.1'}: delete it from [budgets] and "
+        + f"[policies]. {_replacement(metric, policy_mode(declared, metric))}"
     )
     if declared.get("policies", {}).get(key) == "invariant":
         note += " " + _what_an_invariant_loses(metric, declared)
@@ -193,7 +196,8 @@ def merge_exception_files(architecture: dict, files: dict[str, str]) -> dict:
 
 
 def seam_module_of(module: str, declared: dict) -> str | None:
-    """The declared multi-file module that holds ``module`` (None: it is one on its own).
+    """The declared multi-file module that holds ``module`` (None:
+    it is one on its own).
 
     ``[seams.modules]`` names the files that form one module, as dotted names;
     a package name covers everything under it.
@@ -211,7 +215,8 @@ _DOTTED_NAME = re.compile(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)*")
 
 
 def _seam_errors(config: dict) -> list[str]:
-    """What is wrong with ``[seams]``: an unknown setting, a malformed entry, a file claimed twice."""
+    """What is wrong with ``[seams]``: an unknown setting, a malformed entry,
+    a file claimed twice."""
     errors = []
     if config.get("unknown_seam_settings"):
         errors.append(f"Unknown [seams] settings: {config['unknown_seam_settings']}")
@@ -241,7 +246,7 @@ def _seam_errors(config: dict) -> list[str]:
                 )
                 if nested and claimed_by != name:
                     errors.append(
-                        f"{prefix} is in two [seams.modules] entries: {claimed_by} and {name}"
+                        f"{prefix} is in two [seams.modules] entries: {claimed_by} " + f"and {name}"
                     )
             owner[prefix] = name
     return errors
@@ -372,12 +377,14 @@ def violations(metrics: dict, config: dict | None = None) -> list[dict]:
 def compatibility(old: dict, new: dict) -> list[str]:
     a, b = old.get("measurement", {}), new.get("measurement", {})
     if not a or not b:
-        return ["Measurement provenance is missing; historical values are not verified comparable."]
+        return [
+            "Measurement provenance is missing; historical values are not verified " + "comparable."
+        ]
     messages = []
     for key in ("analyzer_version", "definitions", "language", "scope", "config_hash", "tools"):
         if a.get(key) != b.get(key):
             messages.append(
-                f"Measurement {key} changed; review this boundary before interpreting trends."
+                f"Measurement {key} changed; review this boundary before " + "interpreting trends."
             )
     return messages
 
@@ -431,7 +438,8 @@ def exception_state(value: int | None, limit: int | None, threshold: int | None)
 
 
 def suggested_limit(value: int) -> int:
-    """A limit that leaves ``value`` clear of both marks: ``MARGIN_PERCENT`` above it, rounded up."""
+    """A limit that leaves ``value`` clear of both marks: ``MARGIN_PERCENT``
+    above it, rounded up."""
     return -(-value * (100 + MARGIN_PERCENT) // 100)
 
 
@@ -594,8 +602,9 @@ def shape_changes(old: dict, new: dict, changes: list[dict] | None = None) -> di
 
     def added_to(section: str) -> dict:
         before, after = old.get(section), new.get(section)
-        listed = isinstance(before, dict) and isinstance(after, dict)
-        if not (listed and "shape" in new and comparable(old, new)):
+        if not (isinstance(before, dict) and isinstance(after, dict)):
+            return {}
+        if "shape" not in new or not comparable(old, new):
             return {}
         return {name: stats for name, stats in sorted(after.items()) if name not in before}
 
@@ -666,7 +675,8 @@ def report(old: dict, new: dict) -> dict:
     warnings = compatibility(old, new)
     if "edges" not in old.get("graph", {}) or "edges" not in new.get("graph", {}):
         warnings.append(
-            "Detailed dependency data is unavailable at one revision; no edge comparison is inferred."
+            "Detailed dependency data is unavailable at one revision; no edge "
+            + "comparison is inferred."
         )
     changes = violation_changes(old, new)
     config = new.get("review", {})
@@ -691,14 +701,15 @@ def report(old: dict, new: dict) -> dict:
         not comparable(old, new) or "functions" not in old or "functions" not in new
     ):
         warnings.append(
-            "Changed-code enforcement requires comparable function snapshots; establish a baseline first."
+            "Changed-code enforcement requires comparable function snapshots; "
+            + "establish a baseline first."
         )
         blocked.append({"target": "baseline", "metric": "comparability"})
     edges = edge_changes(old, new)
     if config.get("enforce_new_edges", False):
         if not comparable(old, new) or "edges" not in old.get("graph", {}):
             warnings.append(
-                "Dependency enforcement requires comparable edge detail at the base revision."
+                "Dependency enforcement requires comparable edge detail at the base " + "revision."
             )
             blocked.append({"target": "baseline", "metric": EDGE_METRIC})
         blocked.extend(
@@ -820,7 +831,8 @@ def _toml_assignment(key: str, value: Any) -> str:
 
 
 def _exception_eligible(row: dict) -> bool:
-    """A review finding on a function, module or dependency: one an exception may accept."""
+    """A review finding on a function, module or dependency:
+    one an exception may accept."""
     return row.get("policy") == "review" and (
         row.get("metric") in ENTITY_LIMITS or row.get("metric") == EDGE_METRIC
     )
@@ -831,31 +843,35 @@ def _remedy(row: dict) -> str:
     metric, target = row.get("metric"), row.get("target")
     if target == "baseline":
         return (
-            f"{_code(metric)}: the base and head were not measured comparably (a different "
-            + "analyzer, scope or definitions). Re-run the comparison against a base "
-            + "measured the same way."
+            f"{_code(metric)}: the base and head were not measured comparably (a "
+            + "different analyzer, scope or definitions). Re-run the comparison "
+            + "against a base measured the same way."
         )
     if target == "measurement":
         return (
             row.get("note")
-            or f"Invariant budget {_code(metric)} has no supported measurement: fix the key in [budgets]."
+            or f"Invariant budget {_code(metric)} has no supported measurement: fix "
+            + "the key in [budgets]."
         )
     if not _exception_eligible(row):
         subject = "The repository" if target == "repository" else _code(target)
         return (
             f"{subject} breaks the invariant {_code(metric)}. Keep the rule, or revise "
-            + "the architecture explicitly in docs/architecture.toml and explain why in the PR."
+            + "the architecture explicitly in docs/architecture.toml and explain "
+            + "why in the PR."
         )
     exception = (
-        f"one file in {_code(EXCEPTIONS_DIR)} containing {_toml_assignment('metric', metric)}, "
+        f"one file in {_code(EXCEPTIONS_DIR)} containing "
+        + f"{_toml_assignment('metric', metric)}, "
         + f"{_toml_assignment('target', target)}, a reason and a review reference"
     )
     if metric == EDGE_METRIC:
         return f"New dependency {_code(target)}: remove it, or accept it with {exception}."
     return (
         f"{_code(target)} {_code(metric)} is {row.get('status')} at {row.get('after')} "
-        + f"(threshold {row.get('limit')}): refactor along a real seam, or accept it with "
-        + f"{exception}, and {_toml_assignment('limit', row.get('after'))} or more."
+        + f"(threshold {row.get('limit')}): refactor along a real seam, or accept "
+        + f"it with {exception}, and {_toml_assignment('limit', row.get('after'))} "
+        + "or more."
     )
 
 
@@ -906,17 +922,20 @@ def _relieved_line(row: dict) -> str:
 
 
 def shape_guidance(shape: dict) -> list[str]:
-    """The report's context section: what the change scattered. Empty when it added none."""
+    """The report's context section: what the change scattered.
+    Empty when it added none."""
     helpers, forwarding = shape.get("single_caller", []), shape.get("forwarding", [])
     modules, relieved = shape.get("single_importer", []), shape.get("relieved", [])
     if not (helpers or forwarding or modules):
         return []
-    context = "Context for review, never a finding: nothing here blocks, and no threshold applies."
+    context = (
+        "Context for review, never a finding: nothing here blocks, and no " + "threshold applies."
+    )
     if relieved:
         context += (
-            " Where a finding got smaller, the new pieces only its target uses are listed "
-            + "with it. Imagine deleting each one: if its code would simply move back, the "
-            + "number moved and the design did not."
+            " Where a finding got smaller, the new pieces only its target uses are "
+            + "listed with it. Imagine deleting each one: if its code would simply "
+            + "move back, the number moved and the design did not."
         )
     lines = ["", "#### What this change adds", "", context, ""]
     lines.extend(_relieved_line(row) for row in relieved)
@@ -943,7 +962,8 @@ def shape_guidance(shape: dict) -> list[str]:
     widest = shape.get("widest")
     if widest:
         lines.append(
-            f"- Longest parameter list among the {_counted(shape['new_functions'], 'new function', 'new functions')}: "
+            "- Longest parameter list among the "
+            + f"{_counted(shape['new_functions'], 'new function', 'new functions')}: "
             + f"{widest['params']}, on {_code(widest['target'])}."
         )
     return lines
@@ -972,14 +992,15 @@ def render_report(result: dict) -> str:
         if row["accepted"]:
             note = "accepted: " + _cell(row["reason"]) + " (" + _cell(row["review"]) + ")"
         lines.append(
-            f"- {row['status']} dependency {_cell(row['target'])} ({row['policy']}; {note})"
+            f"- {row['status']} dependency {_cell(row['target'])} ({row['policy']}; " + f"{note})"
             if row["status"] == "new"
             else f"- removed dependency {_cell(row['target'])}"
         )
     for row in result["budgets"]:
         if row["state"] == "breach":
             lines.append(
-                f"- {row['policy']} budget {row['key']}: {row['actual']} exceeds {row['limit']}."
+                f"- {row['policy']} budget {row['key']}: {row['actual']} exceeds "
+                + f"{row['limit']}."
             )
     for row in result["structure"]:
         lines.append(f"- {row['kind']} {row['status']}: {_cell(row['item'])}")
@@ -988,13 +1009,17 @@ def render_report(result: dict) -> str:
     for key in ("branch_coverage", "mutation"):
         evidence = result.get("quality", {}).get(key, {})
         lines.append(
-            f"- {key}: {_cell(evidence.get('status', 'missing'))}; value {_cell(evidence.get('value'))}; scope {_cell(evidence.get('scope', 'not recorded'))}; evidence {_cell(evidence.get('reference', 'not recorded'))}"
+            f"- {key}: {_cell(evidence.get('status', 'missing'))}; value "
+            + f"{_cell(evidence.get('value'))}; scope "
+            + f"{_cell(evidence.get('scope', 'not recorded'))}; evidence "
+            + f"{_cell(evidence.get('reference', 'not recorded'))}"
         )
     for outcome in result.get("quality", {}).get("outcomes", []):
         lines.append(f"- Observed outcome: {_cell(outcome)} (observation, not causal proof)")
     for row in result["configuration"]:
         lines.append(
-            f"- Policy/configuration {row['key']}: {_cell(row['before'])} → {_cell(row['after'])}"
+            f"- Policy/configuration {row['key']}: {_cell(row['before'])} → "
+            + f"{_cell(row['after'])}"
         )
     lines.extend(f"- {_cell(s)}" for s in result["suggestions"])
     lines.extend(shape_guidance(result.get("shape", {})))

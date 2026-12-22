@@ -181,14 +181,19 @@ never patch the applied files.
    repos in tmp dirs (`tests/conftest.py::make_repo`).
 7. Timestamps/randomness stay out of generated artifacts (the kit's
    determinism contract applies to the hub's own docs/generated/ too).
-8. **NEVER use implicit string concatenation** when splitting a long string
-   (in kit code or when reflowing kit files for an 88-width port) — GitHub
-   code quality flags it (especially inside lists, where it looks like a
-   missing comma) and has complained on TWO adoption waves now. Use explicit
-   `+` between the pieces; a placeholder-less piece must be a plain string,
-   not an `f`-string (ruff F541). The drift engine's `_FoldStringConcat`
-   normalizes `+`-joined plain AND f-string pieces back to the canonical
-   literal, so explicit `+` never shows as drift.
+8. **Kit code fits an 88-column repo, and NEVER uses implicit string
+   concatenation.** Three repos lint at 88 columns and an upgrade replaces
+   kit files whole, so nothing in `kit/` may need a hand edit there: after
+   an 88-column `ruff format`, no comment, docstring or string literal is
+   over 88 columns (`tests/test_kit_portable.py`). The canon itself stays
+   formatted at the hub's 100, which is why a split literal can sit on one
+   line as `"a " + "b"`. Split a long string with explicit `+` between the
+   pieces, never by juxtaposition: GitHub code quality flags that
+   (especially inside lists, where it looks like a missing comma). A
+   placeholder-less piece must be a plain string, not an `f`-string (ruff
+   F541). The drift engine's `_FoldStringConcat` normalizes `+`-joined plain
+   AND f-string pieces back to the canonical literal, so explicit `+` never
+   shows as drift.
 
 ## Guardrail policy
 

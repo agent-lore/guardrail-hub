@@ -65,7 +65,8 @@ class _Module:
 
 
 def _shallow(node: ast.AST) -> Iterator[ast.AST]:
-    """The nodes of one scope: *node*'s descendants, not entering a function, class or lambda."""
+    """The nodes of one scope: *node*'s descendants, not entering a function,
+    class or lambda."""
     stack = list(ast.iter_child_nodes(node))
     while stack:
         child = stack.pop()
@@ -101,7 +102,8 @@ def _loop_variables(node: ast.AST) -> set[str]:
 
 
 def _assigned(node: ast.AST) -> set[str]:
-    """Names one scope binds by assignment: targets of ``=``, ``for``, ``with``, ``except``, ``:=``.
+    """Names one scope binds by assignment: targets of ``=``, ``for``, ``with``,
+    ``except``, ``:=``.
 
     A comprehension's variable is not one of them: it is bound inside the
     comprehension only. Nor is a name that is only annotated (``parse:
@@ -170,7 +172,8 @@ def forwards(fn: _Function) -> bool:
 
 @dataclass(frozen=True)
 class _At:
-    """Where the walk is: whose code, who is doing the naming, and what local names mean."""
+    """Where the walk is: whose code, who is doing the naming,
+    and what local names mean."""
 
     module: _Module
     prefix: str  # the qualified name definitions here are nested under
@@ -182,7 +185,8 @@ class _At:
     in_class: Mapping[str, str | None] = field(default_factory=dict)
 
     def hiding(self, names: Iterable[str]) -> _At:
-        """Inside a lambda or a comprehension, which binds *names* and leaves any class body."""
+        """Inside a lambda or a comprehension, which binds *names* and
+        leaves any class body."""
         return replace(self, local={**self.local, **dict.fromkeys(names)}, in_class={})
 
 
@@ -210,7 +214,8 @@ class _Program:
     # ── What is defined ───────────────────────────────────────────────────
 
     def _bind_imports(self, module: _Module) -> None:
-        """Module-level imports bind module-wide; one inside a function is that function's."""
+        """Module-level imports bind module-wide; one inside a function is
+        that function's."""
         for name, target in _imports(module.tree, module.name, module.is_package).items():
             if target is None:
                 continue  # imported from two places: it names neither
@@ -219,14 +224,16 @@ class _Program:
             self.aliases[f"{module.name}.{name}"] = target
 
     def _drop_ambiguous(self, module: _Module) -> None:
-        """A module-level name that is also assigned could be either thing: it names nothing."""
+        """A module-level name that is also assigned could be either thing:
+        it names nothing."""
         for name in _assigned(module.tree) & module.bindings.keys():
             del module.bindings[name]
             module.imported.discard(name)
             self.aliases.pop(f"{module.name}.{name}", None)
 
     def _collect(self, module: _Module, node: ast.AST, prefix: str, kind: str) -> None:
-        """Record the functions and classes under *node*, named as the complexity scan names them."""
+        """Record the functions and classes under *node*, named as the complexity
+        scan names them."""
         for child in ast.iter_child_nodes(node):
             if isinstance(child, _Function):
                 qualname = f"{prefix}.{child.name}"
@@ -253,7 +260,8 @@ class _Program:
     # ── Where each is named ───────────────────────────────────────────────
 
     def _scope(self, module: _Module, node: ast.AST, qualname: str) -> dict[str, str | None]:
-        """What each name bound under *node* names there; None for a parameter or a variable.
+        """What each name bound under *node* names there; None for a
+        parameter or a variable.
 
         *node* is a function, or holds one statement of a class body.
         """
@@ -272,7 +280,8 @@ class _Program:
             self._visit(child, at)
 
     def _visit(self, node: ast.AST, at: _At) -> None:
-        """Record what *node* names, entering each scope it opens with that scope's names."""
+        """Record what *node* names, entering each scope it opens with
+        that scope's names."""
         if isinstance(node, _Function):
             self._visit_function(node, at)
         elif isinstance(node, ast.ClassDef):
@@ -286,7 +295,8 @@ class _Program:
             self._references(node, at)
 
     def _visit_comprehension(self, node: ast.AST, at: _At) -> None:
-        """The first iterable is read outside the comprehension; everything else inside it."""
+        """The first iterable is read outside the comprehension;
+        everything else inside it."""
         inside = at.hiding(_loop_variables(node))
         generators = node.generators if isinstance(node, _Comprehension) else []
         for index, generator in enumerate(generators):
@@ -298,7 +308,8 @@ class _Program:
                 self._visit(part, inside)
 
     def _visit_class(self, node: ast.ClassDef, at: _At) -> None:
-        """A class body runs top to bottom: each statement reads what the ones above it bound.
+        """A class body runs top to bottom: each statement reads what the
+        ones above it bound.
 
         ``parse = str`` followed by ``def load(self, parse=parse)`` gives the
         default the class's ``parse``, not the module's function of that name.
@@ -346,7 +357,8 @@ class _Program:
         head, rest = parts[0], parts[1:]
         if head in {"self", "cls"} and at.cls is not None:
             return self._method(at.cls, rest[0]) if len(rest) == 1 else None
-        # The nearest scope that binds the name decides; a local variable ends the search.
+        # The nearest scope that binds the name decides; a local
+        # variable ends the search.
         nearer = next((names for names in (at.in_class, at.local) if head in names), None)
         bound = at.module.bindings.get(head) if nearer is None else nearer[head]
         if bound is None:
@@ -395,7 +407,8 @@ class _Program:
         return self._canonical(f"{bound}.{rest}" if rest else bound)
 
     def _count_reexports(self, module: _Module) -> None:
-        """An import nothing in the module uses re-exports the name: the module is a caller."""
+        """An import nothing in the module uses re-exports the name:
+        the module is a caller."""
         for name in sorted(module.imported - module.used):
             target = self._canonical(module.bindings[name])
             if target in self.defs:
@@ -404,7 +417,8 @@ class _Program:
     # ── What it adds up to ────────────────────────────────────────────────
 
     def judged(self, definition: _Def) -> bool:
-        """Whether every caller of the function can be seen (see the module docstring)."""
+        """Whether every caller of the function can be seen (see the
+        module docstring)."""
         if definition.node.decorator_list or definition.kind == "nested":
             return False
         return definition.kind == "function" or _is_private(definition.node.name)

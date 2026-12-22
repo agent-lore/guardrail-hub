@@ -372,7 +372,8 @@ def apply(planned: Plan) -> None:
 
 _NEXT = """\
 Nothing was committed, pushed or run. In the repo:
-  1. run its formatter if it reformats kit files (the canonical files are 100 columns wide)
+  1. run its formatter and its import sorter over the kit files (`ruff format`, `ruff check
+     --select I --fix`): the canonical files are 100 columns wide and sorted for the hub
   2. make check, make diagrams, make metrics-diff CHECK=1
   3. review the diff, commit, open the pull request
 """
