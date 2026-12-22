@@ -21,7 +21,7 @@ The one git subprocess seam (rev-parse, status, first-parent log, show, clone/fe
 - def `current_branch` — Current branch name, or the literal ``HEAD`` when detached.
 - def `branch_tip` — Sha of a local branch tip, or None when the branch does not exist.
 - def `is_dirty`
-- def `uncommitted` — The entries of ``git status`` under ``paths`` (relative to ``repo``): changed or untracked.
+- def `uncommitted` — The entries of ``git status`` under ``paths`` (relative to ``repo``).
 - def `remote_url` — URL of a remote. Raises RepoAccessError when the remote does not exist.
 - def `set_remote_url`
 - def `clone` — Full single-branch clone of ``branch`` into ``dest``.

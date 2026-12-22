@@ -20,9 +20,9 @@ Two jobs, two surfaces:
    logic is a state the canonical kit has had (`kit_history.json`), refuses
    one edited in the repo, deletes config keys the kit removed, and never
    commits, pushes or runs anything there. It also refuses a path with an
-   uncommitted change (a deletion included), one reached through a symbolic
-   link, a config its text migration cannot edit exactly, and a kit newer
-   than its own. Monorepos register one entry per
+   uncommitted change (a deletion, an untracked or an ignored file included),
+   one reached through a symbolic link, a config its text migration cannot
+   edit exactly, and a kit newer than its own. Monorepos register one entry per
    kit instance via the config's `subdir` field.
 2. **Dashboard** — `guardrail-hub serve` renders repo cards, budget
    traffic-lights, metric trends (the hub measures every mainline commit of

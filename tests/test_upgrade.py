@@ -13,7 +13,7 @@ from tests.conftest import apply_core_kit, git, make_monorepo, make_repo
 from guardrail_hub import upgrade
 from guardrail_hub.cli import main
 from guardrail_hub.errors import KitError
-from guardrail_hub.kit import kit_root, kit_version
+from guardrail_hub.kit import kit_root, kit_version, load_manifest
 
 GUARDRAIL = "tests/guardrail"
 INDEX = f"{GUARDRAIL}/_index.py"
@@ -175,6 +175,29 @@ def test_uncommitted_changes_in_files_the_upgrade_writes_are_refused(behind: Pat
     )
 
 
+@pytest.mark.parametrize("hidden_by", ["status.showUntrackedFiles=no", "an ignore rule"])
+def test_a_local_only_file_git_would_not_mention_is_refused_and_keeps_its_bytes(
+    behind: Path, hidden_by: str
+) -> None:
+    git(behind, "rm", "-q", "--cached", CONFIG)  # kept on disk, known to nobody but this checkout
+    if hidden_by == "an ignore rule":
+        (behind / ".gitignore").write_text(f"{CONFIG}\n", encoding="utf-8")
+        git(behind, "add", ".gitignore")
+    else:
+        git(behind, "config", "status.showUntrackedFiles", "no")
+    git(behind, "commit", "-q", "-m", "the config is local only", "--no-verify")
+    local = OLD_CONFIG.replace("950", "955")
+    (behind / CONFIG).write_text(local, encoding="utf-8")
+    assert CONFIG not in git(behind, "status", "--porcelain")  # git says nothing by default
+
+    planned = upgrade.plan(behind)
+
+    assert planned.blocked and planned.uncommitted == (CONFIG,)
+    with pytest.raises(KitError, match="refusing to upgrade"):
+        upgrade.apply(planned)
+    assert (behind / CONFIG).read_text(encoding="utf-8") == local
+
+
 @pytest.mark.parametrize("staged", [False, True])
 def test_a_kit_file_deleted_without_committing_is_not_put_back(
     installed: Path, staged: bool
@@ -322,13 +345,27 @@ def test_the_command_writes_only_without_dry_run_and_exits_1_when_refused(
     assert "'missing' is not in the registry" in capsys.readouterr().err
 
 
-def test_one_repo_that_fails_does_not_stop_the_rest_of_the_fleet(
-    behind: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("config", "said", "status"),
+    [
+        (b"[budgets\n", "broken: docs/architecture.toml is not valid TOML", 1),
+        (b'[budgets]\nnote = "caf\xe9"\n', "broken: docs/architecture.toml is not valid TOML", 1),
+        # Valid TOML with a list where an adapter's table goes: that adapter is simply off.
+        (b"containers = []\ntool_catalog = 3\nproject = 'x'\n", "broken: upgraded kit 1.0.0", 0),
+    ],
+)
+def test_one_malformed_repo_does_not_stop_the_rest_of_the_fleet(
+    behind: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    config: bytes,
+    said: str,
+    status: int,
 ) -> None:
     broken = make_repo(tmp_path / "other")
     apply_core_kit(broken)
-    (broken / CONFIG).write_text("[budgets\n", encoding="utf-8")
-    commit(broken, "a config that does not parse")
+    (broken / CONFIG).write_bytes(config)
+    commit(broken, "a config written wrongly")
     registry = tmp_path / "config.toml"
     registry.write_text(
         f'[[repos]]\nname = "broken"\npath = "{broken}"\n\n'
@@ -336,24 +373,35 @@ def test_one_repo_that_fails_does_not_stop_the_rest_of_the_fleet(
         encoding="utf-8",
     )
 
-    assert main(["upgrade", "--config", str(registry), "--all"]) == 1
+    assert main(["upgrade", "--config", str(registry), "--all"]) == status
 
     out = capsys.readouterr().out
-    assert "broken: docs/architecture.toml is not valid TOML" in out
+    assert said in out
     assert f"fixture: upgraded kit 1.0.0 -> {kit_version()}" in out
     assert (behind / INDEX).read_bytes() == canonical(INDEX)
+    assert (broken / CONFIG).read_bytes() == config
+
+
+def test_a_kit_file_that_is_not_text_was_edited_here(behind: Path) -> None:
+    (behind / INDEX).write_bytes(b"caf\xe9 = 1\n")
+    commit(behind, "a kit file in another encoding")
+
+    assert upgrade.plan(behind).modified == (INDEX,)
 
 
 def test_the_migration_is_text_and_touches_only_the_two_tables_it_owns() -> None:
-    migrated = upgrade.migrate(OLD_CONFIG)
+    migrated = upgrade.migrate(OLD_CONFIG.encode())
 
     assert len(migrated.notes) == 2 and not migrated.undecided
-    again = upgrade.migrate(migrated.text)  # idempotent
+    again = upgrade.migrate(migrated.text.encode())  # idempotent
     assert (again.text, again.notes) == (migrated.text, ())
     quoted = '[budgets]\n"functions_over_10" = 46\ncomponent_cycles = 0\n'
-    assert upgrade.migrate(quoted).text == "[budgets]\ncomponent_cycles = 0\n"
+    assert upgrade.migrate(quoted.encode()).text == "[budgets]\ncomponent_cycles = 0\n"
     untouched = "[review]\nfunction_complexity = 12\n\n[budgets]\ncomponent_cycles = 0\n"
-    assert (upgrade.migrate(untouched).text, upgrade.migrate(untouched).notes) == (untouched, ())
+    assert (
+        upgrade.migrate(untouched.encode()).text,
+        upgrade.migrate(untouched.encode()).notes,
+    ) == (untouched, ())
 
 
 def test_a_header_the_scanner_could_misread_does_not_cost_another_table_its_key() -> None:
@@ -363,7 +411,7 @@ def test_a_header_the_scanner_could_misread_does_not_cost_another_table_its_key(
         + '[ "budgets" ]\nmax_module_lines = 950\ncomponent_cycles = 0\n'
     )
 
-    migrated = tomllib.loads(upgrade.migrate(spaced).text)
+    migrated = tomllib.loads(upgrade.migrate(spaced.encode()).text)
 
     assert migrated == {
         "policies": {},
@@ -444,12 +492,16 @@ def test_every_kit_file_of_every_mainline_release_is_in_the_history() -> None:
 
     ``make kit-history`` records only today's kit, so a state can be skipped when
     two kit versions land before the history catches up. This reads the mainline.
+    It looks at the files the manifest installs, which are the ones the recorder
+    records and the upgrade compares: a template such as the config skeleton is
+    never an installed file, so it has no history to keep.
     """
     if _hub_git("rev-parse", "--verify", "-q", MAINLINE) is None:
         pytest.skip(f"{MAINLINE} is not in this checkout")
     if (_hub_git("rev-parse", "--is-shallow-repository") or "").strip() != "false":
         pytest.skip("a shallow checkout does not hold the mainline's history")
     known = json.loads(upgrade.HISTORY_FILE.read_text(encoding="utf-8"))
+    installed_files = {kit_file.path for kit_file in load_manifest()}
     releases = (
         _hub_git("log", "--first-parent", "--format=%H", MAINLINE, "--", "kit") or ""
     ).split()
@@ -459,7 +511,7 @@ def test_every_kit_file_of_every_mainline_release_is_in_the_history() -> None:
         for row in (_hub_git("ls-tree", "-r", sha, "kit/") or "").splitlines():
             meta, path = row.split("\t", 1)
             relative = path.removeprefix("kit/")
-            if row in seen or relative in ("VERSION", "manifest.toml") or "__pycache__" in path:
+            if row in seen or relative not in installed_files:
                 continue
             seen.add(row)
             try:
@@ -476,6 +528,27 @@ def test_every_kit_file_of_every_mainline_release_is_in_the_history() -> None:
         "kit_history.json lacks states the mainline released (add each digest under its "
         + f"path; a merge may have dropped them): {missing}"
     )
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        'budgets.max_module_lines = 950\npolicies.max_module_lines = "invariant"\n',
+        'budgets = { max_module_lines = 950 }\npolicies = { max_module_lines = "invariant" }\n',
+    ],
+)
+def test_an_invariant_written_inline_or_dotted_is_still_left_for_a_person(
+    installed: Path, config: str
+) -> None:
+    (installed / CONFIG).write_text(config, encoding="utf-8")
+    commit(installed, "the tables written another way")
+
+    planned = upgrade.plan(installed)
+
+    (undecided,) = planned.undecided
+    assert undecided.startswith("max_module_lines: the kit removed this budget")
+    assert planned.config_text is None and not planned.blocked  # the file is not touched
+    assert "LEFT FOR A DECISION" in upgrade.describe("fixture", planned, applied=False)
 
 
 def test_every_state_of_the_canonical_kit_is_in_the_history() -> None:
