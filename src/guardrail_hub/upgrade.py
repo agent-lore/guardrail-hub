@@ -13,20 +13,25 @@ version. Three rules keep it safe to run across a fleet:
 * Nothing is committed, pushed or run. The hub never executes a monitored
   repo's code: the report names the checks to run there.
 
+It writes only regular files in place, in a working copy whose state git
+already holds: a path with an uncommitted change (a deletion included), one
+reached through a symbolic link, or one something else occupies is refused.
+
 ``kit_history.json`` is the record of canonical states: for each kit file,
 the digest of every content it has had on this repo's mainline.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import re
-import shutil
 import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from guardrail_hub import gitio
 from guardrail_hub.drift import installed_version, kit_copies, normalized_ast_dump
@@ -80,28 +85,41 @@ def record() -> list[str]:
 
 # ── Config migrations ──────────────────────────────────────────────────
 
-_TABLE = re.compile(r"^\s*\[\[?\s*([^\]\s]+)\s*\]\]?")
+_TABLE = re.compile(r"^\s*\[\[?([^\]]*)\]")
 _KEY = re.compile(r"""^\s*["']?([A-Za-z0-9_-]+)["']?\s*=""")
+_OWNED = ("budgets", "policies")
 
 
 @dataclass(frozen=True)
 class Migrated:
-    """``architecture.toml`` after the migrations: what changed, and what was left to a person."""
+    """``architecture.toml`` after the migrations: what changed, and what was left to a person.
+
+    ``data`` is what ``text`` is meant to parse to. Each step edits both, and
+    ``migrate`` refuses a result where they disagree.
+    """
 
     text: str
+    data: dict[str, Any]
     notes: tuple[str, ...] = ()
     undecided: tuple[str, ...] = ()
 
 
-def _invariants(text: str) -> set[str]:
-    """The keys ``[policies]`` declares invariant (none when the file does not parse)."""
-    try:
-        policies = tomllib.loads(text).get("policies", {})
-    except tomllib.TOMLDecodeError:
-        return set()
+def _invariants(data: dict[str, Any]) -> set[str]:
+    """The keys ``[policies]`` declares invariant."""
+    policies = data.get("policies", {})
     if not isinstance(policies, dict):
         return set()
     return {key for key, mode in policies.items() if mode == "invariant"}
+
+
+def _without(data: dict[str, Any], doomed: set[str]) -> dict[str, Any]:
+    """``data`` with the ``doomed`` keys gone from the tables the kit owns: what the text edit means."""
+    return {
+        name: {key: value for key, value in table.items() if key not in doomed}
+        if name in _OWNED and isinstance(table, dict)
+        else table
+        for name, table in data.items()
+    }
 
 
 def _drop_removed_budgets(migrated: Migrated) -> Migrated:
@@ -113,14 +131,14 @@ def _drop_removed_budgets(migrated: Migrated) -> Migrated:
     one: that is a decision for a person, and the repo's own checks keep
     saying so until it is made.
     """
-    removed, invariants = engine().REMOVED_BUDGETS, _invariants(migrated.text)
+    removed, invariants = engine().REMOVED_BUDGETS, _invariants(migrated.data)
     table, kept = "", []
     notes, undecided = list(migrated.notes), list(migrated.undecided)
     for line in migrated.text.splitlines(keepends=True):
         header, key = _TABLE.match(line), _KEY.match(line)
         if header:
-            table = header.group(1)
-        name = key.group(1) if key and table in ("budgets", "policies") else ""
+            table = re.sub(r"""[\s"']""", "", header.group(1))
+        name = key.group(1) if key and table in _OWNED else ""
         if name in removed and name in invariants:
             if table == "budgets":
                 undecided.append(
@@ -136,7 +154,8 @@ def _drop_removed_budgets(migrated: Migrated) -> Migrated:
             )
             continue
         kept.append(line)
-    return Migrated("".join(kept), tuple(notes), tuple(undecided))
+    intended = _without(migrated.data, set(removed) - invariants)
+    return Migrated("".join(kept), intended, tuple(notes), tuple(undecided))
 
 
 # Each step takes the file as it stands and returns it changed, with one line
@@ -145,15 +164,31 @@ MIGRATIONS: tuple[Callable[[Migrated], Migrated], ...] = (_drop_removed_budgets,
 
 
 def migrate(text: str) -> Migrated:
-    """``architecture.toml`` brought to what the canonical kit accepts."""
-    migrated = Migrated(text)
+    """``architecture.toml`` brought to what the canonical kit accepts.
+
+    The edit is made on the text, so comments and order survive, and is then
+    checked against the change it was meant to make: the result must parse to
+    the original with exactly the intended keys gone. A file the line scanner
+    misreads (a table written inline, a dotted key, an unusual header) is
+    refused, never written with something else missing.
+    """
+    try:
+        migrated = Migrated(text, tomllib.loads(text))
+    except tomllib.TOMLDecodeError as exc:
+        raise KitError(f"{ARCHITECTURE_TOML} is not valid TOML; fix it first: {exc}") from exc
     for step in MIGRATIONS:
         migrated = step(migrated)
-    if migrated.text != text:
-        try:
-            tomllib.loads(migrated.text)
-        except tomllib.TOMLDecodeError as exc:
-            raise KitError(f"migrating {ARCHITECTURE_TOML} would break it: {exc}") from exc
+    try:
+        written = tomllib.loads(migrated.text)
+    except tomllib.TOMLDecodeError as exc:
+        raise KitError(f"migrating {ARCHITECTURE_TOML} would break it: {exc}") from exc
+    if written != migrated.data:
+        raise KitError(
+            f"{ARCHITECTURE_TOML} is written in a way the migration cannot edit safely: its "
+            + "result would not be the file with only the kit's removed keys gone. Nothing "
+            + "was written. Delete the keys the repo's own report names by hand, then run "
+            + "the upgrade again."
+        )
     return migrated
 
 
@@ -171,20 +206,25 @@ class Plan:
     add: tuple[str, ...] = ()  # kit files the repo does not have yet
     modified: tuple[str, ...] = ()  # edited in the repo: refused
     uncommitted: tuple[str, ...] = ()  # the working copy has changes the upgrade would mix with
+    obstructed: tuple[str, ...] = ()  # not a regular file in place: each entry says why
     config_notes: tuple[str, ...] = ()
     config_text: str | None = None  # the migrated architecture.toml (None: unchanged)
     undecided: tuple[str, ...] = ()  # config the upgrade will not change without a person
 
     @property
     def blocked(self) -> bool:
-        return bool(self.modified or self.uncommitted)
+        return bool(self.modified or self.uncommitted or self.obstructed)
 
     @property
     def writes(self) -> tuple[str, ...]:
         """Every path the upgrade would write, relative to ``root``."""
         version = (VERSION_FILE,) if self.installed != self.target else ()
         config = (ARCHITECTURE_TOML,) if self.config_text is not None else ()
-        return (*self.replace, *self.add, *config, *version)
+        return (*self.kit_files, *config, *version)
+
+    @property
+    def kit_files(self) -> tuple[str, ...]:
+        return (*self.replace, *self.add)
 
 
 def _state(kit_file: KitFile, found: Path) -> str:
@@ -198,6 +238,27 @@ def _state(kit_file: KitFile, found: Path) -> str:
     return "behind" if _known(kit_file, content) else "modified"
 
 
+def _release(version: str) -> tuple[int, ...]:
+    """A kit version as numbers to order by. A pre-hub copy sorts before every release."""
+    try:
+        return tuple(int(part) for part in version.split("."))
+    except ValueError:
+        return ()
+
+
+def _obstruction(root: Path, path: str) -> str | None:
+    """Why ``path`` cannot be written as a regular file in place (None: it can)."""
+    destination = root / path
+    if destination.resolve() != root.resolve() / path:
+        return f"{path} (a symbolic link leads somewhere else)"
+    blocker = next((p for p in (destination, *destination.parents) if p.exists()), root)
+    if blocker == destination and not destination.is_file():
+        return f"{path} (not a regular file)"
+    if blocker != destination and not blocker.is_dir():
+        return f"{path} ({blocker.relative_to(root).as_posix()} is not a directory)"
+    return None
+
+
 def plan(root: Path) -> Plan:
     """What it takes to bring the kit under ``root`` to the canonical version."""
     config = root / ARCHITECTURE_TOML
@@ -205,6 +266,12 @@ def plan(root: Path) -> Plan:
         raise KitError(f"{root} is not a directory in a git repository")
     if not config.is_file() or not (root / "tests" / "guardrail").is_dir():
         raise KitError(f"no kit is installed under {root}: use `guardrail-hub apply` first")
+    installed, target = installed_version(root), kit_version()
+    if _release(installed) > _release(target):
+        raise KitError(
+            f"the kit under {root} is {installed}, newer than this hub's {target}: "
+            + "upgrade the hub, an older one must not take a repo back"
+        )
     states: dict[str, list[str]] = {"same": [], "behind": [], "modified": [], "missing": []}
     for kit_file, found in kit_copies(root):
         if found is None:
@@ -215,8 +282,8 @@ def plan(root: Path) -> Plan:
     migrated = migrate(text)
     drafted = Plan(
         root=root,
-        installed=installed_version(root),
-        target=kit_version(),
+        installed=installed,
+        target=target,
         replace=tuple(states["behind"]),
         add=tuple(states["missing"]),
         modified=tuple(states["modified"]),
@@ -224,26 +291,40 @@ def plan(root: Path) -> Plan:
         config_text=migrated.text if migrated.text != text else None,
         undecided=migrated.undecided,
     )
-    existing = [path for path in drafted.writes if (root / path).exists()]
-    return Plan(**{**drafted.__dict__, "uncommitted": tuple(gitio.uncommitted(root, existing))})
+    # Every path, present or not: git reports a deleted file and ignores one that is new.
+    return dataclasses.replace(
+        drafted,
+        uncommitted=tuple(gitio.uncommitted(root, drafted.writes)),
+        obstructed=tuple(filter(None, (_obstruction(root, path) for path in drafted.writes))),
+    )
 
 
 def apply(planned: Plan) -> None:
     """Write the plan into the working copy. Refuses a blocked plan."""
     if planned.blocked:
-        raise KitError("refusing to upgrade: the plan is blocked (see `modified`, `uncommitted`)")
+        raise KitError("refusing to upgrade: the plan is blocked (see what it refuses)")
     by_place = {
         (found.relative_to(planned.root).as_posix() if found else kit_file.path): kit_file
         for kit_file, found in kit_copies(planned.root)
     }
-    for path in (*planned.replace, *planned.add):
-        destination = planned.root / path
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(kit_root() / by_place[path].path, destination)
+    contents = {path: (kit_root() / by_place[path].path).read_bytes() for path in planned.kit_files}
     if planned.config_text is not None:
-        (planned.root / ARCHITECTURE_TOML).write_text(planned.config_text, encoding="utf-8")
+        contents[ARCHITECTURE_TOML] = planned.config_text.encode("utf-8")
     if planned.installed != planned.target:
-        (planned.root / VERSION_FILE).write_text(planned.target + "\n", encoding="utf-8")
+        contents[VERSION_FILE] = (planned.target + "\n").encode("utf-8")
+    written: list[str] = []
+    try:
+        for path, content in contents.items():
+            destination = planned.root / path
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(content)
+            written.append(path)
+    except OSError as exc:
+        done = ", ".join(written) or "nothing"
+        raise KitError(
+            f"the upgrade stopped part way: {exc}. Written before that: {done}. "
+            + "Restore the working copy with git before running it again."
+        ) from exc
 
 
 # ── The report ─────────────────────────────────────────────────────────
@@ -278,6 +359,10 @@ def describe(name: str, planned: Plan, *, applied: bool) -> str:
         lines.append(
             "  Restore these from the kit version the repo is on, or move the change into "
             + "the canonical kit; then run the upgrade again."
+        )
+    if planned.obstructed:
+        lines += _listed(
+            "REFUSED, the upgrade writes only regular files in place", planned.obstructed
         )
     if planned.uncommitted:
         lines += _listed(

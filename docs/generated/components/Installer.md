@@ -12,7 +12,7 @@ guardrail-hub apply and upgrade: writes the kit into a repo that has none, and b
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
 | `guardrail_hub.installer` | M | 0 | 2 |
-| `guardrail_hub.upgrade` | S | 2 | 7 |
+| `guardrail_hub.upgrade` | M | 2 | 7 |
 
 ## Public API
 
