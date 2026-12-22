@@ -448,6 +448,25 @@ def test_a_deleted_key_takes_the_rest_of_its_comment_and_nothing_else() -> None:
     )
 
 
+def test_a_comment_carried_on_with_tabs_goes_with_a_key_indented_with_spaces() -> None:
+    config = (
+        "[budgets]\n"
+        + "    max_module_lines = 950      # ceiling with headroom:\n"
+        + "\t\t\t\t# four tabs, under that comment in an editor\n"
+        + "    module_cycles = 0\n"
+        + "\tmax_function_complexity = 30  # a key one tab in\n"
+        + "        # eight spaces: as far in as that key, so it stays\n"
+    )
+
+    migrated = upgrade.migrate(config.encode())
+
+    assert migrated.text == (
+        "[budgets]\n"
+        + "    module_cycles = 0\n"
+        + "        # eight spaces: as far in as that key, so it stays\n"
+    )
+
+
 def test_a_key_left_for_a_decision_keeps_its_whole_comment() -> None:
     config = (
         "[budgets]\n"

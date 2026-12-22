@@ -7,7 +7,9 @@ version. Three rules keep it safe to run across a fleet:
 * A kit file is replaced only when its content is a **known canonical state**:
   this kit version or an earlier one, compared the way drift compares (by
   normalized AST, so a reformatted port still matches). Anything else was
-  edited in that repo, and is refused, never overwritten.
+  edited in that repo, and is refused, never overwritten. One whose logic is
+  already this version's is not touched at all, so a kit change to comments,
+  docstrings or layout alone does not reach a repo that has the file.
 * ``docs/architecture.toml`` is migrated as text, so the comments and the order
   a repo wrote survive. Only keys the kit has removed are deleted.
 * Nothing is committed, pushed or run. The hub never executes a monitored
@@ -121,6 +123,11 @@ def _without(data: dict[str, Any], doomed: set[str]) -> dict[str, Any]:
     }
 
 
+def _column(lead: str) -> int:
+    """Where the text after ``lead`` starts on screen: a tab reaches the next multiple of eight."""
+    return len(lead[: len(lead) - len(lead.lstrip(" \t"))].expandtabs())
+
+
 def _entries(text: str) -> Iterator[tuple[str, str, str]]:
     """The file in pieces of (table, key, text): a line each, a key together with the rest of its comment.
 
@@ -137,10 +144,10 @@ def _entries(text: str) -> Iterator[tuple[str, str, str]]:
         if header:
             table = re.sub(r"""[\s"']""", "", header.group(1))
         name = key.group(1) if key and table in _OWNED else ""
-        indent = len(piece) - len(piece.lstrip())
+        start = _column(piece)
         while name and "#" in piece and index < len(lines):
             comment = _COMMENT.match(lines[index])
-            if comment is None or len(comment.group(1)) <= indent:
+            if comment is None or _column(comment.group(1)) <= start:
                 break
             piece += lines[index]
             index += 1
@@ -373,9 +380,20 @@ def apply(planned: Plan) -> None:
 _NEXT = """\
 Nothing was committed, pushed or run. In the repo:
   1. run its formatter and its import sorter over the kit files (`ruff format`, `ruff check
-     --select I --fix`): the canonical files are 100 columns wide and sorted for the hub
-  2. make check, make diagrams, make metrics-diff CHECK=1
-  3. review the diff, commit, open the pull request
+     --select I --fix`): the canonical files are 100 columns wide and sorted for the hub.
+     The repo's own ruff settings must leave the kit's imports in the kit's order, or the
+     next upgrade refuses the files they move as edited here. A target older than Python
+     3.11, or none, takes `tomllib` for a third-party module: set `target-version` to
+     py311 or later, or `lint.isort.extra-standard-library = ["tomllib"]`. Set it in the
+     repo's config, not on the command line, since its lint runs with the config. An
+     isort setting that reorders within a section (`force-sort-within-sections`) moves
+     them too: exempt the kit files from the import-order rule there
+  2. guardrail-hub drift --repo <name>: a kit file it lists as `differs` was changed by
+     step 1, and the next upgrade would refuse it
+  3. make check, make diagrams, make metrics-diff CHECK=1
+  4. review the diff, commit, open the pull request
+A kit file whose logic was already this version's is left as the repo has it: its comments
+and line breaks stay the repo's, so a long line an older kit put there is still there.
 """
 
 
@@ -400,7 +418,10 @@ def describe(name: str, planned: Plan, *, applied: bool) -> str:
         )
         lines.append(
             "  Restore these from the kit version the repo is on, or move the change into "
-            + "the canonical kit; then run the upgrade again."
+            + "the canonical kit; then run the upgrade again. Where only the imports moved, "
+            + "the repo's import sorter orders them differently from the kit: a ruff target "
+            + "older than Python 3.11 is one cause (it moves `tomllib`), an isort setting "
+            + "such as `force-sort-within-sections` is another."
         )
     if planned.obstructed:
         lines += _listed(

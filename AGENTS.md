@@ -18,8 +18,13 @@ Two jobs, two surfaces:
    with `--dry-run` to only say what would change) brings an installed kit up
    to the canon in the working copy: it replaces a kit file only when its
    logic is a state the canonical kit has had (`kit_history.json`), refuses
-   one edited in the repo, deletes config keys the kit removed, and never
-   commits, pushes or runs anything there. It also refuses a path with an
+   one edited in the repo, leaves one whose logic is already current exactly
+   as the repo has it (so a kit change to comments or layout alone does not
+   arrive), deletes config keys the kit removed, and never commits, pushes or
+   runs anything there. The repo's own import-order settings must leave the
+   kit's imports where they are, or the next upgrade refuses the files they
+   move as edited: a ruff target older than Python 3.11 moves `tomllib`, and
+   so does an isort setting that reorders within a section. It also refuses a path with an
    uncommitted change (a deletion, an untracked or an ignored file included),
    one reached through a symbolic link, a config its text migration cannot
    edit exactly, a kit newer than its own, and a version marker that does
