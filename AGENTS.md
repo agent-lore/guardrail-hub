@@ -62,7 +62,7 @@ Identical to the sibling repos: uv (PEP 735 dev group, committed `uv.lock`),
 hatchling, ruff (line 100, E/F/I/UP/B/SIM/RUF, E501 off, double quotes),
 pyright standard, pytest (`pythonpath = ["."]`, strict config/markers),
 import-linter (Foundation → Core → Entrypoints), Makefile targets
-`install/fmt/lint/typecheck/test/check/run/diagrams/metrics-history/metrics-diff`.
+`install/fmt/lint/typecheck/test/coverage/check/run/diagrams/metrics-history/metrics-diff`.
 The chart data tests use Node.js 22 (`make test`).
 Python 3.12 only (pinned `<3.13` — the drift engine compares `ast.dump` output,
 which must come from one interpreter generation).
@@ -144,6 +144,17 @@ decision recorded between pages skips nothing. A tool refuses with `ToolError`,
 whose message reaches the agent; any other exception reaches it as a bare
 "Error executing tool".
 
+**Test coverage**: the hub never runs a repo's tests, so it knows what they
+cover only where the repo's CI says so. A repo that opts in attaches
+per-function counts to each mainline commit as a git note under
+`refs/notes/guardrail/` (the kit's `scripts/coverage_evidence.py publish`;
+this repo's CI does it from `make coverage`). Nothing is committed to the
+tree. A managed clone fetches those refs with the branch, and `get_cluster`
+reports them as `test_coverage`: figures only for a file unchanged since the
+commit the tests ran on, otherwise `stale`, `missing` or `unreported`, which
+all mean unknown. No threshold or gate reads a coverage figure, here or in
+the kit.
+
 ## Layout
 
 Strict src layout, flat modules in three layers (import-linter enforced):
@@ -161,7 +172,8 @@ Strict src layout, flat modules in three layers (import-linter enforced):
   `kit` (canon access), `installer`, `findings` (findings over time: first
   seen, trend, window status, exception states, ranking), `triage` (findings
   grouped into one cluster per file, and the floor under the work queue),
-  `lithos_tasks` (the ONE Lithos seam)
+  `coverage_notes` (test coverage a repo's CI published as git notes, joined
+  to the measured commit), `lithos_tasks` (the ONE Lithos seam)
 - **Entrypoints**: `web` (FastAPI app factory), `web_attention` (the Attention
   route group, registered by `create_app`), `web_mcp` (the MCP tools and their
   endpoint, registered by `create_app`), `mcp_answers` (the pure shaping of

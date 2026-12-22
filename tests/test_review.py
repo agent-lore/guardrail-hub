@@ -167,6 +167,7 @@ def test_generator_records_all_functions_and_excludes_kit_test_volume() -> None:
         if "guardrail" not in p.parts
         and p.name
         not in {
+            "test_coverage_evidence.py",
             "test_measure.py",
             "test_metrics_diff.py",
             "test_metrics_history.py",

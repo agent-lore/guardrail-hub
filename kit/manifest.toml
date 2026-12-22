@@ -98,6 +98,14 @@ path = "tests/test_measure.py"
 role = "core"
 
 [[files]]
+path = "scripts/coverage_evidence.py"
+role = "core"
+
+[[files]]
+path = "tests/test_coverage_evidence.py"
+role = "core"
+
+[[files]]
 path = "scripts/metrics_diff.py"
 role = "core"
 

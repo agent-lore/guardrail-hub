@@ -59,7 +59,9 @@ The evidence for one decision.
 - `co_changes[]`: modules in *other* components that change in the same commits, with `strength` (1.0: always together).
 - `exceptions[]`: exceptions on this cluster's targets, with `state`.
 - `policy`: `limits`, `gates`, `policies`, `budgets`.
-- `test_evidence`: whether branch-coverage or mutation evidence was recorded for the measured commit (`missing` is the usual answer).
+- `test_coverage`: what the repo's own test run says about the file, from the coverage its CI attaches to mainline commits. `state` is `measured` (with `file`: `lines` and `branches`, each `covered` and `total`), `missing` (the repo publishes none), `stale` (the file changed since the tests ran at `commit`), `unreported` (that run did not load the file) or `invalid`. `commit` and `tool` say where the figures came from, and `commits_behind` how many mainline commits before the measured one. Only `measured` carries figures; every other state means unknown, never untested. `null` for a cluster that is not a file.
+- `targets[].test_coverage`: the same counts for one function, from the same `commit` as the file's, or `null` (a module, a function the run did not report, or any state but `measured`). When `commits_behind` is not 0 the file is unchanged since but the tests may not be: treat the figure as a lead and measure in a checkout before relying on it.
+- `test_evidence`: the repo-wide branch-coverage or mutation figure a repo may commit (`missing` is the usual answer).
 - `source`: the `path` and `revision` to give `get_source`.
 
 For the `dependencies` cluster, `dependencies[]` replaces `module`, `hotspot` and `co_changes`: each new edge with the imports behind it.

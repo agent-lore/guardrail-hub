@@ -22,6 +22,7 @@ from typing import Any, Literal
 
 from guardrail_hub import findings, triage
 from guardrail_hub.budgets import budget_statuses
+from guardrail_hub.coverage_notes import FileCoverage
 from guardrail_hub.errors import LithosError
 from guardrail_hub.findings import Coverage, Finding, FindingHistory
 from guardrail_hub.lithos_tasks import Decision, LithosTasks, TaskRef
@@ -312,6 +313,63 @@ def function_shape(tip: Mapping[str, Any], target: str) -> Payload | None:
     if not isinstance(row, Mapping) or "line" not in row:
         return None
     return {key: row[key] for key in _FUNCTION_SHAPE if key in row}
+
+
+def _run_counts(counts: Mapping[str, Any] | None) -> Payload | None:
+    """Covered and total lines and branches (branches absent where not measured)."""
+    if counts is None:
+        return None
+    pairs = {key: counts[key] for key in ("lines", "branches") if key in counts}
+    return {key: {"covered": pair[0], "total": pair[1]} for key, pair in pairs.items()}
+
+
+def _tested_note(cover: FileCoverage) -> str:
+    at = cover.commit[:12]
+    if cover.state == "measured":
+        if not cover.behind:
+            return ""
+        return (
+            f"measured at {at}, {cover.behind} mainline commits before the commit these "
+            + "findings describe: this file is unchanged since, the tests may not be"
+        )
+    return {
+        "missing": "this repo publishes no test coverage: before refactoring, run its "
+        + "tests with coverage in a checkout (the skill says how)",
+        "stale": f"the newest published coverage is from {at} and this file has changed "
+        + "since, so no figures are given: measure it in a checkout",
+        "unreported": f"the test run at {at} did not report this file: the tests never "
+        + "loaded it, or the repo's coverage settings leave it out",
+        "invalid": f"the published coverage cannot be used: {cover.error}",
+    }[cover.state]
+
+
+def file_tested(cover: FileCoverage | None) -> Payload | None:
+    """What the repo's own test run says about a cluster's file (None: not a file).
+
+    Counts, never a percentage, and only while the file is as the tests ran
+    it: ``state`` says which, and ``commit`` and ``tool`` where they came from.
+    """
+    if cover is None:
+        return None
+    return {
+        "state": cover.state,
+        "commit": cover.commit or None,
+        "commits_behind": cover.behind if cover.commit else None,
+        "tool": cover.tool or None,
+        "file": _run_counts(cover.counts) if cover.state == "measured" else None,
+        "note": _tested_note(cover),
+    }
+
+
+def function_tested(
+    tip: Mapping[str, Any], target: str, cover: FileCoverage | None
+) -> Payload | None:
+    """How much of one function the tests run (None: a module, or no figures)."""
+    row = tip.get("functions", {}).get(target)
+    if cover is None or cover.state != "measured" or not isinstance(row, Mapping):
+        return None
+    module = str(row.get("module") or "")
+    return _run_counts(cover.function(target[len(module) + 1 :]))
 
 
 def module_shape(tip: Mapping[str, Any], module: str) -> Payload | None:

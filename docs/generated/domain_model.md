@@ -38,6 +38,14 @@ classDiagram
     +file str
     +reason str
   }
+  class FileCoverage {
+    +state State
+    +commit str
+    +behind int
+    +tool str
+    +counts Mapping[str, Any]
+    +error str
+  }
   class Finding {
     +repo str
     +metric str
@@ -86,6 +94,13 @@ classDiagram
     +lapsed int
     +near_limit int
     +current bool
+    +error str
+  }
+  class Report {
+    +commit str
+    +behind int
+    +tool str
+    +files Mapping[str, Any]
     +error str
   }
   class ModuleHotspot

@@ -239,6 +239,43 @@ async def test_a_cluster_carries_the_evidence_for_its_decision(hub: Hub) -> None
     assert exception["reason"] == "one flat dispatch table"
 
 
+async def test_a_cluster_says_how_much_of_each_function_the_repo_s_tests_run(hub: Hub) -> None:
+    unpublished = await hub.tools.get_cluster("mini", CORE)
+    counts = {"line": 27, "lines": [5, 82], "branches": [2, 80]}
+    files = {CORE: {"lines": [30, 110], "branches": [10, 102], "functions": {"sprawl": counts}}}
+    note = hub.repo / ".git" / "note.json"
+    note.write_text(json.dumps({"format": 1, "tool": "coverage.py 7.18.0", "files": files}))
+    ref = "refs/notes/guardrail/coverage"
+    git(hub.repo, "notes", "--ref", ref, "add", "--file", str(note), hub.head)
+
+    cluster = await hub.tools.get_cluster("mini", CORE)
+
+    # Nothing published reads as unknown, with what to do about it: never as untested.
+    assert unpublished["test_coverage"]["state"] == "missing"
+    assert "run its tests with coverage" in unpublished["test_coverage"]["note"]
+    assert unpublished["targets"][0]["test_coverage"] is None
+    assert cluster["test_coverage"] == {
+        "state": "measured",
+        "commit": hub.head,
+        "commits_behind": 0,
+        "tool": "coverage.py 7.18.0",
+        "file": {
+            "lines": {"covered": 30, "total": 110},
+            "branches": {"covered": 10, "total": 102},
+        },
+        "note": "",
+    }
+    sprawl, route = cluster["targets"]
+    assert sprawl["test_coverage"] == {
+        "lines": {"covered": 5, "total": 82},
+        "branches": {"covered": 2, "total": 80},
+    }
+    # A function the test run did not report has no figures, not zeroes.
+    assert route["test_coverage"] is None
+    # Coverage is of a file: a cluster that is not one has none.
+    assert (await hub.tools.get_cluster("mini", "dependencies"))["test_coverage"] is None
+
+
 async def test_the_dependencies_cluster_names_the_imports_behind_each_edge(hub: Hub) -> None:
     cluster = await hub.tools.get_cluster("mini", "dependencies")
 

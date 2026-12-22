@@ -38,6 +38,7 @@ def measurement() -> dict:
             else [".h", ".hpp", ".c", ".cc", ".cpp"],
             "test_exclusions": [
                 "tests/guardrail",
+                "tests/test_coverage_evidence.py",
                 "tests/test_measure.py",
                 "tests/test_metrics_diff.py",
                 "tests/test_metrics_history.py",

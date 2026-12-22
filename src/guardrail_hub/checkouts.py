@@ -73,6 +73,10 @@ def refresh(cfg: CheckoutsConfig, entry: RepoEntry) -> str:
         gitio.checkout_reset(dest, branch)
     except (RepoAccessError, OSError) as exc:
         return str(exc)
+    try:
+        gitio.fetch_evidence(dest)
+    except RepoAccessError as exc:
+        return f"the branch is up to date, but its evidence notes were not fetched: {exc}"
     return ""
 
 

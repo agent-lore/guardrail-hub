@@ -1,4 +1,4 @@
-.PHONY: install fmt lint typecheck test check run diagrams kit-history metrics-history metrics-diff
+.PHONY: install fmt lint typecheck test coverage check run diagrams kit-history metrics-history metrics-diff
 
 install:
 	uv sync
@@ -17,6 +17,15 @@ typecheck:
 test:
 	uv run pytest tests/ -q
 	node --test tests/test_charts.cjs
+
+# The same Python tests, run under coverage. Keeps covered and total lines and
+# branches per function in .guardrail/coverage.json (never committed): evidence
+# for a refactor, not a target. CI attaches it to each mainline commit as a git
+# note, which the hub reads. `scripts/coverage_evidence.py show <file>` prints it.
+coverage:
+	uv run coverage run -m pytest tests/ -q
+	uv run coverage json -q -o .guardrail/coverage-report.json
+	uv run python scripts/coverage_evidence.py normalize .guardrail/coverage-report.json
 
 # Serve the dashboard against the registry in your XDG config
 # ($XDG_CONFIG_HOME/guardrail-hub/config.toml, or ./config.toml, or
