@@ -46,7 +46,7 @@ SOURCES = {
     "src/mini/__init__.py": "",
     "src/mini/core.py": "def double(x: int) -> int:\n    return 2 * x\n",
     "src/mini/api.py": (
-        "from mini.core import double\n\n\ndef handle(x: int) -> int:\n    return double(x)\n"
+        "from mini.core import double\n\n\ndef handle(x: int) -> int:\n    return " + "double(x)\n"
     ),
     "tests/test_core.py": "def test_nothing() -> None:\n    assert True\n",
 }
@@ -202,7 +202,7 @@ def test_a_borrowed_config_s_module_declaration_does_not_rewrite_the_tree_s_coun
     project = _write_project(tmp_path / "project", architecture=False)
     (project / "src/mini/_rows.py").write_text("class _Rows:\n    pass\n", encoding="utf-8")
     (project / "src/mini/core.py").write_text(
-        "from mini._rows import _Rows\n\n\ndef double(x: int) -> int:\n    return 2 * x\n",
+        "from mini._rows import _Rows\n\n\ndef double(x: int) -> int:\n    return 2 " + "* x\n",
         encoding="utf-8",
     )
     plain, declaring = tmp_path / "plain.toml", tmp_path / "declaring.toml"
@@ -219,7 +219,8 @@ def test_a_borrowed_config_s_module_declaration_does_not_rewrite_the_tree_s_coun
         assert result.returncode == 0, result.stderr
         return json.loads(out.read_text(encoding="utf-8"))["seams"]
 
-    # The config comes from another revision: what it exempts was decided about that one.
+    # The config comes from another revision: what it exempts was
+    # decided about that one.
     assert seams(plain)["cross_module_private_refs"] == 1
     assert seams(declaring)["cross_module_private_refs"] == 1
     assert seams(declaring)["internal_private_refs"] == 0

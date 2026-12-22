@@ -156,7 +156,8 @@ _Marked = tuple[ast.AST, frozenset[str]]
 
 
 def _rebound(node: ast.AST) -> set[str]:
-    """Names *node* binds for what is inside it only: loop variables, lambda parameters."""
+    """Names *node* binds for what is inside it only: loop variables,
+    lambda parameters."""
     if isinstance(node, _Comprehension):
         targets = [n for g in node.generators for n in ast.walk(g.target)]
         return {n.id for n in targets if isinstance(n, ast.Name)}
@@ -180,7 +181,8 @@ def _read_outside(node: ast.AST) -> list[ast.AST]:
 
 
 def _scope_nodes(roots: list[ast.AST]) -> list[_Marked]:
-    """The nodes of one scope under *roots*: a nested function is listed, never entered."""
+    """The nodes of one scope under *roots*: a nested function is
+    listed, never entered."""
     found: list[_Marked] = []
     stack: list[_Marked] = [(root, frozenset()) for root in roots]
     outside: dict[int, frozenset[str]] = {}  # a part read with its enclosing names
@@ -203,7 +205,8 @@ def _head(expr: ast.expr) -> str | None:
 
 
 def _one(candidates: dict[str, set]) -> dict:
-    """Names with exactly one meaning; a name bound two ways in a scope means neither."""
+    """Names with exactly one meaning; a name bound two ways in a
+    scope means neither."""
     return {name: min(found) for name, found in candidates.items() if len(found) == 1}
 
 
@@ -241,7 +244,8 @@ class _Scan:
     def scope(self, node: ast.AST, outer: _Names) -> None:
         function = isinstance(node, _Function)
         # A signature is read where the function is defined: in ``def send(api:
-        # api.Remote)`` the annotation's ``api`` is the outer one, the body's the parameter.
+        # api.Remote)`` the annotation's ``api`` is the outer one,
+        # the body's the parameter.
         signature = [*node.decorator_list, node.args, node.returns] if function else []
         header = _scope_nodes([part for part in signature if part is not None])
         body = _scope_nodes(list(node.body) if function else list(ast.iter_child_nodes(node)))
@@ -270,7 +274,8 @@ class _Scan:
                 self.scope(child, names)
 
     def _imports(self, nodes: list[ast.AST]) -> tuple[dict[str, str], dict[str, str], set[str]]:
-        """This scope's module aliases and public symbols, and every name its imports bind.
+        """This scope's module aliases and public symbols,
+        and every name its imports bind.
 
         Import-level hits are counted here: a private name imported is a reach
         wherever the import statement sits.
@@ -337,7 +342,8 @@ class _Scan:
         return _one(found)
 
     def _attributes(self, marked: list[_Marked], names: _Names) -> None:
-        """Attribute-level hits: a module's private attribute, then an annotated instance's."""
+        """Attribute-level hits: a module's private attribute,
+        then an annotated instance's."""
         for node, rebound in marked:
             if not (isinstance(node, ast.Attribute) and _is_private(node.attr)):
                 continue
@@ -422,7 +428,8 @@ def split_by_declared_module(
 
 
 def declaration_errors(internal: set[str], declared: dict) -> list[str]:
-    """A ``[seams.modules]`` entry that names no source file is a typo, not an exemption."""
+    """A ``[seams.modules]`` entry that names no source file is a typo,
+    not an exemption."""
     if not isinstance(declared, dict):
         return []
     return [

@@ -77,7 +77,8 @@ def test_policy_configuration(metrics: dict) -> None:
 
 
 def test_declared_multi_file_modules_name_real_files(metrics: dict) -> None:
-    """A ``[seams.modules]`` entry that matches no file exempts nothing: fix the name."""
+    """A ``[seams.modules]`` entry that matches no file exempts
+    nothing: fix the name."""
     errors = metrics["seams"]["module_errors"]
     assert not errors, "\n".join(errors)
 

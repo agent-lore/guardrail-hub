@@ -85,7 +85,8 @@ def quality_evidence(provenance: dict) -> dict:
     ):
         result["outcomes"] = []
         result["error"] = (
-            "Outcome observations require intervention, measure, windows, reference and numeric before/after values"
+            "Outcome observations require intervention, measure, windows, reference "
+            + "and numeric before/after values"
         )
     configured = config.get("evidence_path")
     if not configured:

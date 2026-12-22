@@ -512,7 +512,8 @@ def test_the_replacement_policy_decides_what_blocks_once_the_key_is_deleted() ->
 
 
 def test_deleting_a_removed_invariant_is_a_decision_not_a_clean_up() -> None:
-    """A total that blocked is replaced by a per-entity rule that blocks only where its gate is on."""
+    """A total that blocked is replaced by a per-entity rule that blocks only
+    where its gate is on."""
 
     def head(architecture: dict) -> dict:
         new = snapshot(3)
@@ -532,7 +533,8 @@ def test_deleting_a_removed_invariant_is_a_decision_not_a_clean_up() -> None:
     assert "It was declared an invariant, so it blocked." in text
     assert "blocks only where enforce_new_edges is on (here enforce_new_edges is off)" in text
     assert "get an explicit decision first" in text
-    # Deleted as if it were a clean-up: the new dependency is reported and nothing blocks.
+    # Deleted as if it were a clean-up: the new dependency is reported
+    # and nothing blocks.
     deleted = report(base, head({}))
     assert [(e["target"], e["status"]) for e in deleted["edges"]] == [("Api -> Store", "new")]
     assert deleted["blocked"] == []
@@ -698,7 +700,10 @@ def test_a_split_that_resolves_a_finding_shows_where_the_code_went() -> None:
     assert relieved["target"] == "pkg.work"
     assert relieved["added"] == ["pkg._check", "pkg._check_one", "pkg._load"]
     assert "#### What this change adds" in text
-    assert "function_length went from 90 to 30, and 3 new functions are called only from it" in text
+    assert (
+        "function_length went from 90 to 30, and 3 new functions are called only " + "from it"
+        in text
+    )
     assert "the number moved and the design did not" in text
     assert "Longest parameter list among the 3 new functions: 7, on `pkg._check`." in text
     assert "Also new" not in text  # every helper is already named with its finding
@@ -734,8 +739,8 @@ def test_new_helpers_with_no_finding_behind_them_are_one_line() -> None:
     assert result["shape"]["relieved"] == []
     assert (
         "- New: 1 function with one caller (`pkg._step`); 1 function that only passes "
-        + "arguments on to another call (`pkg.Store.save`); 1 module imported by one other "
-        + "module (`pkg.extra`)."
+        + "arguments on to another call (`pkg.Store.save`); 1 module imported by "
+        + "one other module (`pkg.extra`)."
     ) in text
     assert "Imagine deleting" not in text
     assert "pkg.shared" not in text  # four importers: nothing to say
@@ -756,8 +761,8 @@ def test_a_module_split_into_one_only_it_imports_is_shown_with_its_finding() -> 
     assert result["shape"]["relieved"][0]["added"] == ["pkg.big_helpers"]
     text = render_report(result)
     assert (
-        "- `pkg.big`: module_lines went from 900 to 500, and 1 new module is imported only "
-        + "from it: `pkg.big_helpers`.\n"
+        "- `pkg.big`: module_lines went from 900 to 500, and 1 new module is "
+        + "imported only from it: `pkg.big_helpers`.\n"
     ) in text
     assert text.count("Imagine deleting each one") == 1  # said once, not per finding
 
@@ -874,7 +879,8 @@ def test_a_module_must_be_named_as_a_dotted_name_not_a_path() -> None:
             f"[seams.modules] rows: {wrong!r} is not a dotted module name "
             + "(write pkg.module, not a file path)"
         ], wrong
-    # Well formed but absent is not a policy error: the measurement reports it as a warning.
+    # Well formed but absent is not a policy error: the measurement
+    # reports it as a warning.
     assert policy_errors(_seams({"modules": {"rows": ["mini.core", "mini._missing"]}})) == []
 
 

@@ -10,8 +10,9 @@ lint:
 	uv run ruff check src/ tests/ scripts/
 	uv run ruff format --check src/ tests/ scripts/
 
+# scripts/ holds the kit's scripts: several repos type-check theirs, so the canon is checked here.
 typecheck:
-	uv run pyright src/ tests/
+	uv run pyright src/ tests/ scripts/
 
 test:
 	uv run pytest tests/ -q

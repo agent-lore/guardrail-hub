@@ -7,13 +7,15 @@ disagree. Neither is committed: see ``scripts/measure.py``.
 
 Determinism contract (what makes the CI drift gate meaningful):
 
-* everything derives from the working tree only — no timestamps or commit shas; analyzer/tool versions
+* everything derives from the working tree only — no timestamps or commit shas;
+  analyzer/tool versions
   identify the measurement rules;
 * every list is explicitly sorted before it reaches the dict;
 * ratios are rounded to two decimals.
 
 Budgets and policy classifications live in ``docs/architecture.toml``;
-``test_metrics_budgets.py`` enforces invariants and the PR report flags review thresholds.
+``test_metrics_budgets.py`` enforces invariants and the PR report
+flags review thresholds.
 """
 
 from __future__ import annotations

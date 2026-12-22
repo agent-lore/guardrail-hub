@@ -29,7 +29,7 @@ import hashlib
 import json
 import re
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -88,6 +88,7 @@ def record() -> list[str]:
 
 _TABLE = re.compile(r"^\s*\[\[?([^\]]*)\]")
 _KEY = re.compile(r"""^\s*["']?([A-Za-z0-9_-]+)["']?\s*=""")
+_COMMENT = re.compile(r"^([ \t]*)#")
 _OWNED = ("budgets", "policies")
 
 
@@ -120,6 +121,32 @@ def _without(data: dict[str, Any], doomed: set[str]) -> dict[str, Any]:
     }
 
 
+def _entries(text: str) -> Iterator[tuple[str, str, str]]:
+    """The file in pieces of (table, key, text): a line each, a key together with the rest of its comment.
+
+    ``limit = 9  # why`` followed by comment lines indented past the key is
+    one piece: those lines carry the comment on, and go when the key goes.
+    ``key`` is empty for any other line, and outside the tables the kit owns.
+    """
+    table, lines = "", text.splitlines(keepends=True)
+    index = 0
+    while index < len(lines):
+        piece = lines[index]
+        index += 1
+        header, key = _TABLE.match(piece), _KEY.match(piece)
+        if header:
+            table = re.sub(r"""[\s"']""", "", header.group(1))
+        name = key.group(1) if key and table in _OWNED else ""
+        indent = len(piece) - len(piece.lstrip())
+        while name and "#" in piece and index < len(lines):
+            comment = _COMMENT.match(lines[index])
+            if comment is None or len(comment.group(1)) <= indent:
+                break
+            piece += lines[index]
+            index += 1
+        yield table, name, piece
+
+
 def _drop_removed_budgets(migrated: Migrated) -> Migrated:
     """Delete the budget keys the kit removed from ``[budgets]`` and ``[policies]``.
 
@@ -132,19 +159,15 @@ def _drop_removed_budgets(migrated: Migrated) -> Migrated:
     removed = engine().REMOVED_BUDGETS
     policies, budgets = _table(migrated.data, "policies"), _table(migrated.data, "budgets")
     invariants = {key for key in removed if policies.get(key) == "invariant"}
-    table, kept, notes = "", [], list(migrated.notes)
-    for line in migrated.text.splitlines(keepends=True):
-        header, key = _TABLE.match(line), _KEY.match(line)
-        if header:
-            table = re.sub(r"""[\s"']""", "", header.group(1))
-        name = key.group(1) if key and table in _OWNED else ""
+    kept, notes = [], list(migrated.notes)
+    for table, name, piece in _entries(migrated.text):
         if name in removed and name not in invariants:
             notes.append(
                 f"[{table}] {name} deleted: the kit removed this budget, "
                 + f"[review] {removed[name]} judges it instead"
             )
             continue
-        kept.append(line)
+        kept.append(piece)
     # From the parsed file, so a key written inline or dotted is still said.
     undecided = [
         f"{name}: the kit removed this budget, and here it is an invariant. "
@@ -349,7 +372,8 @@ def apply(planned: Plan) -> None:
 
 _NEXT = """\
 Nothing was committed, pushed or run. In the repo:
-  1. run its formatter if it reformats kit files (the canonical files are 100 columns wide)
+  1. run its formatter and its import sorter over the kit files (`ruff format`, `ruff check
+     --select I --fix`): the canonical files are 100 columns wide and sorted for the hub
   2. make check, make diagrams, make metrics-diff CHECK=1
   3. review the diff, commit, open the pull request
 """

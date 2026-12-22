@@ -31,7 +31,7 @@ def _budget_table(metrics: dict[str, Any], budgets: dict[str, int]) -> list[str]
     lines = [
         "## Budgets",
         "",
-        "Only invariant budgets block generation; review/context thresholds are reported.",
+        "Only invariant budgets block generation; review/context thresholds are " + "reported.",
         "Accepted budgets from `docs/architecture.toml [budgets]`, enforced in CI by",
         "`tests/guardrail/test_metrics_budgets.py`. A budget is a ratchet: `held` at",
         "the measured count is where it belongs, and `slack` means the count fell and",
@@ -51,7 +51,9 @@ def _budget_table(metrics: dict[str, Any], budgets: dict[str, int]) -> list[str]
     for key in sorted(budgets):
         actual = actuals.get(key)
         lines.append(
-            f"| `{key}` | {'—' if actual is None else actual} | {budgets[key]} | {budget_state(actual, budgets[key])} | {policy_mode(metrics.get('review', {}), key)} |"
+            f"| `{key}` | {'—' if actual is None else actual} | {budgets[key]} | "
+            + f"{budget_state(actual, budgets[key])} | "
+            + f"{policy_mode(metrics.get('review', {}), key)} |"
         )
     return lines
 
@@ -64,8 +66,8 @@ def _component_table(metrics: dict[str, Any]) -> list[str]:
         "1 = unstable (depends on many, nothing depends on it).",
         "",
         "| Component | Modules | Lines | SLOC | Fan-in | Fan-out | Instability |"
-        " Max complexity | Functions > "
-        f"{COMPLEXITY_THRESHOLD} |",
+        + " Max complexity | Functions > "
+        + f"{COMPLEXITY_THRESHOLD} |",
         "|---|---:|---:|---:|---:|---:|---:|---|---:|",
     ]
     graph = metrics["graph"]["components"]
@@ -76,7 +78,8 @@ def _component_table(metrics: dict[str, Any]) -> list[str]:
         max_cx = f"{c['max_complexity']} (`{c['max_function']}`)" if c["max_function"] else "-"
         lines.append(
             f"| {comp} | {s['modules']} | {s['lines']} | {s['sloc']} | {g['fan_in']} |"
-            f" {g['fan_out']} | {g['instability']:.2f} | {max_cx} | {c['functions_over_10']} |"
+            + f" {g['fan_out']} | {g['instability']:.2f} | {max_cx} | "
+            + f"{c['functions_over_10']} |"
         )
     return lines
 
@@ -99,10 +102,11 @@ def _graph_section(metrics: dict[str, Any]) -> list[str]:
         "## Import graph",
         "",
         f"- Cross-component edges: **{g['cross_component_edges']}**"
-        f" ({g['cross_component_module_edges']} module-level)",
+        + f" ({g['cross_component_module_edges']} module-level)",
         f"- Component cycles: {cycles}",
         f"- Module cycles: {module_cycles}",
-        f"- Tier-skipping edges ({tiers[0]} → {tiers[-1]}): {g['tier_skipping_edges']} ({skips})",
+        f"- Tier-skipping edges ({tiers[0]} → {tiers[-1]}): "
+        + f"{g['tier_skipping_edges']} ({skips})",
         f"- Longest component dependency chain: {g['longest_component_chain']}",
     ]
 
@@ -113,7 +117,7 @@ def _size_section(metrics: dict[str, Any]) -> list[str]:
         "## Size",
         "",
         f"- Modules: **{s['total_modules']}**, lines: **{s['total_lines']}**,"
-        f" SLOC: **{s['total_sloc']}**",
+        + f" SLOC: **{s['total_sloc']}**",
         f"- Largest module: `{s['max_module']}` ({s['max_module_lines']} lines)",
         f"- Modules over {GOD_MODULE_LINES} lines: **{len(s['modules_over_800'])}**",
     ]
@@ -129,11 +133,12 @@ def _complexity_section(metrics: dict[str, Any]) -> list[str]:
         "## Complexity",
         "",
         f"- Functions: **{c['total_functions']}**, cyclomatic > {COMPLEXITY_THRESHOLD}:"
-        f" **{c['functions_over_10']}**",
+        + f" **{c['functions_over_10']}**",
         f"- Cyclomatic distribution: median **{c['median']}**, p90 **{c['p90']}**,"
-        f" max **{c['max']}**",
+        + f" max **{c['max']}**",
         f"- Function length (lines): median {fl['median']}, p90 {fl['p90']},"
-        + f" max {fl['max']}{longest}; over {FUNCTION_LENGTH_THRESHOLD}: **{fl['over_75']}**",
+        + f" max {fl['max']}{longest}; over {FUNCTION_LENGTH_THRESHOLD}: "
+        + f"**{fl['over_75']}**",
         "",
         "Top 10 most complex functions:",
         "",
@@ -168,8 +173,8 @@ def _seams_section(metrics: dict[str, Any]) -> list[str]:
     _seam_details(lines, s["cross_module_private_detail"])
     if s["internal_private_refs"] or s["module_errors"]:
         lines.append(
-            "- Private names shared inside a declared multi-file module (`[seams.modules]`),"
-            + f" not counted: **{s['internal_private_refs']}**"
+            "- Private names shared inside a declared multi-file module "
+            + f"(`[seams.modules]`), not counted: **{s['internal_private_refs']}**"
         )
         _seam_details(lines, s["internal_private_detail"])
         lines.extend(f"  - Declaration problem: {error}" for error in s["module_errors"])
@@ -189,9 +194,10 @@ def _shape_section(metrics: dict[str, Any]) -> list[str]:
     ]
     if LANGUAGE == "python":
         lines += [
-            f"- Functions with one caller in the source tree: **{s['single_caller_functions']}**"
-            + f" of {s['functions_judged']} whose callers can be seen",
-            f"- Functions that only forward their arguments: **{s['forwarding_functions']}**",
+            "- Functions with one caller in the source tree: "
+            + f"**{s['single_caller_functions']}** of {s['functions_judged']} whose "
+            + "callers can be seen",
+            "- Functions that only forward their arguments: " + f"**{s['forwarding_functions']}**",
             f"- Longest parameter list: **{s['max_parameters']}**"
             + f" (`{s['max_parameters_function']}`)",
         ]
@@ -218,15 +224,16 @@ def _summary_section(metrics: dict[str, Any]) -> list[str]:
     if has_domain:
         lines.append(
             f"- Domain models: **{d['models']}** ({d['associations']} associations,"
-            f" {d['models_without_docstrings']} without docstrings)"
+            + f" {d['models_without_docstrings']} without docstrings)"
         )
     if has_tools:
         lines.append(
-            f"- MCP tools: **{m['tools']}** ({m['tools_without_docstrings']} without docstrings)"
+            f"- MCP tools: **{m['tools']}** ({m['tools_without_docstrings']} "
+            + "without docstrings)"
         )
     lines.append(
         f"- Test-to-source line ratio: **{t['ratio']:.2f}**"
-        f" ({t['test_lines']} test lines / {t['src_lines']} source lines)"
+        + f" ({t['test_lines']} test lines / {t['src_lines']} source lines)"
     )
     return lines
 
@@ -241,14 +248,16 @@ def render_metrics_md(metrics: dict[str, Any], budgets: dict[str, int]) -> str:
             json.dumps(metrics.get("measurement", {}), indent=2, sort_keys=True),
             "```",
             "",
-            "Test/source ratio is a volume statistic, not test effectiveness; kit tooling is excluded.",
+            "Test/source ratio is a volume statistic, not test effectiveness; kit "
+            + "tooling is excluded.",
         ],
         _budget_table(metrics, budgets),
         [render_report(report(metrics, metrics))],
         [
             "## Quality evidence",
             "",
-            "Optional measurements are source-bound; missing or stale evidence is not a score.",
+            "Optional measurements are source-bound; missing or stale evidence is "
+            + "not a score.",
             "",
             "```json",
             json.dumps(metrics.get("quality", {}), indent=2, sort_keys=True),
