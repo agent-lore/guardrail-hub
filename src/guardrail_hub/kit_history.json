@@ -12,6 +12,7 @@
   "1a373ad86fe1c6f9",
   "24689edbaeb42395",
   "2e539bf0bd3d7edd",
+  "a0ecfb814eda00c8",
   "ab2685ed2413634e",
   "bb17dbc21fa55215",
   "c4cfa64dd712084d",
@@ -43,6 +44,7 @@
   "29eaa56015c2af99",
   "3feac2b006b7fbf6",
   "40c970a4220a1b64",
+  "436fcf65a2f19a12",
   "46078c454415edec",
   "5bf61b6ce5c89bb9",
   "7a87875054d28473",
@@ -51,6 +53,7 @@
   "90161a4c32f5cc24",
   "9a05793dd34ba09a",
   "a527fc95c6c6f368",
+  "bc15fc0e4087ea81",
   "cdef89775f2cd88b"
  ],
  "tests/guardrail/AGENTS.md": [
@@ -215,11 +218,13 @@
   "8c84c2fc8a664b26",
   "a984a287b0e20e0b",
   "a9b77a2519c25d07",
+  "b1629a8c9b482def",
   "b81ecf4b3dc05a0e",
   "c7fc04175c9be088",
   "ca7c37689193d4e7",
   "d1142bacfe242208",
   "d26db3c844ace7dd",
+  "e5a5ed1cb211bc60",
   "f0febfaad237c969"
  ]
 }

@@ -155,12 +155,12 @@ def _upgrade_one(name: str, root: Path, dry_run: bool) -> bool:
 
     try:
         planned = upgrade.plan(root)
-    except GuardrailHubError as exc:
+        write = not dry_run and not planned.blocked
+        if write:
+            upgrade.apply(planned)
+    except (GuardrailHubError, OSError) as exc:  # one repo's failure must not stop the fleet
         sys.stdout.write(f"{name}: {exc}\n")
         return True
-    write = not dry_run and not planned.blocked
-    if write:
-        upgrade.apply(planned)
     sys.stdout.write(upgrade.describe(name, planned, applied=write))
     return planned.blocked
 
