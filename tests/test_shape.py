@@ -324,6 +324,40 @@ def test_a_class_body_name_is_read_by_what_follows_it_and_never_inside_a_method(
     assert found["pkg.a.parse"]["callers"] == 4
 
 
+def test_a_class_field_that_is_only_annotated_binds_nothing() -> None:
+    def callers(field: str) -> int:
+        found = shapes(
+            {
+                "pkg.a": f"""
+                from collections.abc import Callable
+                from dataclasses import dataclass
+
+                def parse(x):
+                    return x
+
+                def run(x):
+                    return parse(x)
+
+                @dataclass
+                class Loader:
+                    {field}
+
+                    def load(self, x, parser=parse):
+                        return parser(x)
+
+                def local(x):
+                    parse: Callable  # in a function the annotation alone makes it a local
+                    return parse(x)
+                """
+            }
+        )
+        return found["pkg.a.parse"]["callers"]
+
+    # An annotation records a type and leaves the name unbound: the default is the module's parse.
+    assert callers("parse: Callable") == 2
+    assert callers("parse: Callable = str") == 1
+
+
 def test_a_method_named_above_in_its_class_is_the_one_a_default_means() -> None:
     found = shapes(
         {

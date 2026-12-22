@@ -104,15 +104,18 @@ def _assigned(node: ast.AST) -> set[str]:
     """Names one scope binds by assignment: targets of ``=``, ``for``, ``with``, ``except``, ``:=``.
 
     A comprehension's variable is not one of them: it is bound inside the
-    comprehension only.
+    comprehension only. Nor is a name that is only annotated (``parse:
+    Callable``), except in a function, where the annotation makes it a local.
     """
     nodes = list(_shallow(node))
-    looped = {id(n) for c in nodes if isinstance(c, ast.comprehension) for n in ast.walk(c.target)}
+    unbound = {id(n) for c in nodes if isinstance(c, ast.comprehension) for n in ast.walk(c.target)}
+    if not isinstance(node, _Function):
+        unbound |= {id(c.target) for c in nodes if isinstance(c, ast.AnnAssign) and not c.value}
     names: set[str] = set()
     elsewhere: set[str] = set()
     for child in nodes:
         if isinstance(child, ast.Name) and not isinstance(child.ctx, ast.Load):
-            if id(child) not in looped:
+            if id(child) not in unbound:
                 names.add(child.id)
         elif isinstance(child, ast.ExceptHandler) and child.name:
             names.add(child.name)
