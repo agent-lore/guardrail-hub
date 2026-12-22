@@ -14,8 +14,9 @@ version. Three rules keep it safe to run across a fleet:
   repo's code: the report names the checks to run there.
 
 It writes only regular files in place, in a working copy whose state git
-already holds: a path with an uncommitted change (a deletion included), one
-reached through a symbolic link, or one something else occupies is refused.
+already holds: a path with an uncommitted change (a deletion, an untracked or
+an ignored file included), one reached through a symbolic link, or one
+something else occupies is refused.
 
 ``kit_history.json`` is the record of canonical states: for each kit file,
 the digest of every content it has had on this repo's mainline.
@@ -104,12 +105,9 @@ class Migrated:
     undecided: tuple[str, ...] = ()
 
 
-def _invariants(data: dict[str, Any]) -> set[str]:
-    """The keys ``[policies]`` declares invariant."""
-    policies = data.get("policies", {})
-    if not isinstance(policies, dict):
-        return set()
-    return {key for key, mode in policies.items() if mode == "invariant"}
+def _table(data: dict[str, Any], name: str) -> dict[str, Any]:
+    found = data.get(name, {})
+    return found if isinstance(found, dict) else {}
 
 
 def _without(data: dict[str, Any], doomed: set[str]) -> dict[str, Any]:
@@ -131,31 +129,32 @@ def _drop_removed_budgets(migrated: Migrated) -> Migrated:
     one: that is a decision for a person, and the repo's own checks keep
     saying so until it is made.
     """
-    removed, invariants = engine().REMOVED_BUDGETS, _invariants(migrated.data)
-    table, kept = "", []
-    notes, undecided = list(migrated.notes), list(migrated.undecided)
+    removed = engine().REMOVED_BUDGETS
+    policies, budgets = _table(migrated.data, "policies"), _table(migrated.data, "budgets")
+    invariants = {key for key in removed if policies.get(key) == "invariant"}
+    table, kept, notes = "", [], list(migrated.notes)
     for line in migrated.text.splitlines(keepends=True):
         header, key = _TABLE.match(line), _KEY.match(line)
         if header:
             table = re.sub(r"""[\s"']""", "", header.group(1))
         name = key.group(1) if key and table in _OWNED else ""
-        if name in removed and name in invariants:
-            if table == "budgets":
-                undecided.append(
-                    f"{name}: the kit removed this budget, and here it is an invariant. "
-                    + f"The rule for each {removed[name]} that replaces it may not block "
-                    + "here, so deleting it may change what blocks. Left as it is: the "
-                    + "report in the repo says what the replacement does here."
-                )
-        elif name in removed:
+        if name in removed and name not in invariants:
             notes.append(
                 f"[{table}] {name} deleted: the kit removed this budget, "
                 + f"[review] {removed[name]} judges it instead"
             )
             continue
         kept.append(line)
+    # From the parsed file, so a key written inline or dotted is still said.
+    undecided = [
+        f"{name}: the kit removed this budget, and here it is an invariant. "
+        + f"The rule for each {removed[name]} that replaces it may not block "
+        + "here, so deleting it may change what blocks. Left as it is: the "
+        + "report in the repo says what the replacement does here."
+        for name in sorted(invariants & budgets.keys())
+    ]
     intended = _without(migrated.data, set(removed) - invariants)
-    return Migrated("".join(kept), intended, tuple(notes), tuple(undecided))
+    return Migrated("".join(kept), intended, tuple(notes), (*migrated.undecided, *undecided))
 
 
 # Each step takes the file as it stands and returns it changed, with one line
@@ -163,8 +162,8 @@ def _drop_removed_budgets(migrated: Migrated) -> Migrated:
 MIGRATIONS: tuple[Callable[[Migrated], Migrated], ...] = (_drop_removed_budgets,)
 
 
-def migrate(text: str) -> Migrated:
-    """``architecture.toml`` brought to what the canonical kit accepts.
+def migrate(raw: bytes) -> Migrated:
+    """``architecture.toml``, as the bytes on disk, brought to what the canonical kit accepts.
 
     The edit is made on the text, so comments and order survive, and is then
     checked against the change it was meant to make: the result must parse to
@@ -173,8 +172,9 @@ def migrate(text: str) -> Migrated:
     refused, never written with something else missing.
     """
     try:
+        text = raw.decode("utf-8")
         migrated = Migrated(text, tomllib.loads(text))
-    except tomllib.TOMLDecodeError as exc:
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
         raise KitError(f"{ARCHITECTURE_TOML} is not valid TOML; fix it first: {exc}") from exc
     for step in MIGRATIONS:
         migrated = step(migrated)
@@ -229,11 +229,11 @@ class Plan:
 
 def _state(kit_file: KitFile, found: Path) -> str:
     """``same``, ``behind`` (an earlier canonical state) or ``modified``."""
-    content = found.read_text(encoding="utf-8")
     try:
+        content = found.read_text(encoding="utf-8")
         if digest(kit_file.path, content) == digest(kit_file.path, kit_file.source()):
             return "same"
-    except SyntaxError:
+    except (SyntaxError, UnicodeDecodeError):
         return "modified"
     return "behind" if _known(kit_file, content) else "modified"
 
@@ -278,8 +278,8 @@ def plan(root: Path) -> Plan:
             states["missing"].append(kit_file.path)
         else:
             states[_state(kit_file, found)].append(found.relative_to(root).as_posix())
-    text = config.read_text(encoding="utf-8")
-    migrated = migrate(text)
+    raw = config.read_bytes()
+    migrated = migrate(raw)
     drafted = Plan(
         root=root,
         installed=installed,
@@ -288,7 +288,7 @@ def plan(root: Path) -> Plan:
         add=tuple(states["missing"]),
         modified=tuple(states["modified"]),
         config_notes=migrated.notes,
-        config_text=migrated.text if migrated.text != text else None,
+        config_text=migrated.text if migrated.text.encode("utf-8") != raw else None,
         undecided=migrated.undecided,
     )
     # Every path, present or not: git reports a deleted file and ignores one that is new.
@@ -368,7 +368,10 @@ def describe(name: str, planned: Plan, *, applied: bool) -> str:
         lines += _listed(
             "REFUSED, uncommitted changes in files the upgrade writes", planned.uncommitted
         )
-        lines.append("  Commit or stash them first, so the upgrade is its own reviewable diff.")
+        lines.append(
+            "  Commit, stash or move them aside first, so the upgrade is its own reviewable "
+            + "diff. An untracked or ignored file counts: git holds no copy of it."
+        )
     if applied:
         lines += ["", _NEXT.rstrip()]
     return "\n".join(lines) + "\n"

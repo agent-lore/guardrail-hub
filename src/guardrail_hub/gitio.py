@@ -90,10 +90,16 @@ def is_dirty(repo: Path) -> bool:
 
 
 def uncommitted(repo: Path, paths: Sequence[str]) -> list[str]:
-    """The entries of ``git status`` under ``paths`` (relative to ``repo``): changed or untracked."""
+    """The entries of ``git status`` under ``paths`` (relative to ``repo``).
+
+    Changed, deleted, untracked and ignored alike: git holds no copy of an
+    untracked or ignored file, so both are asked for by name, whatever the
+    repo's own ``status.showUntrackedFiles`` says.
+    """
     if not paths:
         return []
-    out = _git(repo, "status", "--porcelain", "--end-of-options", "--", *paths)
+    shown = ("--untracked-files=all", "--ignored")
+    out = _git(repo, "status", "--porcelain", *shown, "--end-of-options", "--", *paths)
     return sorted(line[3:] for line in out.splitlines() if line.strip())
 
 
