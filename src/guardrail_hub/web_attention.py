@@ -49,20 +49,33 @@ _RATCHET_TITLES = {
     findings.PRIVATE_REACH: "Decide the interface of {target}: other modules use its private names",
     findings.TESTS_PRIVATE_IMPORT: "Test {target} through its interface: tests import its private names",
 }
-_NO_EXCEPTION = (
-    " No exception file accepts this: `[budgets] {budget}` holds the count. Lower it in the "
-    + "pull request that removes one, and never raise it to make room."
+_NO_EXCEPTION = " No exception file accepts this."
+_BUDGET_HOLDS = (
+    " `[budgets] {key} = {limit}` holds the repo-wide count. When a change removes one, "
+    + "measure again: if the count is lower, lower the budget to it in the same pull request. "
+    + "Never raise it to make room."
+)
+_NO_BUDGET = (
+    " This repo declares no `[budgets] {key}`, so nothing holds the count: a pull request "
+    + "can add another without a check failing."
+)
+# The members of a cycle all reach each other, so one group can hold several loops.
+_MAY_OVERLAP = (
+    " Each import among the members is a candidate, not a guarantee: the group can hold "
+    + "more than one loop, and removing one import may leave a smaller cycle among the rest."
 )
 _RATCHET_QUESTIONS = {
     findings.COMPONENT_CYCLE: (
         "**Question:** which dependency in this cycle should not exist? Break it there: invert "
         + "the import, move what both sides need below them, or merge components that are one "
         + "thing. If the cycle is to stay for now, record why."
+        + _MAY_OVERLAP
     ),
     findings.MODULE_CYCLE: (
         "**Question:** which import in this cycle should not exist? Break it there: invert it, "
         + "move what both modules need into a third, or merge modules that only make sense "
         + "together. An import inside a function hides a cycle without breaking it."
+        + _MAY_OVERLAP
     ),
     findings.PRIVATE_REACH: (
         "**Question:** what is this module's interface? Other modules already use the private "
@@ -217,8 +230,13 @@ def _review_question(review: ExceptionReview) -> str:
 def _finding_question(finding: Finding) -> str:
     """What to decide about a finding with no exception decision pending."""
     if finding.metric in _RATCHET_QUESTIONS:
-        budget = findings.RATCHETS[finding.metric]
-        return _RATCHET_QUESTIONS[finding.metric] + _NO_EXCEPTION.format(budget=budget)
+        key = findings.RATCHETS[finding.metric]
+        held = _NO_BUDGET if finding.budget is None else _BUDGET_HOLDS
+        return (
+            _RATCHET_QUESTIONS[finding.metric]
+            + _NO_EXCEPTION
+            + held.format(key=key, limit=finding.budget)
+        )
     if finding.policy == "invariant":
         return (
             f"**Question:** this is an invariant ({finding.metric}), which no exception can "
@@ -370,7 +388,9 @@ async def _decisions(deps: _Deps, repo: str, days: int) -> tuple[dict[str, Decis
         recorded = await deps.lithos.decisions()
     except LithosError as exc:
         return {}, str(exc)
-    decided_on = {key: triage.Recorded(d.resolved_at, d.value) for key, d in recorded.items()}
+    decided_on = {
+        key: triage.Recorded(d.resolved_at, d.value, d.about) for key, d in recorded.items()
+    }
     name = repo if deps.store.entry(repo) is not None else None
     rows, _ = await asyncio.to_thread(deps.store.fleet_findings, name, days)
     return {f.key: recorded[f.key] for f in rows if triage.settled(f, decided_on)}, ""

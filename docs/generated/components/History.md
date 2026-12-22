@@ -14,7 +14,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 | `guardrail_hub.archmap` | XS | 1 | 1 |
 | `guardrail_hub.budget_ledger` | S | 0 | 4 |
 | `guardrail_hub.coupling` | XS | 0 | 1 |
-| `guardrail_hub.findings` | M | 7 | 11 |
+| `guardrail_hub.findings` | M | 7 | 13 |
 | `guardrail_hub.history` | S | 0 | 9 |
 | `guardrail_hub.hotspots` | S | 0 | 2 |
 | `guardrail_hub.measure` | M | 0 | 4 |
@@ -42,6 +42,8 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 - class `ExceptionReview` — An accepted exception that needs a decision, and why.
 - class `FleetHotspot`
 - class `AttentionBoard` — Everything the Attention page shows for one window.
+- def `one_question` — Whether one task can decide a finding of each metric.
+- def `metric_of` — The metric in a finding's fleet key (``repo|metric|target``); "" when it is not one.
 - def `cycle_members` — The components or modules of a cycle finding's target.
 - def `build_history` — Walk the mainline once (oldest first); None when nothing is measured yet.
 - def `score` — Rank: how far over, times how busy the code is, times how recent.

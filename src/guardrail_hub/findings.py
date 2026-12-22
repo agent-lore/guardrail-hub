@@ -97,6 +97,9 @@ class Finding:
     # nothing: a rise there cannot be seen, so with no ``grew_at`` it can vouch
     # for "has not grown" only from here on.
     history_from: datetime.datetime | None = None
+    # For what a ratchet counts: the repo-wide count its ``[budgets]`` key
+    # declares. None for any other finding, and where the repo declares none.
+    budget: int | None = None
 
     @property
     def key(self) -> str:
@@ -171,6 +174,28 @@ _REACHES = {
     TESTS_PRIVATE_IMPORT: "tests_private_reaches",
 }
 CYCLE_JOIN = " + "
+
+
+def one_question(metric: str, other: str) -> bool:
+    """Whether one task can decide a finding of each metric.
+
+    A size finding ends in a refactor or an exception file. What a ratchet
+    counts takes no exception, so an outcome for one cannot hold for the other.
+    """
+    return (metric in RATCHETS) == (other in RATCHETS)
+
+
+def metric_of(key: str) -> str:
+    """The metric in a finding's fleet key (``repo|metric|target``); "" when it is not one."""
+    parts = key.split("|", 2)
+    return parts[1] if len(parts) == 3 else ""
+
+
+def _budget(tip: Mapping[str, Any], metric: str) -> int | None:
+    """The count the repo's ``[budgets]`` declares for a ratchet metric (None: it declares none)."""
+    declared = (tip.get("review") or {}).get("budgets") or {}
+    limit = declared.get(RATCHETS.get(metric, "")) if isinstance(declared, Mapping) else None
+    return limit if isinstance(limit, int) and not isinstance(limit, bool) else None
 
 
 def cycle_members(target: str) -> list[str]:
@@ -428,6 +453,7 @@ def _finding(ctx: _Context, identity: Identity, status: Status, since: int) -> F
         review=str(exc.get("review", "")),
         grew_at=_grew_at(ctx.history, series),
         history_from=_committed_at(ctx.history, 0),
+        budget=_budget(tip, metric),
     )
 
 

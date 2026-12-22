@@ -70,7 +70,9 @@ class LithosView:
 
     def decided_on(self) -> dict[str, triage.Recorded]:
         """Each finding's newest recorded decision (empty when Lithos is unknown)."""
-        return {key: triage.Recorded(d.resolved_at, d.value) for key, d in self.decided.items()}
+        return {
+            key: triage.Recorded(d.resolved_at, d.value, d.about) for key, d in self.decided.items()
+        }
 
     def decision_state(self, finding: Finding) -> triage.DecisionState | None:
         """Whether a recorded decision still covers the finding (None: Lithos is unknown)."""
@@ -412,7 +414,12 @@ def _component_cycle(tip: Mapping[str, Any], members: list[str]) -> Payload:
 
 
 def cycle_evidence(tip: Mapping[str, Any], finding: Finding) -> Payload:
-    """A cycle's members and the imports that tie them: breaking one breaks the cycle."""
+    """A cycle's members and the imports among them.
+
+    The members all reach each other, so the group can hold several loops:
+    each import is a candidate to break, and removing one may leave a smaller
+    cycle among the rest.
+    """
     shape = _module_cycle if finding.metric == findings.MODULE_CYCLE else _component_cycle
     return shape(tip, findings.cycle_members(finding.target))
 

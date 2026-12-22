@@ -60,6 +60,7 @@ classDiagram
     +review str
     +grew_at datetime.datetime | None
     +history_from datetime.datetime | None
+    +budget int | None
   }
   class FindingHistory {
     +repo str
@@ -77,6 +78,7 @@ classDiagram
   class Recorded {
     +at str
     +value int | None
+    +about str
   }
   class RepoSummary {
     +new int

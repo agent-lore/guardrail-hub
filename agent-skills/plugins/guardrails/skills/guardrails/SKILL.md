@@ -73,7 +73,7 @@ Unless you were told to act on your own judgment, present your decisions as a ba
 
 ### 5. Claim the work
 
-If the repo has a Lithos project, call `get_finding(repo, metric, target)` for the cluster's `worst` finding. It returns a `task_draft` that covers every finding in the file still waiting for a decision (`metadata.guardrail_covers`): one file, one task, one decision. File it unchanged with your agent id, then claim it:
+If the repo has a Lithos project, call `get_finding(repo, metric, target)` for the cluster's `worst` finding. It returns a `task_draft` that covers every finding in the file that still waits for a decision and takes the same kind of answer (`metadata.guardrail_covers`): usually one file, one task, one decision. The exception is a file with both size findings and private reaches. Those are two questions, the draft's description says how many findings it leaves out, and they need a task of their own. File it unchanged with your agent id, then claim it:
 
 ```
 lithos_task_create(**task_draft, agent="<your-id>")
@@ -89,7 +89,7 @@ The draft's tags, `metadata.guardrail_finding` and `metadata.guardrail_covers` a
 - **Policy**: write up the kind of code, the places it occurs, and what the metric should do instead. Change nothing in `tests/guardrail/` or `[review]`.
 - **Leave**: go to step 7.
 
-A cycle (`component_cycle`, `module_cycle`) or a private reach (`private_reach`, `tests_private_import`) is what a `[budgets]` ratchet counts, and **no exception file accepts one**. The outcomes are refactor (break the cycle, settle the interface, test through it) or leave, with the reason recorded in the task. In the pull request that removes one, lower the budget to the new count. See "Cycles and private reaches" in `references/decision-rubric.md`.
+A cycle (`component_cycle`, `module_cycle`) or a private reach (`private_reach`, `tests_private_import`) is what a `[budgets]` ratchet counts, and **no exception file accepts one**. The outcomes are refactor (break the cycle, settle the interface, test through it) or leave, with the reason recorded in the task, never in the task for the same file's size findings. The imports `get_cluster` lists for a cycle are candidates: removing one may leave a smaller cycle. Measure again after the change, and lower the budget only when the count is lower. See "Cycles and private reaches" in `references/decision-rubric.md`.
 
 Before pushing, in the repo:
 
@@ -124,7 +124,7 @@ revisit: <what would change this decision>
 """)
 ```
 
-Afterwards the cluster should be gone from `work_queue`. If it is still there, `undecided_findings` says how many findings your task did not cover and `worst` names the first of them: `get_cluster` shows `decision_state` per finding. `grew` means the history shows the finding rising, or coming back, after the task was completed. `unverified` means the hub's history starts after an older decision and the finding no longer measures what that task recorded, so it cannot tell whether the code grew before the decision or after it: read the code and record the decision again.
+Afterwards the cluster should be gone from `work_queue`. If it is still there, `undecided_findings` says how many findings your task did not cover and `worst` names the first of them: `get_cluster` shows `decision_state` per finding. `inapplicable` means the task was filed for a finding that asks a different question (a size finding's task covering a private reach, or the reverse): decide that finding in a task of its own. `grew` means the history shows the finding rising, or coming back, after the task was completed. `unverified` means the hub's history starts after an older decision and the finding no longer measures what that task recorded, so it cannot tell whether the code grew before the decision or after it: read the code and record the decision again.
 
 For a **leave**, file the task and complete it straight away. Without Lithos, the decision lives in the pull request or the exception file; tell the user a "leave" was not recorded anywhere.
 

@@ -76,6 +76,8 @@ class Decision:
     # What the task says the finding measured: at the draft, unless corrected
     # when the task was completed (None: not recorded).
     value: int | None = None
+    # The finding the task was filed for: this one, or another in the same file.
+    about: str = ""
 
 
 class LithosTasks(Protocol):
@@ -181,6 +183,7 @@ def finding_decisions(payload: Mapping[str, Any]) -> dict[str, Decision]:
             outcome=str(task.get("outcome") or "")[:MAX_OUTCOME],
             resolved_at=str(task.get("resolved_at") or ""),
             value=_baseline(task, key),
+            about=str(task["metadata"].get(FINDING_KEY) or ""),
         )
         if key not in found or decision.resolved_at > found[key].resolved_at:
             found[key] = decision

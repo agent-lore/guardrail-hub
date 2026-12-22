@@ -26,13 +26,22 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from guardrail_hub.findings import CYCLE_JOIN, CYCLES, Finding, Status
+from guardrail_hub.findings import (
+    COMPONENT_CYCLE,
+    CYCLE_JOIN,
+    CYCLES,
+    Finding,
+    Status,
+    metric_of,
+    one_question,
+)
 
 # A standing finding within 25% of its threshold is below the triage floor.
 MARGINAL_OVER = 1.25
 # The cluster that holds a repo's new cross-component dependencies.
 DEPENDENCIES = "dependencies"
-# What a cycle's cluster id starts with: "cycle:Common+Config".
+# What a cycle's cluster id starts with, before its kind and its members:
+# "cycle:components:Common+Config", "cycle:modules:pkg.a+pkg.b".
 CYCLE = "cycle:"
 
 # act: something here is worth a decision. watch: every undecided open finding
@@ -43,7 +52,8 @@ Band = Literal["act", "watch", "decided", "accepted"]
 # none: nobody recorded a decision. stands: one was, and the finding has not
 # grown since. grew: the history shows it rising after the decision. unverified:
 # the hub cannot tell, because the history it keeps starts after the decision.
-DecisionState = Literal["none", "stands", "grew", "unverified"]
+# inapplicable: the task was filed for a finding that asks a different question.
+DecisionState = Literal["none", "stands", "grew", "unverified", "inapplicable"]
 
 
 @dataclass(frozen=True)
@@ -54,10 +64,13 @@ class Recorded:
     offset is read as UTC). ``value`` is what the task says the finding
     measured: filled in when the task was drafted, so it describes the code
     before a refactor unless whoever completed the task corrected it.
+    ``about`` is the key of the finding the task was filed for, which may be
+    another one in the same file (empty: not known, taken to be this one).
     """
 
     at: str
     value: int | None = None
+    about: str = ""
 
 
 _STATUS_ORDER: dict[Status, int] = {"new": 0, "worsened": 1, "standing": 2}
@@ -114,10 +127,18 @@ def decision_state(finding: Finding, decided: Mapping[str, Recorded]) -> Decisio
     standing and not grown: a finding decided at 14 that has measured 20 for
     longer than the history is kept must not look decided, and one that rose
     to 20 before it was decided must not look grown.
+
+    A task decides only findings that take the same kind of answer as the one
+    it was filed for (``findings.one_question``). Accepting a function's
+    complexity with an exception file says nothing about who uses the
+    module's private names, however the task lists its findings, so for those
+    the decision is ``inapplicable``.
     """
     recorded = decided.get(finding.key)
     if recorded is None:
         return "none"
+    if recorded.about and not one_question(finding.metric, metric_of(recorded.about)):
+        return "inapplicable"
     measured = _measured(finding, _instant(recorded.at))
     if measured is not None:
         return measured
@@ -192,7 +213,8 @@ class Cluster:
 
 def _cluster_id(finding: Finding) -> str:
     if finding.metric in CYCLES:
-        return CYCLE + finding.target.replace(CYCLE_JOIN, "+")
+        kind = "components:" if finding.metric == COMPONENT_CYCLE else "modules:"
+        return CYCLE + kind + finding.target.replace(CYCLE_JOIN, "+")
     return finding.path or finding.module or DEPENDENCIES
 
 
