@@ -134,6 +134,30 @@ def test_a_repos_new_dependencies_are_one_cluster() -> None:
     assert sorted(cluster.targets) == ["Api -> Cache", "Api -> Store"]
 
 
+def test_a_reach_joins_the_file_it_reaches_into_and_a_cycle_stands_alone() -> None:
+    def ratchet(metric: str, target: str, path: str = "", module: str = "") -> Finding:
+        return _finding(
+            metric=metric, target=target, path=path, module=module, value=2, threshold=None
+        )
+
+    rows = [
+        _finding(score=3.0),
+        ratchet("private_reach", "pkg.mod", "src/pkg/mod.py", "pkg.mod"),
+        ratchet("tests_private_import", "pkg.mod", "src/pkg/mod.py", "pkg.mod"),
+        ratchet("module_cycle", "pkg.a + pkg.b"),
+        ratchet("component_cycle", "Api + Core"),
+    ]
+
+    clusters = {c.id: c for c in cluster_findings(rows)}
+
+    # Too big, reached into from source and from tests: one question about one file.
+    assert sorted(clusters) == ["cycle:Api+Core", "cycle:pkg.a+pkg.b", "src/pkg/mod.py"]
+    assert len(clusters["src/pkg/mod.py"].findings) == 3
+    # Standing, and with no threshold to be barely over: always worth a decision.
+    assert {c.band for c in clusters.values()} == {"act"}
+    assert not any(marginal(f) for f in rows[1:])
+
+
 def test_clusters_rank_by_score_across_repos_and_never_merge_them() -> None:
     rows = [
         _finding(repo="a", score=3.0),

@@ -248,11 +248,13 @@ def test_seams_metrics_zeroed_for_non_python(monkeypatch: pytest.MonkeyPatch) ->
     assert pa.seams_metrics() == {
         "cross_module_private_refs": 0,
         "cross_module_private_detail": [],
+        "cross_module_private_reaches": [],
         "internal_private_refs": 0,
         "internal_private_detail": [],
         "module_errors": [],
         "tests_private_imports": 0,
         "tests_private_detail": [],
+        "tests_private_reaches": [],
     }
 
 

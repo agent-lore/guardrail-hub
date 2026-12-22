@@ -6,7 +6,7 @@ description: |
 
 # Guardrails
 
-The guardrail kit measures each repo's structure: function length and complexity, module size, and dependencies between components. A number over its threshold is a **finding**. A finding is a prompt for a design review, not a defect, and passing the metrics is not evidence of a good change.
+The guardrail kit measures each repo's structure: function length and complexity, module size, dependencies between components, import cycles, and private names used from outside their module. A number over its threshold is a **finding**; so is each cycle, and each module that others reach into. A finding is a prompt for a design review, not a defect, and passing the metrics is not evidence of a good change.
 
 Your job is the judgment call the number cannot make: would changing this code make it easier to understand and change, or only make the number smaller?
 
@@ -48,7 +48,7 @@ Without the hub, in the repo: `make metrics-diff` shows what your branch changes
 
 ### 2. Take one cluster
 
-`work_queue(repo="<name>")` ranks **clusters**: every finding in one file, or every new dependency in one repo. One cluster is one read of the code and one decision. Take from the top. To read further down, pass `next_after` back as `after`: it marks a place in the ranking, so a decision recorded while you page does not make you skip a file.
+`work_queue(repo="<name>")` ranks **clusters**: every finding in one file, every new dependency in one repo, or one import cycle. One cluster is one read of the code and one decision. Take from the top. To read further down, pass `next_after` back as `after`: it marks a place in the ranking, so a decision recorded while you page does not make you skip a file.
 
 Skip a cluster when `open_tasks` is above zero and someone else holds the task. When `prior_decisions` is above zero, read the decision first (step 3) and only decide again if its `revisit` condition has come true.
 
@@ -88,6 +88,8 @@ The draft's tags, `metadata.guardrail_finding` and `metadata.guardrail_covers` a
 - **Accept**: `references/exceptions.md` (the file, the limit, the review trigger).
 - **Policy**: write up the kind of code, the places it occurs, and what the metric should do instead. Change nothing in `tests/guardrail/` or `[review]`.
 - **Leave**: go to step 7.
+
+A cycle (`component_cycle`, `module_cycle`) or a private reach (`private_reach`, `tests_private_import`) is what a `[budgets]` ratchet counts, and **no exception file accepts one**. The outcomes are refactor (break the cycle, settle the interface, test through it) or leave, with the reason recorded in the task. In the pull request that removes one, lower the budget to the new count. See "Cycles and private reaches" in `references/decision-rubric.md`.
 
 Before pushing, in the repo:
 

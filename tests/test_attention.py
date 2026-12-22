@@ -585,6 +585,29 @@ def test_a_context_finding_is_informational_not_an_invariant() -> None:
     assert "invariant" not in text and "architecture-exceptions" not in text
 
 
+def test_a_ratchet_finding_asks_for_a_change_or_a_reason_never_for_an_exception() -> None:
+    def text(metric: str, target: str) -> tuple[str, str]:
+        finding = _finding(metric=metric, target=target, threshold=None, policy="invariant")
+        made = draft(ENTRY, finding, None, "http://hub/")
+        return made.title, made.description
+
+    title, cycle = text("component_cycle", "Api + Core")
+    assert title == "r: Break the component cycle Api + Core"
+    assert "which dependency in this cycle should not exist" in cycle
+    title, reach = text("private_reach", "pkg.store")
+    assert title == "r: Decide the interface of pkg.store: other modules use its private names"
+    assert "Never rename a name public only to move the count" in reach
+    title, tests = text("tests_private_import", "pkg.store")
+    assert title == "r: Test pkg.store through its interface: tests import its private names"
+    for described, budget in (
+        (cycle, "component_cycles"),
+        (reach, "cross_module_private_refs"),
+        (tests, "tests_private_imports"),
+    ):
+        assert f"`[budgets] {budget}` holds the count" in described
+        assert "docs/architecture-exceptions" not in described
+
+
 def test_an_accepted_dependency_asks_whether_the_decision_holds_not_for_a_second_exception() -> (
     None
 ):

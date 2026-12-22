@@ -36,7 +36,7 @@ Ranked clusters. For the next page pass `next_after` back as `after`, until it i
 
 | Field | Meaning |
 |---|---|
-| `cluster` | the id to pass to `get_cluster`: a file path, or `dependencies` |
+| `cluster` | the id to pass to `get_cluster`: a file path, `dependencies`, or `cycle:` and the cycle's members |
 | `band` | `act` (worth a decision); `watch` (every undecided open finding is marginal; only listed with `include_watch`); `decided` (every open finding has a recorded decision and none has grown since; only listed with `include_decided`) |
 | `status` | the most urgent of its open findings: `new`, `worsened`, `standing` |
 | `score` | rank: how far over, times how busy the code is, times how recent |
@@ -64,9 +64,13 @@ The evidence for one decision.
 
 For the `dependencies` cluster, `dependencies[]` replaces `module`, `hotspot` and `co_changes`: each new edge with the imports behind it.
 
+- `module.private_reaches`: who uses the module's private names. `from_source[]` and `from_tests[]`, each `from` (the importing module or test file), `name` and `count`. The `private_reach` and `tests_private_import` findings are these, one finding per module reached into. `null` where the language is not measured for it (C++), which is not the same as nobody reaching in.
+
+For a `cycle:` cluster, `cycle` replaces `module`, `hotspot` and `co_changes`: `kind` (`components` or `modules`), `members`, and `dependencies[]` with the `imports` among the members (for modules also `paths`). Breaking any one of those imports breaks the cycle.
+
 ## list_findings(repo="", metric="", status="", path_prefix="", include_accepted=False, days=30, limit=20, offset=0)
 
-Compact rows (no trend). `metric` is `function_complexity`, `function_length`, `module_lines` or `component_edge`. `marginal` marks a standing finding within 25% of its threshold. For deciding what to do, prefer `work_queue`.
+Compact rows (no trend). `metric` is `function_complexity`, `function_length`, `module_lines`, `component_edge`, `component_cycle`, `module_cycle`, `private_reach` or `tests_private_import`. The last four have no threshold (`threshold` is null, `value` is the cycle's size or the number of reaches). `marginal` marks a standing finding within 25% of its threshold. For deciding what to do, prefer `work_queue`.
 
 ## get_finding(repo, metric, target, days=30)
 

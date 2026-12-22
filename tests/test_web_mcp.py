@@ -248,6 +248,68 @@ async def test_the_dependencies_cluster_names_the_imports_behind_each_edge(hub: 
     assert "module" not in cluster
 
 
+async def test_what_a_ratchet_counts_is_in_the_queue_with_the_evidence_to_decide_it(
+    hub: Hub,
+) -> None:
+    commit_files(
+        hub.repo,
+        {
+            # core imports api back (a cycle), and api and a test use core's private name.
+            CORE: "def double(x: int) -> int:\n    from mini.api import handle\n\n"
+            + "    return handle(x)\n\n\ndef _twice(x: int) -> int:\n    return 2 * x\n",
+            "src/mini/api.py": "from mini.core import _twice, double\n\n\n"
+            + "def handle(x: int) -> int:\n    return double(_twice(x))\n",
+            "tests/test_core.py": "from mini.core import _twice\n\n\n"
+            + "def test_twice() -> None:\n    assert _twice(1) == 2\n",
+        },
+        "a cycle and two private reaches",
+    )
+    hub.store.backfill()
+
+    queue = await hub.tools.work_queue()
+    by_id = {c["cluster"]: c for c in queue["clusters"]}
+    cycle = await hub.tools.get_cluster("mini", "cycle:mini.api+mini.core")
+    core = await hub.tools.get_cluster("mini", CORE)
+
+    assert {"cycle:Api+Core", "cycle:mini.api+mini.core", CORE} <= set(by_id)
+    assert by_id["cycle:mini.api+mini.core"]["worst"] == {
+        "metric": "module_cycle",
+        "target": "mini.api + mini.core",
+        "value": 2,
+        "threshold": None,
+        "over": 1.0,
+    }
+    # The imports that tie the cycle: breaking either one breaks it.
+    assert cycle["cycle"] == {
+        "kind": "modules",
+        "members": ["mini.api", "mini.core"],
+        "paths": {"mini.api": "src/mini/api.py", "mini.core": CORE},
+        "dependencies": [{"imports": ["mini.api -> mini.core", "mini.core -> mini.api"]}],
+    }
+    assert "module" not in cycle
+    components = await hub.tools.get_cluster("mini", "cycle:Api+Core")
+    assert [d["dependency"] for d in components["cycle"]["dependencies"]] == [
+        "Api -> Core",
+        "Core -> Api",
+    ]
+    # Who uses core's private names: one question about core's interface, in core's file.
+    assert {t["target"] for t in core["targets"]} == {"mini.core"}
+    assert {f["metric"] for t in core["targets"] for f in t["findings"]} == {
+        "private_reach",
+        "tests_private_import",
+    }
+    assert core["module"]["private_reaches"] == {
+        "from_source": [{"from": "mini.api", "name": "mini.core._twice", "count": 1}],
+        "from_tests": [{"from": "tests/test_core.py", "name": "mini.core._twice", "count": 1}],
+    }
+    draft = (await hub.tools.get_finding("mini", "module_cycle", "mini.api + mini.core"))[
+        "task_draft"
+    ]
+    assert draft["title"] == "mini: Break the module cycle mini.api + mini.core"
+    assert "No exception file accepts this" in draft["description"]
+    assert "`[budgets] module_cycles`" in draft["description"]
+
+
 async def test_findings_filter_and_leave_accepted_ones_out_by_default(hub: Hub) -> None:
     every = await hub.tools.list_findings()
     complexity = await hub.tools.list_findings(metric="function_complexity", include_accepted=True)

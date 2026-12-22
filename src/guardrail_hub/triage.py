@@ -4,7 +4,9 @@ A finding is one number over one threshold; a decision is about a file. A
 function that is both long and complex is one question, and so are the six
 over-threshold functions of one module: whoever refactors or accepts one
 reads them all. So the unit of work is the cluster: every finding in one
-file, or every new dependency in one repo.
+file, or every new dependency in one repo. A private reach is a finding about
+the module reached into, so it joins that file's cluster: one question about
+one interface. A cycle belongs to no one file and is a cluster of its own.
 
 Most standing findings sit just over their threshold. Those are below the
 triage floor: reported, never queued, so nobody refactors or writes an
@@ -24,12 +26,14 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from guardrail_hub.findings import Finding, Status
+from guardrail_hub.findings import CYCLE_JOIN, CYCLES, Finding, Status
 
 # A standing finding within 25% of its threshold is below the triage floor.
 MARGINAL_OVER = 1.25
 # The cluster that holds a repo's new cross-component dependencies.
 DEPENDENCIES = "dependencies"
+# What a cycle's cluster id starts with: "cycle:Common+Config".
+CYCLE = "cycle:"
 
 # act: something here is worth a decision. watch: every undecided open finding
 # is marginal. decided: a recorded decision still stands for every open
@@ -128,10 +132,10 @@ def settled(finding: Finding, decided: Mapping[str, Recorded]) -> bool:
 
 @dataclass(frozen=True)
 class Cluster:
-    """Every finding in one file (or every new dependency in one repo)."""
+    """Every finding in one file (or every new dependency in one repo, or one cycle)."""
 
     repo: str
-    id: str  # the file's path, or DEPENDENCIES
+    id: str  # the file's path, DEPENDENCIES, or CYCLE and the cycle's members
     path: str
     module: str
     findings: tuple[Finding, ...]
@@ -187,6 +191,8 @@ class Cluster:
 
 
 def _cluster_id(finding: Finding) -> str:
+    if finding.metric in CYCLES:
+        return CYCLE + finding.target.replace(CYCLE_JOIN, "+")
     return finding.path or finding.module or DEPENDENCIES
 
 
