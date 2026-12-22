@@ -186,12 +186,12 @@ def _extras(repo: Path, manifest: tuple[KitFile, ...]) -> list[FileDrift]:
 
 
 def installed_version(repo: Path) -> str:
-    """The kit version a repo records: ``PRE_HUB`` without a marker, ``UNREADABLE`` for one that is not text."""
+    """What a repo's version marker holds: ``PRE_HUB`` without one, ``UNREADABLE`` if blank or not text."""
     path = repo / VERSION_FILE
     if not path.is_file():
         return PRE_HUB
     try:
-        return path.read_text(encoding="utf-8").strip() or PRE_HUB
+        return path.read_text(encoding="utf-8").strip() or UNREADABLE
     except (OSError, UnicodeDecodeError):
         return UNREADABLE
 

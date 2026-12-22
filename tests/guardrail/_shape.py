@@ -14,9 +14,11 @@ first-party function: a bare name, an imported name, a module attribute,
 inside a function binds it there only, and a parameter or a local assignment
 hides whatever the module calls by that name, a comprehension's variable only
 inside the comprehension (its first iterable is read outside it), and a default
-argument is read where the function is defined. A name bound two ways in one scope names nothing. Where callers cannot
-be seen, a function is
-left unjudged, not guessed at: a public method (called through instances), a
+argument is read where the function is defined. A class body runs top to
+bottom: a name it binds is read by the statements below it, the defaults and
+decorators of its methods among them, and never inside a method. A name bound
+two ways in one scope names nothing. Where callers cannot be seen, a function
+is left unjudged, not guessed at: a public method (called through instances), a
 decorated function (called by a framework) and a nested function (it has one
 scope by construction) carry no ``callers`` count. Tests are not callers: a
 function only tests call was extracted for the tests. Python-only; other
@@ -172,9 +174,13 @@ class _At:
     scope: str  # the outermost function (or class, or module) doing the naming
     cls: str | None  # the class ``self`` belongs to
     local: Mapping[str, str | None]  # None: a parameter or a local variable
+    # What the class body being read has bound so far. Only code written
+    # directly in that body sees it: no function, lambda or comprehension inside.
+    in_class: Mapping[str, str | None] = field(default_factory=dict)
 
     def hiding(self, names: Iterable[str]) -> _At:
-        return replace(self, local={**self.local, **dict.fromkeys(names)})
+        """Inside a lambda or a comprehension, which binds *names* and leaves any class body."""
+        return replace(self, local={**self.local, **dict.fromkeys(names)}, in_class={})
 
 
 class _Program:
@@ -243,11 +249,19 @@ class _Program:
 
     # ── Where each is named ───────────────────────────────────────────────
 
-    def _scope(self, module: _Module, fn: _Function, qualname: str) -> dict[str, str | None]:
-        """What each name bound in *fn* names there; None for a parameter or a local variable."""
-        imports = _imports(fn, module.name, module.is_package)
-        nested = {f.name: f"{qualname}.{f.name}" for f in _shallow(fn) if isinstance(f, _Function)}
-        hidden = _parameter_names(fn.args) | _assigned(fn) | (imports.keys() & nested.keys())
+    def _scope(self, module: _Module, node: ast.AST, qualname: str) -> dict[str, str | None]:
+        """What each name bound under *node* names there; None for a parameter or a variable.
+
+        *node* is a function, or holds one statement of a class body.
+        """
+        imports = _imports(node, module.name, module.is_package)
+        nested = {
+            d.name: f"{qualname}.{d.name}"
+            for d in _shallow(node)
+            if isinstance(d, _Function | ast.ClassDef)
+        }
+        parameters = _parameter_names(node.args) if isinstance(node, _Function) else set()
+        hidden = parameters | _assigned(node) | (imports.keys() & nested.keys())
         return {**imports, **nested, **dict.fromkeys(hidden)}
 
     def _references(self, node: ast.AST, at: _At) -> None:
@@ -259,8 +273,7 @@ class _Program:
         if isinstance(node, _Function):
             self._visit_function(node, at)
         elif isinstance(node, ast.ClassDef):
-            qualname = f"{at.prefix}.{node.name}"
-            self._references(node, replace(at, prefix=qualname, scope=qualname, cls=qualname))
+            self._visit_class(node, at)
         elif isinstance(node, ast.Lambda):
             self._visit(node.args, at)  # defaults are read where the lambda is written
             self._visit(node.body, at.hiding(_parameter_names(node.args)))
@@ -281,6 +294,23 @@ class _Program:
             if not isinstance(part, ast.comprehension):
                 self._visit(part, inside)
 
+    def _visit_class(self, node: ast.ClassDef, at: _At) -> None:
+        """A class body runs top to bottom: each statement reads what the ones above it bound.
+
+        ``parse = str`` followed by ``def load(self, parse=parse)`` gives the
+        default the class's ``parse``, not the module's function of that name.
+        """
+        qualname = f"{at.prefix}.{node.name}"
+        header = replace(at, prefix=qualname, scope=qualname, cls=qualname)
+        for part in ast.iter_child_nodes(node):
+            if not isinstance(part, ast.stmt):  # decorators and bases: read outside the body
+                self._visit(part, header)
+        bound: dict[str, str | None] = {}
+        for statement in node.body:
+            self._visit(statement, replace(header, in_class=dict(bound)))
+            alone = ast.Module(body=[statement], type_ignores=[])
+            bound.update(self._scope(at.module, alone, qualname))
+
     def _visit_function(self, fn: _Function, at: _At) -> None:
         qualname = f"{at.prefix}.{fn.name}"
         outermost = at.scope in self.classes or at.scope == at.module.name
@@ -290,7 +320,8 @@ class _Program:
         for part in (*fn.decorator_list, fn.args, fn.returns):
             if part is not None:
                 self._visit(part, header)
-        body = replace(header, local={**at.local, **self._scope(at.module, fn, qualname)})
+        inside = {**at.local, **self._scope(at.module, fn, qualname)}
+        body = replace(header, local=inside, in_class={})
         for statement in fn.body:
             self._visit(statement, body)
 
@@ -313,13 +344,14 @@ class _Program:
         if head in {"self", "cls"} and at.cls is not None:
             return self._method(at.cls, rest[0]) if len(rest) == 1 else None
         # The nearest scope that binds the name decides; a local variable ends the search.
-        bound = at.local[head] if head in at.local else at.module.bindings.get(head)
+        nearer = next((names for names in (at.in_class, at.local) if head in names), None)
+        bound = at.module.bindings.get(head) if nearer is None else nearer[head]
         if bound is None:
             return None
         dotted = self._canonical(".".join([bound, *rest]))
         owner, _, attribute = dotted.rpartition(".")
         found = dotted if dotted in self.defs else self._method(owner, attribute)
-        if found is not None and head not in at.local:
+        if found is not None and nearer is None:
             at.module.used.add(head)
         return found
 

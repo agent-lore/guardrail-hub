@@ -292,6 +292,62 @@ def test_a_default_argument_is_read_where_the_function_is_defined() -> None:
     assert found["pkg.a.parse"]["callers"] == 2
 
 
+def test_a_class_body_name_is_read_by_what_follows_it_and_never_inside_a_method() -> None:
+    found = shapes(
+        {
+            "pkg.a": """
+            def parse(x):
+                return x
+
+            def run(x):
+                return parse(x)
+
+            class Early:
+                def callback(self, x, parse=parse):  # nothing above: the module's parse
+                    return parse(x)
+
+            class Loader:
+                parse = staticmethod(parse)  # the right-hand side is the module's parse
+
+                def callback(self, x, parse=parse):  # the class's parse
+                    return parse(x)
+
+                def load(self, x):
+                    return parse(x)  # a method body never sees the class's names
+
+                picked = [parse(x) for x in (parse, 1)]  # only the iterable is the class's
+            """
+        }
+    )
+
+    # run, Early.callback, Loader (twice, from its body), Loader.load: not Loader.callback.
+    assert found["pkg.a.parse"]["callers"] == 4
+
+
+def test_a_method_named_above_in_its_class_is_the_one_a_default_means() -> None:
+    found = shapes(
+        {
+            "pkg.a": """
+            def _check(x):
+                return x
+
+            def run(x):
+                return _check(x)
+
+            class Loader:
+                def _check(x):
+                    return bool(x)
+
+                def load(self, x, check=_check):
+                    return check(x)
+            """
+        }
+    )
+
+    assert (found["pkg.a._check"]["callers"], found["pkg.a._check"]["caller"]) == (1, "pkg.a.run")
+    assert found["pkg.a.Loader._check"]["caller"] == "pkg.a.Loader.load"
+
+
 def test_a_name_imported_from_two_places_in_one_scope_names_neither() -> None:
     def callers(first: str, second: str) -> tuple[int, int]:
         found = shapes(

@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from guardrail_hub import gitio
-from guardrail_hub.drift import PRE_HUB, installed_version, kit_copies, normalized_ast_dump
+from guardrail_hub.drift import installed_version, kit_copies, normalized_ast_dump
 from guardrail_hub.errors import KitError
 from guardrail_hub.installer import ARCHITECTURE_TOML, VERSION_FILE
 from guardrail_hub.kit import KitFile, engine, kit_root, kit_version, load_manifest
@@ -251,9 +251,10 @@ def _require_older(root: Path, installed: str, target: str) -> None:
 
     A copy from before the hub recorded versions has no marker and is older
     than every release. A marker that exists and does not hold a version says
-    nothing, so it cannot show that this is an upgrade and not a step back.
+    nothing, so it cannot show that this is an upgrade and not a step back:
+    a blank one, or one that reads ``pre-hub``, is not the absent one.
     """
-    if installed == PRE_HUB:
+    if not (root / VERSION_FILE).is_file():
         return
     if not _release(installed):
         raise KitError(

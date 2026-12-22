@@ -5,6 +5,7 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
+import pytest
 from tests.conftest import apply_core_kit, make_monorepo, make_repo
 
 from guardrail_hub.drift import compare_repo, installed_version, normalized_ast_dump
@@ -181,11 +182,14 @@ def test_pre_hub_repo_version(tmp_path: Path) -> None:
     assert installed_version(repo) == "pre-hub"
 
 
-def test_a_version_marker_that_is_not_text_is_unreadable_not_pre_hub(tmp_path: Path) -> None:
+@pytest.mark.parametrize("content", ["1.7.3\n".encode("utf-16"), b"", b" \n"])
+def test_a_version_marker_that_is_blank_or_not_text_is_unreadable_not_pre_hub(
+    tmp_path: Path, content: bytes
+) -> None:
     repo = make_repo(tmp_path)
     marker = repo / "tests" / "guardrail" / "KIT_VERSION"
     marker.parent.mkdir(parents=True)
-    marker.write_bytes("1.7.3\n".encode("utf-16"))
+    marker.write_bytes(content)
 
     assert installed_version(repo) == "unreadable"
 

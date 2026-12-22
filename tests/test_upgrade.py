@@ -360,6 +360,10 @@ NOT_A_VERSION = "tests/guardrail/KIT_VERSION under"
         # A marker that is not text, or not a version, cannot show this is an upgrade.
         (MARKER, "1.7.3\n".encode("utf-16"), f"{NOT_A_VERSION}", 1),
         (MARKER, b"latest\n", "does not hold a kit version (latest)", 1),
+        # Nor can one that is there and blank, or claims to be the copy with no marker.
+        (MARKER, b"", "does not hold a kit version (unreadable)", 1),
+        (MARKER, b" \n", "does not hold a kit version (unreadable)", 1),
+        (MARKER, b"pre-hub\n", "does not hold a kit version (pre-hub)", 1),
     ],
 )
 def test_one_malformed_repo_does_not_stop_the_rest_of_the_fleet(
