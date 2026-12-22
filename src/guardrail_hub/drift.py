@@ -20,6 +20,7 @@ from guardrail_hub.models import DriftReport, FileDrift, RepoEntry
 
 VERSION_FILE = "tests/guardrail/KIT_VERSION"
 PRE_HUB = "pre-hub"
+UNREADABLE = "unreadable"
 
 # Files legitimately present in a kit application that are not manifest content.
 _KNOWN_COMPANIONS = {"KIT_VERSION", "__init__.py"}
@@ -185,13 +186,14 @@ def _extras(repo: Path, manifest: tuple[KitFile, ...]) -> list[FileDrift]:
 
 
 def installed_version(repo: Path) -> str:
+    """What a repo's version marker holds: ``PRE_HUB`` without one, ``UNREADABLE`` if blank or not text."""
     path = repo / VERSION_FILE
     if not path.is_file():
         return PRE_HUB
     try:
-        return path.read_text(encoding="utf-8").strip() or PRE_HUB
-    except OSError:
-        return PRE_HUB
+        return path.read_text(encoding="utf-8").strip() or UNREADABLE
+    except (OSError, UnicodeDecodeError):
+        return UNREADABLE
 
 
 def compare_repo(entry: RepoEntry) -> DriftReport:

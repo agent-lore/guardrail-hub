@@ -6,6 +6,7 @@
   "a0ecfb814eda00c8",
   "ab2685ed2413634e",
   "bb17dbc21fa55215",
+  "c33bf276bdcfcf52",
   "c4cfa64dd712084d",
   "c9f2738e41e6faca",
   "cf34e5ba78710ab0",
@@ -43,6 +44,7 @@
   "8c384c7532fed248",
   "90161a4c32f5cc24",
   "9a05793dd34ba09a",
+  "a2828331a3f58c24",
   "a527fc95c6c6f368",
   "bc15fc0e4087ea81",
   "cdef89775f2cd88b"
@@ -122,12 +124,14 @@
   "f9067744667e748f"
  ],
  "tests/guardrail/_private_access.py": [
+  "09ec0efc8b7afe97",
   "4605d869f2017532",
   "72c7e4d02f53c476",
   "7696c1117d57629a",
   "87e160b8bbcb48c9"
  ],
  "tests/guardrail/_shape.py": [
+  "32b65dd49a613a8f",
   "4ba55a84a305c4f5",
   "fad7f94b8b29a440"
  ],
@@ -207,6 +211,7 @@
   "29d46538bfcbf40d",
   "4a8bc9303ec37915",
   "8c84c2fc8a664b26",
+  "98060553bfba9a1a",
   "a984a287b0e20e0b",
   "a9b77a2519c25d07",
   "b1629a8c9b482def",

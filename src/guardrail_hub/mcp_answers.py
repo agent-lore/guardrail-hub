@@ -278,10 +278,11 @@ def policy_payload(tip: Mapping[str, Any]) -> Payload:
 def budget_rows(tip: Mapping[str, Any]) -> list[Payload]:
     """Each declared budget with its measured count and where it stands, by the kit's rule."""
     review = tip.get("review") or {}
+    # A measurement stores the kit's policy format; the budget rules take the file's own shape.
     declared = {
         "budgets": review.get("budgets") or {},
         "policies": review.get("policies") or {},
-        **{gate: review[gate] for gate in GATES if gate in review},
+        "review": {gate: review[gate] for gate in GATES if gate in review},
     }
     return [
         {

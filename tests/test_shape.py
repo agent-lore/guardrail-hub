@@ -272,6 +272,143 @@ def test_a_name_bound_two_ways_in_one_scope_names_nothing() -> None:
     assert found["pkg.a.helper"]["callers"] == 0
 
 
+def test_a_default_argument_is_read_where_the_function_is_defined() -> None:
+    found = shapes(
+        {
+            "pkg.a": """
+            def parse(x):
+                return x
+
+            def run(x):
+                return parse(x)
+
+            def callback(x, parse=parse):  # the default is the module's parse
+                return parse(x)  # the body's is the parameter
+            """
+        }
+    )
+
+    # An injectable callback is a second user of parse, not a hidden one.
+    assert found["pkg.a.parse"]["callers"] == 2
+
+
+def test_a_class_body_name_is_read_by_what_follows_it_and_never_inside_a_method() -> None:
+    found = shapes(
+        {
+            "pkg.a": """
+            def parse(x):
+                return x
+
+            def run(x):
+                return parse(x)
+
+            class Early:
+                def callback(self, x, parse=parse):  # nothing above: the module's parse
+                    return parse(x)
+
+            class Loader:
+                parse = staticmethod(parse)  # the right-hand side is the module's parse
+
+                def callback(self, x, parse=parse):  # the class's parse
+                    return parse(x)
+
+                def load(self, x):
+                    return parse(x)  # a method body never sees the class's names
+
+                picked = [parse(x) for x in (parse, 1)]  # only the iterable is the class's
+            """
+        }
+    )
+
+    # run, Early.callback, Loader (twice, from its body), Loader.load: not Loader.callback.
+    assert found["pkg.a.parse"]["callers"] == 4
+
+
+def test_a_method_named_above_in_its_class_is_the_one_a_default_means() -> None:
+    found = shapes(
+        {
+            "pkg.a": """
+            def _check(x):
+                return x
+
+            def run(x):
+                return _check(x)
+
+            class Loader:
+                def _check(x):
+                    return bool(x)
+
+                def load(self, x, check=_check):
+                    return check(x)
+            """
+        }
+    )
+
+    assert (found["pkg.a._check"]["callers"], found["pkg.a._check"]["caller"]) == (1, "pkg.a.run")
+    assert found["pkg.a.Loader._check"]["caller"] == "pkg.a.Loader.load"
+
+
+def test_a_name_imported_from_two_places_in_one_scope_names_neither() -> None:
+    def callers(first: str, second: str) -> tuple[int, int]:
+        found = shapes(
+            {
+                "pkg.a": "def parse(x):\n    return x\n",
+                "pkg.b": "def parse(x):\n    return x\n",
+                "pkg.c": f"""
+                def load(fast, x):
+                    if fast:
+                        from {first} import parse
+                    else:
+                        from {second} import parse
+                    return parse(x)
+                """,
+            }
+        )
+        return found["pkg.a.parse"]["callers"], found["pkg.b.parse"]["callers"]
+
+    # Which branch runs is not known, and the order they are written in must not decide.
+    assert callers("pkg.a", "pkg.b") == callers("pkg.b", "pkg.a") == (0, 0)
+
+
+def test_a_comprehension_s_variable_hides_the_name_only_inside_it() -> None:
+    found = shapes(
+        {
+            "pkg.a": """
+            def parse(x):
+                return x
+
+            def other(x):
+                return parse(x)
+
+            def run(parsers, x):
+                tried = [parse(x) for parse in parsers]  # the loop's parse
+                return tried, parse(x)  # the module's parse
+            """
+        }
+    )
+
+    assert found["pkg.a.parse"]["callers"] == 2
+
+
+def test_a_comprehension_s_first_iterable_is_read_outside_it() -> None:
+    found = shapes(
+        {
+            "pkg.a": """
+            def rows():
+                return []
+
+            def other():
+                return rows()
+
+            def tidy():
+                return [rows for rows in rows()]  # the right-hand rows is the function
+            """
+        }
+    )
+
+    assert found["pkg.a.rows"]["callers"] == 2
+
+
 # --- forwarding and parameters ----------------------------------------------- #
 def _function(code: str) -> ast.FunctionDef | ast.AsyncFunctionDef:
     node = ast.parse(textwrap.dedent(code)).body[0]

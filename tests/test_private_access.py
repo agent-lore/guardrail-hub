@@ -367,6 +367,37 @@ def test_a_comprehension_s_variable_hides_the_module_only_inside_it() -> None:
     assert hits == Counter({"pkg.b._fetch": 1})
 
 
+def test_a_first_iterable_and_a_lambda_default_are_read_outside_what_they_feed() -> None:
+    iterable = scan(
+        """
+        from pkg import b
+
+        def ids():
+            return [b.id for b in b._clients()]  # the right-hand b is the module
+        """
+    )
+    default = scan(
+        """
+        from pkg import b
+
+        def callback():
+            return lambda b=b._default: b._send()  # the default is the module's
+        """
+    )
+    second = scan(
+        """
+        from pkg import b
+
+        def pairs(rows):
+            return [x for b in rows for x in b._items()]  # a later iterable sees the loop's b
+        """
+    )
+
+    assert iterable == Counter({"pkg.b._clients": 1})
+    assert default == Counter({"pkg.b._default": 1})
+    assert second == Counter()
+
+
 # --- a module that spans several files ([seams.modules]) --------------------- #
 SEARCH = {"search": ["pkg.sub", "pkg._util"]}  # pkg.sub is a package: it covers pkg.sub.deep
 

@@ -60,17 +60,30 @@ def test_levels() -> None:
 
 
 def test_a_removed_key_that_was_an_invariant_says_what_deleting_it_changes() -> None:
-    pinned = {
-        "budgets": {"cross_component_edges": 4},
-        "policies": {"cross_component_edges": "invariant"},
-        "enforce_new_edges": False,
-    }
+    def note(review: dict) -> str:
+        """The note for the file as TOML reads it: the gates sit under [review]."""
+        pinned = {
+            "budgets": {"cross_component_edges": 4},
+            "policies": {"cross_component_edges": "invariant"},
+            "review": review,
+        }
+        (status,) = budget_statuses(pinned, make_metrics())
+        return status.note
 
-    (status,) = budget_statuses(pinned, make_metrics())
+    assert "It was declared an invariant, so it blocked." in note({})
+    assert "get an explicit decision first" in note({})
+    # The gate is read where the file declares it, so on and off read differently.
+    assert "(here enforce_new_edges is off)" in note({"enforce_new_edges": False})
+    assert "(here enforce_new_edges is off)" in note({})  # off unless switched on
+    assert "(here enforce_new_edges is on)" in note({"enforce_new_edges": True})
 
-    assert "It was declared an invariant, so it blocked." in status.note
-    assert "(here enforce_new_edges is off)" in status.note
-    assert "get an explicit decision first" in status.note
+
+def test_a_malformed_review_table_still_classifies_the_budgets() -> None:
+    broken = {"budgets": {"component_cycles": 0}, "policies": "nonsense", "review": "nonsense"}
+
+    (status,) = budget_statuses(broken, make_metrics())
+
+    assert (status.key, status.level, status.policy) == ("component_cycles", "ok", "invariant")
 
 
 def test_breach() -> None:

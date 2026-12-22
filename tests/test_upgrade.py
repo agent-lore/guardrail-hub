@@ -19,6 +19,7 @@ GUARDRAIL = "tests/guardrail"
 INDEX = f"{GUARDRAIL}/_index.py"
 SHAPE = f"{GUARDRAIL}/_shape.py"
 CONFIG = "docs/architecture.toml"
+MARKER = f"{GUARDRAIL}/KIT_VERSION"
 # An architecture.toml as a repo on an older kit wrote it: a removed ceiling in
 # both tables, with comments of its own and a neighbour that must survive.
 OLD_CONFIG = """
@@ -345,27 +346,39 @@ def test_the_command_writes_only_without_dry_run_and_exits_1_when_refused(
     assert "'missing' is not in the registry" in capsys.readouterr().err
 
 
+NOT_TOML = "broken: docs/architecture.toml is not valid TOML"
+NOT_A_VERSION = "tests/guardrail/KIT_VERSION under"
+
+
 @pytest.mark.parametrize(
-    ("config", "said", "status"),
+    ("path", "content", "said", "status"),
     [
-        (b"[budgets\n", "broken: docs/architecture.toml is not valid TOML", 1),
-        (b'[budgets]\nnote = "caf\xe9"\n', "broken: docs/architecture.toml is not valid TOML", 1),
+        (CONFIG, b"[budgets\n", NOT_TOML, 1),
+        (CONFIG, b'[budgets]\nnote = "caf\xe9"\n', NOT_TOML, 1),
         # Valid TOML with a list where an adapter's table goes: that adapter is simply off.
-        (b"containers = []\ntool_catalog = 3\nproject = 'x'\n", "broken: upgraded kit 1.0.0", 0),
+        (CONFIG, b"containers = []\ntool_catalog = 3\nproject = 'x'\n", "broken: upgraded", 0),
+        # A marker that is not text, or not a version, cannot show this is an upgrade.
+        (MARKER, "1.7.3\n".encode("utf-16"), f"{NOT_A_VERSION}", 1),
+        (MARKER, b"latest\n", "does not hold a kit version (latest)", 1),
+        # Nor can one that is there and blank, or claims to be the copy with no marker.
+        (MARKER, b"", "does not hold a kit version (unreadable)", 1),
+        (MARKER, b" \n", "does not hold a kit version (unreadable)", 1),
+        (MARKER, b"pre-hub\n", "does not hold a kit version (pre-hub)", 1),
     ],
 )
 def test_one_malformed_repo_does_not_stop_the_rest_of_the_fleet(
     behind: Path,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
-    config: bytes,
+    path: str,
+    content: bytes,
     said: str,
     status: int,
 ) -> None:
     broken = make_repo(tmp_path / "other")
     apply_core_kit(broken)
-    (broken / CONFIG).write_bytes(config)
-    commit(broken, "a config written wrongly")
+    (broken / path).write_bytes(content)
+    commit(broken, "a file written wrongly")
     registry = tmp_path / "config.toml"
     registry.write_text(
         f'[[repos]]\nname = "broken"\npath = "{broken}"\n\n'
@@ -379,7 +392,7 @@ def test_one_malformed_repo_does_not_stop_the_rest_of_the_fleet(
     assert said in out
     assert f"fixture: upgraded kit 1.0.0 -> {kit_version()}" in out
     assert (behind / INDEX).read_bytes() == canonical(INDEX)
-    assert (broken / CONFIG).read_bytes() == config
+    assert (broken / path).read_bytes() == content
 
 
 def test_a_kit_file_that_is_not_text_was_edited_here(behind: Path) -> None:

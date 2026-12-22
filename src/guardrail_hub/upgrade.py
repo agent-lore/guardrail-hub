@@ -124,10 +124,10 @@ def _drop_removed_budgets(migrated: Migrated) -> Migrated:
     """Delete the budget keys the kit removed from ``[budgets]`` and ``[policies]``.
 
     A removed key that is declared an invariant is left exactly as it is. It
-    blocked, and its ``[review]`` replacement blocks only where a gate is on,
-    so deleting it can turn a blocking rule into an advisory one: that is a
-    decision for a person, and the repo's own checks keep saying so until it
-    is made.
+    blocked, and its per-entity replacement blocks only where a gate or its
+    own policy says so. Deleting it can turn a blocking rule into an advisory
+    one: that is a decision for a person, and the repo's own checks keep
+    saying so until it is made.
     """
     removed = engine().REMOVED_BUDGETS
     policies, budgets = _table(migrated.data, "policies"), _table(migrated.data, "budgets")
@@ -148,9 +148,9 @@ def _drop_removed_budgets(migrated: Migrated) -> Migrated:
     # From the parsed file, so a key written inline or dotted is still said.
     undecided = [
         f"{name}: the kit removed this budget, and here it is an invariant. "
-        + f"[review] {removed[name]} replaces it only where its gate is on, so "
-        + "deleting it may change what blocks. Left as it is: the report in the "
-        + "repo names the gates."
+        + f"The rule for each {removed[name]} that replaces it may not block "
+        + "here, so deleting it may change what blocks. Left as it is: the "
+        + "report in the repo says what the replacement does here."
         for name in sorted(invariants & budgets.keys())
     ]
     intended = _without(migrated.data, set(removed) - invariants)
@@ -239,11 +239,33 @@ def _state(kit_file: KitFile, found: Path) -> str:
 
 
 def _release(version: str) -> tuple[int, ...]:
-    """A kit version as numbers to order by. A pre-hub copy sorts before every release."""
+    """A kit version as numbers to order by (empty: not a version)."""
     try:
         return tuple(int(part) for part in version.split("."))
     except ValueError:
         return ()
+
+
+def _require_older(root: Path, installed: str, target: str) -> None:
+    """Refuse unless the repo is known to be on ``target`` or an earlier kit.
+
+    A copy from before the hub recorded versions has no marker and is older
+    than every release. A marker that exists and does not hold a version says
+    nothing, so it cannot show that this is an upgrade and not a step back:
+    a blank one, or one that reads ``pre-hub``, is not the absent one.
+    """
+    if not (root / VERSION_FILE).is_file():
+        return
+    if not _release(installed):
+        raise KitError(
+            f"{VERSION_FILE} under {root} does not hold a kit version ({installed}): restore "
+            + "it first, an upgrade must know what it replaces"
+        )
+    if _release(installed) > _release(target):
+        raise KitError(
+            f"the kit under {root} is {installed}, newer than this hub's {target}: "
+            + "upgrade the hub, an older one must not take a repo back"
+        )
 
 
 def _obstruction(root: Path, path: str) -> str | None:
@@ -267,11 +289,7 @@ def plan(root: Path) -> Plan:
     if not config.is_file() or not (root / "tests" / "guardrail").is_dir():
         raise KitError(f"no kit is installed under {root}: use `guardrail-hub apply` first")
     installed, target = installed_version(root), kit_version()
-    if _release(installed) > _release(target):
-        raise KitError(
-            f"the kit under {root} is {installed}, newer than this hub's {target}: "
-            + "upgrade the hub, an older one must not take a repo back"
-        )
+    _require_older(root, installed, target)
     states: dict[str, list[str]] = {"same": [], "behind": [], "modified": [], "missing": []}
     for kit_file, found in kit_copies(root):
         if found is None:

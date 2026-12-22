@@ -50,13 +50,22 @@ def _level(budget: int, actual: int | None) -> BudgetLevel:
 def budget_statuses(
     architecture: Mapping[str, Any], metrics: Mapping[str, Any] | None
 ) -> tuple[BudgetStatus, ...]:
-    """Classify every [budgets] entry against the metrics snapshot (sorted by key)."""
+    """Classify every [budgets] entry against the metrics snapshot (sorted by key).
+
+    ``architecture`` is the file as TOML reads it: gates under ``[review]``.
+    """
     declared = architecture.get("budgets", {})
     if not isinstance(declared, Mapping):
         return ()
-    policies = architecture.get("policies", {})
-    # The kit's rules read the policies and the gates from this; nothing else in it matters.
-    config = {**architecture, "policies": policies if isinstance(policies, Mapping) else {}}
+    # The kit's rules read its own policy format, where the [review] gates sit at the top.
+    policies, review = architecture.get("policies", {}), architecture.get("review", {})
+    config = engine().policy_config(
+        {
+            **architecture,
+            "policies": policies if isinstance(policies, Mapping) else {},
+            "review": review if isinstance(review, Mapping) else {},
+        }
+    )
     statuses: list[BudgetStatus] = []
     for key in sorted(declared):
         raw = declared[key]

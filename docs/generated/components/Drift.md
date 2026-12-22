@@ -18,7 +18,7 @@ AST-normalized comparison of a repo's kit copy against the canonical kit.
 ### `guardrail_hub.drift`
 - def `normalized_ast_dump` — Formatting-, comment-, and docstring-immune fingerprint of Python source.
 - def `kit_copies` — Each kit file a repo is expected to hold, with where it was found (None: missing).
-- def `installed_version`
+- def `installed_version` — What a repo's version marker holds: ``PRE_HUB`` without one, ``UNREADABLE`` if blank or not text.
 - def `compare_repo` — Drift report for one registered repo (never raises for repo-side problems).
 
 ## Dependencies

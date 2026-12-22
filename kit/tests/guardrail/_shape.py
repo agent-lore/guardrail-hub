@@ -12,9 +12,13 @@ Static and deliberately incomplete. A caller is a place the AST shows naming a
 first-party function: a bare name, an imported name, a module attribute,
 ``self.method`` or ``Class.method``. A name is read in its own scope: an import
 inside a function binds it there only, and a parameter or a local assignment
-hides whatever the module calls by that name. A name bound two ways in one
-scope names nothing. Where callers cannot be seen, a function is
-left unjudged, not guessed at: a public method (called through instances), a
+hides whatever the module calls by that name, a comprehension's variable only
+inside the comprehension (its first iterable is read outside it), and a default
+argument is read where the function is defined. A class body runs top to
+bottom: a name it binds is read by the statements below it, the defaults and
+decorators of its methods among them, and never inside a method. A name bound
+two ways in one scope names nothing. Where callers cannot be seen, a function
+is left unjudged, not guessed at: a public method (called through instances), a
 decorated function (called by a framework) and a nested function (it has one
 scope by construction) carry no ``callers`` count. Tests are not callers: a
 function only tests call was extracted for the tests. Python-only; other
@@ -24,13 +28,14 @@ languages report no per-function shape.
 from __future__ import annotations
 
 import ast
-from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from tests.guardrail._private_access import _dotted, _import_base, _is_private
 
 _Function = ast.FunctionDef | ast.AsyncFunctionDef
+_Comprehension = ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
 # How far a re-exported name is followed (``pkg.f`` -> ``pkg.mod.f`` -> ...).
 _ALIAS_HOPS = 8
 
@@ -69,28 +74,46 @@ def _shallow(node: ast.AST) -> Iterator[ast.AST]:
             stack.extend(ast.iter_child_nodes(child))
 
 
-def _imports(node: ast.AST, module: str, is_package: bool) -> dict[str, str]:
-    """Name -> the dotted thing it names, for each import statement in one scope."""
-    bound: dict[str, str] = {}
+def _imports(node: ast.AST, module: str, is_package: bool) -> dict[str, str | None]:
+    """Name -> the dotted thing it names, for each import statement in one scope.
+
+    None where two imports give one name different targets (``if fast: from a
+    import parse`` / ``else: from b import parse``): which one runs is not known.
+    """
+    targets: dict[str, set[str]] = {}
     for child in _shallow(node):
         if isinstance(child, ast.Import):
             for alias in child.names:
                 top = alias.name.split(".")[0]
-                bound[alias.asname or top] = alias.name if alias.asname else top
+                bound = alias.name if alias.asname else top
+                targets.setdefault(alias.asname or top, set()).add(bound)
         elif isinstance(child, ast.ImportFrom):
             base = _import_base(child, module, is_package)
             for alias in child.names if base else []:
-                bound[alias.asname or alias.name] = f"{base}.{alias.name}"
-    return bound
+                targets.setdefault(alias.asname or alias.name, set()).add(f"{base}.{alias.name}")
+    return {name: min(found) if len(found) == 1 else None for name, found in targets.items()}
+
+
+def _loop_variables(node: ast.AST) -> set[str]:
+    """The names a comprehension's ``for`` clauses bind."""
+    generators = node.generators if isinstance(node, _Comprehension) else []
+    return {n.id for g in generators for n in ast.walk(g.target) if isinstance(n, ast.Name)}
 
 
 def _assigned(node: ast.AST) -> set[str]:
-    """Names one scope binds by assignment: targets of ``=``, ``for``, ``with``, ``except``, ``:=``."""
+    """Names one scope binds by assignment: targets of ``=``, ``for``, ``with``, ``except``, ``:=``.
+
+    A comprehension's variable is not one of them: it is bound inside the
+    comprehension only.
+    """
+    nodes = list(_shallow(node))
+    looped = {id(n) for c in nodes if isinstance(c, ast.comprehension) for n in ast.walk(c.target)}
     names: set[str] = set()
     elsewhere: set[str] = set()
-    for child in _shallow(node):
+    for child in nodes:
         if isinstance(child, ast.Name) and not isinstance(child.ctx, ast.Load):
-            names.add(child.id)
+            if id(child) not in looped:
+                names.add(child.id)
         elif isinstance(child, ast.ExceptHandler) and child.name:
             names.add(child.name)
         elif isinstance(child, ast.Global | ast.Nonlocal):
@@ -142,6 +165,24 @@ def forwards(fn: _Function) -> bool:
     return all(isinstance(value, ast.Name) and value.id in own for value in passed)
 
 
+@dataclass(frozen=True)
+class _At:
+    """Where the walk is: whose code, who is doing the naming, and what local names mean."""
+
+    module: _Module
+    prefix: str  # the qualified name definitions here are nested under
+    scope: str  # the outermost function (or class, or module) doing the naming
+    cls: str | None  # the class ``self`` belongs to
+    local: Mapping[str, str | None]  # None: a parameter or a local variable
+    # What the class body being read has bound so far. Only code written
+    # directly in that body sees it: no function, lambda or comprehension inside.
+    in_class: Mapping[str, str | None] = field(default_factory=dict)
+
+    def hiding(self, names: Iterable[str]) -> _At:
+        """Inside a lambda or a comprehension, which binds *names* and leaves any class body."""
+        return replace(self, local={**self.local, **dict.fromkeys(names)}, in_class={})
+
+
 class _Program:
     """Every first-party function, and where the source names each one."""
 
@@ -159,7 +200,7 @@ class _Program:
             self._collect(module, module.tree, module.name, "function")
             self._drop_ambiguous(module)
         for module in self.modules:
-            self._references(module, module.tree, module.name, module.name, None, {})
+            self._references(module.tree, _At(module, module.name, module.name, None, {}))
         for module in self.modules:
             self._count_reexports(module)
 
@@ -168,6 +209,8 @@ class _Program:
     def _bind_imports(self, module: _Module) -> None:
         """Module-level imports bind module-wide; one inside a function is that function's."""
         for name, target in _imports(module.tree, module.name, module.is_package).items():
+            if target is None:
+                continue  # imported from two places: it names neither
             module.bindings[name] = target
             module.imported.add(name)
             self.aliases[f"{module.name}.{name}"] = target
@@ -206,78 +249,110 @@ class _Program:
 
     # ── Where each is named ───────────────────────────────────────────────
 
-    def _scope(self, module: _Module, fn: _Function, qualname: str) -> dict[str, str | None]:
-        """What each name bound in *fn* names there; None for a parameter or a local variable."""
-        imports = _imports(fn, module.name, module.is_package)
-        nested = {f.name: f"{qualname}.{f.name}" for f in _shallow(fn) if isinstance(f, _Function)}
-        hidden = _parameter_names(fn.args) | _assigned(fn) | (imports.keys() & nested.keys())
+    def _scope(self, module: _Module, node: ast.AST, qualname: str) -> dict[str, str | None]:
+        """What each name bound under *node* names there; None for a parameter or a variable.
+
+        *node* is a function, or holds one statement of a class body.
+        """
+        imports = _imports(node, module.name, module.is_package)
+        nested = {
+            d.name: f"{qualname}.{d.name}"
+            for d in _shallow(node)
+            if isinstance(d, _Function | ast.ClassDef)
+        }
+        parameters = _parameter_names(node.args) if isinstance(node, _Function) else set()
+        hidden = parameters | _assigned(node) | (imports.keys() & nested.keys())
         return {**imports, **nested, **dict.fromkeys(hidden)}
 
-    def _references(
-        self,
-        module: _Module,
-        node: ast.AST,
-        prefix: str,
-        scope: str,
-        cls: str | None,
-        local: dict[str, str | None],
-    ) -> None:
-        """Walk *node*; ``scope`` is the outermost function (or class, or module) doing the naming."""
+    def _references(self, node: ast.AST, at: _At) -> None:
         for child in ast.iter_child_nodes(node):
-            if isinstance(child, _Function):
-                qualname = f"{prefix}.{child.name}"
-                inner = {**local, **self._scope(module, child, qualname)}
-                outer = qualname if scope in self.classes or scope == module.name else scope
-                self._references(module, child, qualname, outer, cls, inner)
-            elif isinstance(child, ast.ClassDef):
-                qualname = f"{prefix}.{child.name}"
-                self._references(module, child, qualname, qualname, qualname, local)
-            elif isinstance(child, ast.Lambda):
-                hidden = dict.fromkeys(_parameter_names(child.args))
-                self._references(module, child, prefix, scope, cls, {**local, **hidden})
-            elif isinstance(child, ast.Name | ast.Attribute) and self._named(
-                module, child, scope, cls, local
-            ):
-                continue
-            else:
-                self._references(module, child, prefix, scope, cls, local)
+            self._visit(child, at)
 
-    def _named(
-        self,
-        module: _Module,
-        expr: ast.Name | ast.Attribute,
-        scope: str,
-        cls: str | None,
-        local: dict[str, str | None],
-    ) -> bool:
+    def _visit(self, node: ast.AST, at: _At) -> None:
+        """Record what *node* names, entering each scope it opens with that scope's names."""
+        if isinstance(node, _Function):
+            self._visit_function(node, at)
+        elif isinstance(node, ast.ClassDef):
+            self._visit_class(node, at)
+        elif isinstance(node, ast.Lambda):
+            self._visit(node.args, at)  # defaults are read where the lambda is written
+            self._visit(node.body, at.hiding(_parameter_names(node.args)))
+        elif isinstance(node, _Comprehension):
+            self._visit_comprehension(node, at)
+        elif not (isinstance(node, ast.Name | ast.Attribute) and self._named(node, at)):
+            self._references(node, at)
+
+    def _visit_comprehension(self, node: ast.AST, at: _At) -> None:
+        """The first iterable is read outside the comprehension; everything else inside it."""
+        inside = at.hiding(_loop_variables(node))
+        generators = node.generators if isinstance(node, _Comprehension) else []
+        for index, generator in enumerate(generators):
+            self._visit(generator.iter, inside if index else at)
+            for condition in generator.ifs:
+                self._visit(condition, inside)
+        for part in ast.iter_child_nodes(node):
+            if not isinstance(part, ast.comprehension):
+                self._visit(part, inside)
+
+    def _visit_class(self, node: ast.ClassDef, at: _At) -> None:
+        """A class body runs top to bottom: each statement reads what the ones above it bound.
+
+        ``parse = str`` followed by ``def load(self, parse=parse)`` gives the
+        default the class's ``parse``, not the module's function of that name.
+        """
+        qualname = f"{at.prefix}.{node.name}"
+        header = replace(at, prefix=qualname, scope=qualname, cls=qualname)
+        for part in ast.iter_child_nodes(node):
+            if not isinstance(part, ast.stmt):  # decorators and bases: read outside the body
+                self._visit(part, header)
+        bound: dict[str, str | None] = {}
+        for statement in node.body:
+            self._visit(statement, replace(header, in_class=dict(bound)))
+            alone = ast.Module(body=[statement], type_ignores=[])
+            bound.update(self._scope(at.module, alone, qualname))
+
+    def _visit_function(self, fn: _Function, at: _At) -> None:
+        qualname = f"{at.prefix}.{fn.name}"
+        outermost = at.scope in self.classes or at.scope == at.module.name
+        # Decorators, defaults and annotations belong to the function, and are
+        # read with the names of the scope it is defined in: ``parse=parse``.
+        header = replace(at, prefix=qualname, scope=qualname if outermost else at.scope)
+        for part in (*fn.decorator_list, fn.args, fn.returns):
+            if part is not None:
+                self._visit(part, header)
+        inside = {**at.local, **self._scope(at.module, fn, qualname)}
+        body = replace(header, local=inside, in_class={})
+        for statement in fn.body:
+            self._visit(statement, body)
+
+    def _named(self, expr: ast.Name | ast.Attribute, at: _At) -> bool:
         """Record the function *expr* names, if it names one. A store names nothing."""
         chain = _dotted(expr)
         if chain is None or not isinstance(expr.ctx, ast.Load):
             return False
         parts = chain.split(".")
         for end in range(len(parts), 0, -1):  # ``helper.cache_clear`` names ``helper``
-            target = self._lookup(module, parts[:end], cls, local)
+            target = self._lookup(parts[:end], at)
             if target is not None:
-                if target != scope:  # recursion is not a caller
-                    self.callers.setdefault(target, set()).add(scope)
+                if target != at.scope:  # recursion is not a caller
+                    self.callers.setdefault(target, set()).add(at.scope)
                 return True
         return False
 
-    def _lookup(
-        self, module: _Module, parts: list[str], cls: str | None, local: dict[str, str | None]
-    ) -> str | None:
+    def _lookup(self, parts: list[str], at: _At) -> str | None:
         head, rest = parts[0], parts[1:]
-        if head in {"self", "cls"} and cls is not None:
-            return self._method(cls, rest[0]) if len(rest) == 1 else None
+        if head in {"self", "cls"} and at.cls is not None:
+            return self._method(at.cls, rest[0]) if len(rest) == 1 else None
         # The nearest scope that binds the name decides; a local variable ends the search.
-        bound = local[head] if head in local else module.bindings.get(head)
+        nearer = next((names for names in (at.in_class, at.local) if head in names), None)
+        bound = at.module.bindings.get(head) if nearer is None else nearer[head]
         if bound is None:
             return None
         dotted = self._canonical(".".join([bound, *rest]))
         owner, _, attribute = dotted.rpartition(".")
         found = dotted if dotted in self.defs else self._method(owner, attribute)
-        if found is not None and head not in local:
-            module.used.add(head)
+        if found is not None and nearer is None:
+            at.module.used.add(head)
         return found
 
     def _canonical(self, dotted: str) -> str:
