@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from guardrail_hub import gitio
-from guardrail_hub.drift import installed_version, kit_copies, normalized_ast_dump
+from guardrail_hub.drift import PRE_HUB, installed_version, kit_copies, normalized_ast_dump
 from guardrail_hub.errors import KitError
 from guardrail_hub.installer import ARCHITECTURE_TOML, VERSION_FILE
 from guardrail_hub.kit import KitFile, engine, kit_root, kit_version, load_manifest
@@ -239,11 +239,32 @@ def _state(kit_file: KitFile, found: Path) -> str:
 
 
 def _release(version: str) -> tuple[int, ...]:
-    """A kit version as numbers to order by. A pre-hub copy sorts before every release."""
+    """A kit version as numbers to order by (empty: not a version)."""
     try:
         return tuple(int(part) for part in version.split("."))
     except ValueError:
         return ()
+
+
+def _require_older(root: Path, installed: str, target: str) -> None:
+    """Refuse unless the repo is known to be on ``target`` or an earlier kit.
+
+    A copy from before the hub recorded versions has no marker and is older
+    than every release. A marker that exists and does not hold a version says
+    nothing, so it cannot show that this is an upgrade and not a step back.
+    """
+    if installed == PRE_HUB:
+        return
+    if not _release(installed):
+        raise KitError(
+            f"{VERSION_FILE} under {root} does not hold a kit version ({installed}): restore "
+            + "it first, an upgrade must know what it replaces"
+        )
+    if _release(installed) > _release(target):
+        raise KitError(
+            f"the kit under {root} is {installed}, newer than this hub's {target}: "
+            + "upgrade the hub, an older one must not take a repo back"
+        )
 
 
 def _obstruction(root: Path, path: str) -> str | None:
@@ -267,11 +288,7 @@ def plan(root: Path) -> Plan:
     if not config.is_file() or not (root / "tests" / "guardrail").is_dir():
         raise KitError(f"no kit is installed under {root}: use `guardrail-hub apply` first")
     installed, target = installed_version(root), kit_version()
-    if _release(installed) > _release(target):
-        raise KitError(
-            f"the kit under {root} is {installed}, newer than this hub's {target}: "
-            + "upgrade the hub, an older one must not take a repo back"
-        )
+    _require_older(root, installed, target)
     states: dict[str, list[str]] = {"same": [], "behind": [], "modified": [], "missing": []}
     for kit_file, found in kit_copies(root):
         if found is None:

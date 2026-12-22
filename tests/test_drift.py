@@ -181,6 +181,15 @@ def test_pre_hub_repo_version(tmp_path: Path) -> None:
     assert installed_version(repo) == "pre-hub"
 
 
+def test_a_version_marker_that_is_not_text_is_unreadable_not_pre_hub(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path)
+    marker = repo / "tests" / "guardrail" / "KIT_VERSION"
+    marker.parent.mkdir(parents=True)
+    marker.write_bytes("1.7.3\n".encode("utf-16"))
+
+    assert installed_version(repo) == "unreadable"
+
+
 # ── cpp adapter & monorepo subdir ─────────────────────────────────
 
 
