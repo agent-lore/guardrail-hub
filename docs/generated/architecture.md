@@ -68,6 +68,7 @@ graph TD
   History --> Gitio
   History --> Kit
   History --> Models
+  Installer --> Drift
   Installer --> Errors
   Installer --> Gitio
   Installer --> Kit
@@ -109,17 +110,17 @@ graph TD
   linkStyle 17 stroke:#bbb
   linkStyle 19 stroke:#bbb
   linkStyle 22 stroke:#bbb
-  linkStyle 23 stroke:#bbb
-  linkStyle 26 stroke:#bbb
+  linkStyle 24 stroke:#bbb
   linkStyle 27 stroke:#bbb
   linkStyle 28 stroke:#bbb
-  linkStyle 30 stroke:#bbb
-  linkStyle 32 stroke:#bbb
-  linkStyle 34 stroke:#bbb
-  linkStyle 36 stroke:#bbb
-  linkStyle 39 stroke:#bbb
-  linkStyle 42 stroke:#999,stroke-dasharray:4
-  linkStyle 45 stroke:#999,stroke-dasharray:4
-  linkStyle 49 stroke:#999,stroke-dasharray:4
+  linkStyle 29 stroke:#bbb
+  linkStyle 31 stroke:#bbb
+  linkStyle 33 stroke:#bbb
+  linkStyle 35 stroke:#bbb
+  linkStyle 37 stroke:#bbb
+  linkStyle 40 stroke:#bbb
+  linkStyle 43 stroke:#999,stroke-dasharray:4
+  linkStyle 46 stroke:#999,stroke-dasharray:4
   linkStyle 50 stroke:#999,stroke-dasharray:4
+  linkStyle 51 stroke:#999,stroke-dasharray:4
 ```

@@ -11,18 +11,19 @@ AST-normalized comparison of a repo's kit copy against the canonical kit.
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
-| `guardrail_hub.drift` | S | 0 | 3 |
+| `guardrail_hub.drift` | S | 0 | 4 |
 
 ## Public API
 
 ### `guardrail_hub.drift`
 - def `normalized_ast_dump` — Formatting-, comment-, and docstring-immune fingerprint of Python source.
+- def `kit_copies` — Each kit file a repo is expected to hold, with where it was found (None: missing).
 - def `installed_version`
 - def `compare_repo` — Drift report for one registered repo (never raises for repo-side problems).
 
 ## Dependencies
 
 - Depends on: [Kit](Kit.md), [Models](Models.md)
-- Used by: [Cli](Cli.md), [Web](Web.md)
+- Used by: [Cli](Cli.md), [Installer](Installer.md), [Web](Web.md)
 
 [← all generated docs](../README.md)

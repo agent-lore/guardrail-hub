@@ -1,4 +1,4 @@
-.PHONY: install fmt lint typecheck test check run diagrams metrics-history metrics-diff
+.PHONY: install fmt lint typecheck test check run diagrams kit-history metrics-history metrics-diff
 
 install:
 	uv sync
@@ -29,6 +29,12 @@ run:
 # rewrites docs/generated/ as a side effect — commit the result if it changed.
 diagrams:
 	uv run pytest tests/guardrail/ -q
+
+# Record the canonical kit's current state in src/guardrail_hub/kit_history.json,
+# so `guardrail-hub upgrade` recognises a repo on this version as on a kit
+# version and not as edited. Run after every change under kit/, and commit it.
+kit-history:
+	uv run python -c "from guardrail_hub import upgrade; print('recorded:', upgrade.record() or 'nothing new')"
 
 # Print the architecture-metrics trend, measured over the newest LIMIT mainline
 # commits (default 50; 0 = all) and cached under .guardrail/history/.

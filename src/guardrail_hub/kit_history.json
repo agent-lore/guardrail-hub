@@ -1,0 +1,221 @@
+{
+ "docs/quality-guide.md": [
+  "1a373ad86fe1c6f9",
+  "24689edbaeb42395",
+  "2e539bf0bd3d7edd",
+  "a0ecfb814eda00c8",
+  "ab2685ed2413634e",
+  "bb17dbc21fa55215",
+  "c4cfa64dd712084d",
+  "c9f2738e41e6faca",
+  "cf34e5ba78710ab0",
+  "f93c957533b4d7f2",
+  "ff4131084aa12463"
+ ],
+ "scripts/measure.py": [
+  "83855e9ce9a8de07"
+ ],
+ "scripts/metrics_diff.py": [
+  "1a63a6d9270a788b",
+  "5d0b9e94d3c46e8b"
+ ],
+ "scripts/metrics_history.py": [
+  "34d467f069335168",
+  "3a9b2b62278de5ff",
+  "68b9b13973c66436",
+  "98802e4f75af84b7",
+  "a276a6cc304a2ab1",
+  "ac04b274247a1d8c",
+  "cd36e4c080ae4b27"
+ ],
+ "scripts/quality.py": [
+  "14e0ff4773e3c875",
+  "1906b9c0ef94e9d5",
+  "230f48283d87c792",
+  "29eaa56015c2af99",
+  "3feac2b006b7fbf6",
+  "40c970a4220a1b64",
+  "436fcf65a2f19a12",
+  "46078c454415edec",
+  "5bf61b6ce5c89bb9",
+  "7a87875054d28473",
+  "826069c2ee59f327",
+  "8c384c7532fed248",
+  "90161a4c32f5cc24",
+  "9a05793dd34ba09a",
+  "a527fc95c6c6f368",
+  "bc15fc0e4087ea81",
+  "cdef89775f2cd88b"
+ ],
+ "tests/guardrail/AGENTS.md": [
+  "169c63844b1dc839",
+  "18fe5e90f92c80c0",
+  "1ffac5f4873ed97e",
+  "35433d39f2d7d2ca",
+  "3d4603f186376266",
+  "4f7d742544db24ce",
+  "5be02b1be1cac2ac",
+  "634a2828b1a32286",
+  "7bf4fc9c9a29aaa4",
+  "abb76d87f0fcce65",
+  "b35573524569108e",
+  "b8b5d463e3716c2c",
+  "c0358b1ea4692466",
+  "cb14db80eaab4bb7"
+ ],
+ "tests/guardrail/CLAUDE.md": [
+  "336cc4fbf19beaad"
+ ],
+ "tests/guardrail/_common.py": [
+  "18d40b40ead1b443",
+  "39116073e90fd724",
+  "86648cfc621b8ebc",
+  "a72a6a0231ffea69"
+ ],
+ "tests/guardrail/_component_pages.py": [
+  "535d82722ac8577b",
+  "ad8a580487237659",
+  "c60d62401946dd41"
+ ],
+ "tests/guardrail/_containers.py": [
+  "f246d4c2204cebe1"
+ ],
+ "tests/guardrail/_cpp_graph.py": [
+  "ec576ed7b43726c2"
+ ],
+ "tests/guardrail/_diagram_toolkit.py": [
+  "774366a0fb53564d",
+  "d1f658d41d2ca6cf"
+ ],
+ "tests/guardrail/_index.py": [
+  "5d8ffd06c898d8ff",
+  "75a82be3377a5159",
+  "9edb6517325db3e5",
+  "f5118617bb9db8d4"
+ ],
+ "tests/guardrail/_measurement.py": [
+  "016d2d83f5117388",
+  "07dbe45fd7254639"
+ ],
+ "tests/guardrail/_metrics_render.py": [
+  "3ab0125c36a9fbcd",
+  "3fbb932d8fa991ba",
+  "43f7f9e2ec057097",
+  "548c538de2c3fbdd",
+  "631b84e12bebe9ee",
+  "73c7b383b65cb9fe",
+  "78e8f379126b43ff",
+  "8a5f7a72be074654",
+  "90cf589e15510578",
+  "d858b5f332dd6e36",
+  "e73838c55d0fb2ef"
+ ],
+ "tests/guardrail/_metrics_toolkit.py": [
+  "2665c05d9709a87e",
+  "2bf6e08b17101b66",
+  "60acb64c6cbdb89a",
+  "b126db9b1928e028",
+  "ba41f07dd2fc82d3",
+  "cacc80705f5aec4f",
+  "eda885014642684e",
+  "f073f5a4575e20b6",
+  "f9067744667e748f"
+ ],
+ "tests/guardrail/_private_access.py": [
+  "4605d869f2017532",
+  "72c7e4d02f53c476",
+  "7696c1117d57629a",
+  "87e160b8bbcb48c9"
+ ],
+ "tests/guardrail/_shape.py": [
+  "4ba55a84a305c4f5",
+  "fad7f94b8b29a440"
+ ],
+ "tests/guardrail/_tool_catalog.py": [
+  "d2ec63619971840a"
+ ],
+ "tests/guardrail/conftest.py": [
+  "925dd4750cf9e45e",
+  "a920af8ed0c65810"
+ ],
+ "tests/guardrail/test_architecture_diagram.py": [
+  "eba55ff6329b132b"
+ ],
+ "tests/guardrail/test_component_pages.py": [
+  "a781b21cb726ae79"
+ ],
+ "tests/guardrail/test_container_diagram.py": [
+  "8b9ddcd89104ac24"
+ ],
+ "tests/guardrail/test_domain_model_diagram.py": [
+  "05071b40de31a18b",
+  "80c3aecb12187b2c"
+ ],
+ "tests/guardrail/test_generated_index.py": [
+  "7136d4cc55dbc894",
+  "75e42eef093bb342",
+  "7f6d59992408dfa3"
+ ],
+ "tests/guardrail/test_generated_manifest.py": [
+  "59996946eb1f8b2c"
+ ],
+ "tests/guardrail/test_layering_contract.py": [
+  "1ee41277d68fc54f",
+  "4409212e205c630c",
+  "94c126ce0905a843",
+  "f14c9b1e0820a29f",
+  "fef3fe326a2fc1ff"
+ ],
+ "tests/guardrail/test_metrics_budgets.py": [
+  "239afa9e717259cd",
+  "61e6b77e42f49e9c",
+  "7a2204075d067ded",
+  "9e9a9a1c4724a623",
+  "bc16de846c7971b4",
+  "e4ed6c52cd566170",
+  "faa9825167694478"
+ ],
+ "tests/guardrail/test_metrics_snapshot.py": [
+  "065b6c3bcbf91736",
+  "6d4203d2797810d6",
+  "928af50ab8af2d7c",
+  "f00befec9c4a5111"
+ ],
+ "tests/guardrail/test_tool_catalog.py": [
+  "a80231840a3a6f90"
+ ],
+ "tests/test_measure.py": [
+  "5d40713216a754a4",
+  "9cbe1f9314fe9345"
+ ],
+ "tests/test_metrics_diff.py": [
+  "70f379d05c02e0d0",
+  "ab92aca6e8b904d0"
+ ],
+ "tests/test_metrics_history.py": [
+  "20e71b3f6f6a29bc",
+  "3306bd1da880627f",
+  "58def329ae98bfb3",
+  "9b33fdb1de8fd17e",
+  "a6d6c3f7db3d936f"
+ ],
+ "tests/test_quality.py": [
+  "0d2f71f85ec2de5d",
+  "0e3b28afb3c277c3",
+  "1243bcd0dd55409d",
+  "22ffe5ab68dbebe9",
+  "29d46538bfcbf40d",
+  "4a8bc9303ec37915",
+  "8c84c2fc8a664b26",
+  "a984a287b0e20e0b",
+  "a9b77a2519c25d07",
+  "b1629a8c9b482def",
+  "b81ecf4b3dc05a0e",
+  "c7fc04175c9be088",
+  "ca7c37689193d4e7",
+  "d1142bacfe242208",
+  "d26db3c844ace7dd",
+  "e5a5ed1cb211bc60",
+  "f0febfaad237c969"
+ ]
+}

@@ -1,0 +1,4 @@
+metric = "component_edge"
+target = "Installer -> Drift"
+reason = "`guardrail-hub upgrade` replaces a kit file only when its logic is a state the canonical kit has had, and refuses one edited in the repo. \"Same logic\" is Drift's definition (the normalized AST that ignores formatting and docstrings), and which kit files a repo should hold, adapters included, is Drift's answer too. Restating either in the installer would let the upgrade and the drift report disagree about whether a repo's kit is the canon."
+review = "Fleet upgrade command (Lithos task ae63bf72). Revisit if the drift report starts telling an older kit version from a local edit itself: the history of canonical states then belongs in Drift, and upgrade should ask it."

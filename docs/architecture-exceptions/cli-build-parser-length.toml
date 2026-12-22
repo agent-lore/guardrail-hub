@@ -1,0 +1,5 @@
+metric = "function_length"
+target = "guardrail_hub.cli._build_parser"
+limit = 89
+reason = "One flat list of argparse declarations: a block per subcommand, each a handful of `add_argument` calls and their help text, complexity 1. It reads top to bottom as the command line's whole surface. A builder per subcommand would be seven functions with one caller each, called in a row from here: the list would be the same length, spread over eight places. The headroom is for one more subcommand of ordinary size."
+review = "Passed 75 lines when `upgrade` was added (Lithos task ae63bf72). Revisit when a subcommand's options need logic of their own (that subcommand then gets its own builder), or the length passes 89."

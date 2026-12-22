@@ -25,14 +25,14 @@ src_layout   = "src"
 # (docs/generated/components/<Component>.md). test_component_pages requires one
 # for every component in [components].
 [component_docs]
-Cli        = "The guardrail-hub console script: serve, apply, drift, version."
+Cli        = "The guardrail-hub console script: serve, apply, upgrade, drift, measure, findings, version."
 Web        = "FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, the Attention page with its Lithos task actions, and the read-only MCP endpoint (/mcp) agents triage findings through."
 Store      = "In-process cache over the scanners, keyed on checkout state (HEAD sha + mtimes)."
 RepoScan   = "Worktree scanner: one registered checkout -> RepoSnapshot with badges, never a crash."
 History    = "The time-series layer: the hub's own per-commit measurements (canonical analyzer, cached), the metric history built from them, plus the hotspot derivation, the budget-change ledger, change-coupling mining, findings over time (when each finding appeared, how it moved, which exceptions need a decision), and triage (findings grouped into one decision per file, with a floor under which nothing is queued)."
 Budgets    = "[budgets] declarations vs measured metrics, by the kit's ratchet rule -> ok/held/slack/breach/unknown traffic lights."
 Drift      = "AST-normalized comparison of a repo's kit copy against the canonical kit."
-Installer  = "guardrail-hub apply: writes the kit + a prefilled architecture.toml, prints the wiring."
+Installer  = "guardrail-hub apply and upgrade: writes the kit into a repo that has none, and brings an installed kit up to the canonical one (working copy only)."
 Kit        = "Access to the canonical kit: files, manifest roster, version, and its policy engine (the rules the hub shares with each repo's own checks)."
 DocsRender = "Markdown rendering for generated docs: mermaid fences, escape-link rewriting, containment."
 Gitio      = "The one git subprocess seam (rev-parse, status, first-parent log, show, clone/fetch)."
@@ -51,7 +51,7 @@ RepoScan   = ["guardrail_hub.repo_scan"]
 History    = ["guardrail_hub.history", "guardrail_hub.measure", "guardrail_hub.hotspots", "guardrail_hub.budget_ledger", "guardrail_hub.coupling", "guardrail_hub.archmap", "guardrail_hub.review", "guardrail_hub.findings", "guardrail_hub.triage"]
 Budgets    = ["guardrail_hub.budgets"]
 Drift      = ["guardrail_hub.drift"]
-Installer  = ["guardrail_hub.installer"]
+Installer  = ["guardrail_hub.installer", "guardrail_hub.upgrade"]
 Kit        = ["guardrail_hub.kit"]
 DocsRender = ["guardrail_hub.docs_render"]
 Gitio      = ["guardrail_hub.gitio"]
@@ -107,6 +107,7 @@ exclude_modules = [
     "guardrail_hub.review",
     "guardrail_hub.lithos_tasks",  # TaskDraft, TaskRef, Decision: the Lithos wire, not domain entities
     "guardrail_hub.mcp_answers",  # LithosView: what an MCP answer says about Lithos, not a domain entity
+    "guardrail_hub.upgrade",  # Plan: what one kit upgrade would write, an operation's result, not a domain entity
 ]
 
 

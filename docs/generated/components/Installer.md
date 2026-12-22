@@ -3,7 +3,7 @@
 
 # Installer
 
-guardrail-hub apply: writes the kit + a prefilled architecture.toml, prints the wiring.
+guardrail-hub apply and upgrade: writes the kit into a repo that has none, and brings an installed kit up to the canonical one (working copy only).
 
 **Tier:** Core
 
@@ -12,6 +12,7 @@ guardrail-hub apply: writes the kit + a prefilled architecture.toml, prints the 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
 | `guardrail_hub.installer` | M | 0 | 2 |
+| `guardrail_hub.upgrade` | M | 2 | 7 |
 
 ## Public API
 
@@ -19,9 +20,20 @@ guardrail-hub apply: writes the kit + a prefilled architecture.toml, prints the 
 - def `build_architecture_skeleton` — The prefilled docs/architecture.toml for a new port.
 - def `apply_kit` — Port the kit into ``target``; returns the human report. Never edits files.
 
+### `guardrail_hub.upgrade`
+- def `digest` — What identifies a kit file's content: its logic for Python, its bytes otherwise.
+- def `unrecorded` — Kit files whose current content is missing from the history (a kit change not recorded).
+- def `record` — Add the canonical kit's current state to the history; returns the paths added.
+- class `Migrated` — ``architecture.toml`` after the migrations: what changed, and what was left to a person.
+- def `migrate` — ``architecture.toml``, as the bytes on disk, brought to what the canonical kit accepts.
+- class `Plan` — What upgrading one kit instance would do. Nothing is written to make it.
+- def `plan` — What it takes to bring the kit under ``root`` to the canonical version.
+- def `apply` — Write the plan into the working copy. Refuses a blocked plan.
+- def `describe` — The plan as a person reads it, and what to do next.
+
 ## Dependencies
 
-- Depends on: [Errors](Errors.md), [Gitio](Gitio.md), [Kit](Kit.md)
+- Depends on: [Drift](Drift.md), [Errors](Errors.md), [Gitio](Gitio.md), [Kit](Kit.md)
 - Used by: [Cli](Cli.md)
 
 [← all generated docs](../README.md)

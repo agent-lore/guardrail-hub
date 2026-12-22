@@ -96,13 +96,19 @@ def normalized_ast_dump(source: str) -> str:
     return ast.dump(tree, include_attributes=False)
 
 
+def _table(architecture: Mapping[str, Any], name: str) -> Mapping[str, Any]:
+    """A table of architecture.toml, empty when the repo wrote something else under that name."""
+    found = architecture.get(name, {})
+    return found if isinstance(found, Mapping) else {}
+
+
 def _adapters_enabled(architecture: Mapping[str, Any]) -> set[str]:
     enabled = set()
-    if architecture.get("tool_catalog", {}).get("include_modules"):
+    if _table(architecture, "tool_catalog").get("include_modules"):
         enabled.add("adapter-tool-catalog")
-    if architecture.get("containers", {}).get("stores"):
+    if _table(architecture, "containers").get("stores"):
         enabled.add("adapter-containers")
-    if architecture.get("project", {}).get("language") == "cpp":
+    if _table(architecture, "project").get("language") == "cpp":
         enabled.add("adapter-cpp")
     return enabled
 
@@ -113,7 +119,7 @@ def _load_architecture(repo: Path) -> Mapping[str, Any]:
         return {}
     try:
         return tomllib.loads(path.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError):
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
         return {}
 
 
@@ -122,6 +128,20 @@ def _resolve(repo: Path, kit_file: KitFile) -> Path | None:
         if (repo / candidate).is_file():
             return repo / candidate
     return None
+
+
+def kit_copies(root: Path) -> list[tuple[KitFile, Path | None]]:
+    """Each kit file a repo is expected to hold, with where it was found (None: missing).
+
+    An adapter's files are expected only when the repo's architecture.toml
+    turns that adapter on.
+    """
+    enabled = _adapters_enabled(_load_architecture(root))
+    return [
+        (kit_file, _resolve(root, kit_file))
+        for kit_file in load_manifest()
+        if not kit_file.role.startswith("adapter-") or kit_file.role in enabled
+    ]
 
 
 def _compare_python(kit_file: KitFile, found: Path) -> FileDrift:

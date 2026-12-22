@@ -3,7 +3,7 @@
 
 # Cli
 
-The guardrail-hub console script: serve, apply, drift, version.
+The guardrail-hub console script: serve, apply, upgrade, drift, measure, findings, version.
 
 **Tier:** Entrypoints
 
