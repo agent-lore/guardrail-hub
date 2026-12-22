@@ -376,7 +376,7 @@ class HubTools:
                     "target": target,
                     "function": function_shape(tip, target),
                     "test_coverage": function_tested(tip, target, tested),
-                    "findings": [finding_detail(f, lithos) for f in rows],
+                    "findings": [finding_detail(f, lithos, evidence.rows) for f in rows],
                 }
                 for target, rows in found.targets.items()
             ],
@@ -490,7 +490,11 @@ class HubTools:
         starts after the decision, at `history_from`, and the finding no
         longer measures what the task recorded, so it cannot tell),
         `inapplicable` (the task was filed for a finding that asks a different
-        question, `prior_decision.about`, and cannot settle this one) or `none`.
+        question, `prior_decision.about`, and cannot settle this one),
+        `not_landed` (`prior_decision.verdict` is `refactor`, its task was
+        completed more than 14 days ago and nothing that task decided has got
+        smaller or gone since it was filed: look at that task's pull request
+        before deciding again) or `none`.
         Only `stands` keeps the finding out of the queue. Read it before
         deciding again. The draft's `metadata.guardrail_values` records what
         each finding measures now: the only evidence left once the history
@@ -504,7 +508,7 @@ class HubTools:
             raise _absent(f"no finding {key!r}", evidence.covered)
         lithos = await self._lithos.view()
         return {
-            "finding": finding_detail(finding, lithos),
+            "finding": finding_detail(finding, lithos, evidence.rows),
             "coverage": coverage_payload(evidence.covered),
             "lithos": lithos.payload(),
             "task_draft": self._draft(evidence, finding, lithos, window(days)),

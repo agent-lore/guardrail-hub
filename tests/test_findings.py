@@ -250,6 +250,17 @@ def test_a_finding_remembers_when_its_value_last_rose() -> None:
         "pkg.a.steady": None,  # there from the first commit kept, and flat since
         "pkg.a.late": ago(20),
     }
+    # And when it last got smaller while staying a finding: where a refactor shows.
+    fell = {target: f.fell_at.date() if f.fell_at else None for target, f in found.items()}
+    assert fell == {"pkg.a.run": ago(20), "pkg.a.steady": None, "pkg.a.late": None}
+    # Going away counts as a fall: under its threshold at one commit, back at the next.
+    back = history(
+        (ago(90), measured({"pkg.a.run": 14})),
+        (ago(40), measured({"pkg.a.steady": 11})),
+        (ago(2), measured({"pkg.a.run": 12, "pkg.a.steady": 11})),
+    )
+    returned = by_target(repo_findings(back, 30, TODAY, {}))["pkg.a.run"]
+    assert returned.fell_at is not None and returned.fell_at.date() == ago(40)
     # Only the day is known here, so the end of it is used: a decision recorded
     # that day does not count as made since.
     assert found["pkg.a.late"].grew_at == datetime.datetime.combine(

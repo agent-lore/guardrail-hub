@@ -451,6 +451,55 @@ def test_the_value_a_task_recorded_is_read_only_when_it_is_a_number() -> None:
     assert decided(None) is None
 
 
+def test_a_decision_carries_the_verdict_its_outcome_opens_with_and_when_it_was_filed() -> None:
+    def decided(outcome: object) -> Decision:
+        metadata = {"guardrail_finding": KEY}
+        task = {"id": "t-1", "resolved_at": "2026-12-02T00:00:00Z", "metadata": metadata}
+        task |= {"outcome": outcome, "created_at": "2026-12-01T00:00:00Z"}
+        return finding_decisions({"tasks": [task]})[KEY]
+
+    assert decided("decision: refactor\nwhy: two jobs").verdict == "refactor"
+    assert decided("\n**Decision:** Leave - one table").verdict == "leave"
+    assert decided("- decision: `accept`").verdict == "accept"
+    assert decided("decision: policy").created_at == "2026-12-01T00:00:00Z"
+    # Free text decides nothing: not another word, not the format quoted further down.
+    assert decided("decision: refactored already").verdict == ""
+    assert decided("decision: refactor was rejected").verdict == ""
+    assert decided("decision: refactor-not-needed").verdict == ""
+    assert decided("decision: refactor_later").verdict == ""
+    assert decided("decision: leave - one dispatch table").verdict == "leave"
+    assert decided("decision: refactor (pull request 12)").verdict == "refactor"
+    assert decided("decision: " + "*" * 300_000).verdict == ""
+    assert decided("Split it.\ndecision: refactor").verdict == ""
+    assert decided("we took the decision: refactor").verdict == ""
+    assert decided(None).verdict == "" and decided(7).verdict == ""
+
+
+def test_a_refactor_that_never_landed_gets_its_task_action_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The fixture's commits are dated, so that a task can be older than the grace period.
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00+00:00")
+    hub = _hub(tmp_path)
+    decision = Decision(
+        id="deadbeefcafe0000",
+        title="Split route",
+        outcome="x",
+        resolved_at="2026-02-02T00:00:00Z",
+        verdict="leave",
+        created_at="2026-02-01T00:00:00Z",
+    )
+
+    hub.lithos.decided[KEY] = decision
+    left = hub.client.get("/attention").text
+    hub.lithos.decided[KEY] = dataclasses.replace(decision, verdict="refactor")
+    never_landed = hub.client.get("/attention").text
+
+    assert "decided <code>deadbeef</code>" in left
+    assert "decided <code>" not in never_landed
+    assert never_landed.count("Create task") == left.count("Create task") + 1
+
+
 # ── Regressions from the review of #10 ────────────────────────────────
 
 

@@ -11,6 +11,7 @@ from guardrail_hub.triage import (
     Recorded,
     cluster_findings,
     decision_state,
+    landed,
     marginal,
     ranked_after,
     settled,
@@ -293,6 +294,92 @@ def test_a_task_filed_for_a_size_finding_never_settles_a_reach_in_the_same_file(
     assert settled(reach, {reach.key: Recorded(after, about=reach.key)})
     tests_import = "r|tests_private_import|pkg.mod"
     assert settled(reach, {reach.key: Recorded(after, about=tests_import)})
+
+
+HISTORY = datetime.datetime(2026, 5, 1, tzinfo=datetime.UTC)
+FILED = datetime.datetime(2026, 7, 1, tzinfo=datetime.UTC)
+DONE = FILED + datetime.timedelta(days=1)
+MUCH_LATER = DONE + datetime.timedelta(days=30)
+
+
+def _refactor(**changes: object) -> dict[str, Recorded]:
+    """A decision to refactor ``_finding``: filed, then completed a day later."""
+    recorded = Recorded(DONE.isoformat(), verdict="refactor", filed=FILED.isoformat(), task="t-1")
+    return {_finding().key: dataclasses.replace(recorded, **changes)}  # type: ignore[arg-type]
+
+
+def test_a_refactor_the_measurements_never_show_is_back_in_the_queue() -> None:
+    unchanged = _finding(history_from=HISTORY)
+
+    assert decision_state(unchanged, _refactor(), MUCH_LATER) == "not_landed"
+    assert not settled(unchanged, _refactor(), MUCH_LATER)
+    (cluster,) = cluster_findings([unchanged], _refactor(), MUCH_LATER)
+    assert cluster.band == "act" and work_queue([cluster]) == [cluster]
+    # Accepting or leaving a finding promises no change, so the same silence is fine.
+    for verdict in ("leave", "accept", "policy"):
+        assert decision_state(unchanged, _refactor(verdict=verdict), MUCH_LATER) == "stands"
+    (left,) = cluster_findings([unchanged], _refactor(verdict="leave"), MUCH_LATER)
+    assert left.band == "decided"
+
+
+def test_a_refactor_has_a_grace_period_to_reach_the_mainline() -> None:
+    unchanged = _finding(history_from=HISTORY)
+    last_day = DONE + datetime.timedelta(days=14)
+
+    assert decision_state(unchanged, _refactor(), last_day) == "stands"
+    assert decision_state(unchanged, _refactor(), last_day + datetime.timedelta(1)) == "not_landed"
+
+
+def test_a_refactor_landed_when_the_finding_got_smaller_since_its_task_was_filed() -> None:
+    merged = _finding(history_from=HISTORY, fell_at=FILED + datetime.timedelta(days=3))
+    before_the_task = _finding(history_from=HISTORY, fell_at=FILED - datetime.timedelta(days=3))
+
+    assert decision_state(merged, _refactor(), MUCH_LATER) == "stands"
+    assert decision_state(before_the_task, _refactor(), MUCH_LATER) == "not_landed"
+
+
+def test_one_task_is_one_decision_however_many_findings_it_covers() -> None:
+    # One task decided the function's complexity and its length; the merged
+    # refactor shrank the complexity and left the length as it was.
+    complexity = _finding(history_from=HISTORY, fell_at=FILED + datetime.timedelta(days=3))
+    length = _finding(metric="function_length", value=200, threshold=75, history_from=HISTORY)
+    one_task = {**_refactor(), length.key: _refactor()[complexity.key]}
+
+    (cluster,) = cluster_findings([complexity, length], one_task, MUCH_LATER)
+
+    assert landed([complexity, length], one_task) == {"t-1"}
+    assert cluster.band == "decided"
+    # The same when the refactor removed the complexity finding altogether...
+    (alone,) = cluster_findings([length], one_task, MUCH_LATER)
+    assert alone.band == "decided"
+    # ...but not when neither moved, or when the finding that moved has a task of its own.
+    flat = dataclasses.replace(complexity, fell_at=None)
+    (unmoved,) = cluster_findings([flat, length], one_task, MUCH_LATER)
+    other_task = {**one_task, complexity.key: Recorded(DONE.isoformat(), task="t-2")}
+    (apart,) = cluster_findings([complexity, length], other_task, MUCH_LATER)
+    assert unmoved.band == "act" and apart.band == "act"
+    assert (
+        decision_state(length, other_task, MUCH_LATER, landed([complexity, length], other_task))
+        == "not_landed"
+    )
+
+
+def test_a_refactor_the_hub_could_not_have_seen_keeps_standing() -> None:
+    history_starts_later = _finding(history_from=FILED + datetime.timedelta(days=5))
+    reaches_back = _finding(history_from=HISTORY)
+
+    # A fall before the history starts cannot be seen, so its absence proves nothing.
+    assert decision_state(history_starts_later, _refactor(), MUCH_LATER) == "stands"
+    assert decision_state(reaches_back, _refactor(filed=""), MUCH_LATER) == "stands"
+    assert decision_state(reaches_back, _refactor(filed="yesterday"), MUCH_LATER) == "stands"
+    # An outcome the hub cannot read as a verdict behaves as it always did.
+    assert decision_state(reaches_back, _refactor(verdict=""), MUCH_LATER) == "stands"
+
+
+def test_a_refactor_that_grew_back_is_grown_not_unlanded() -> None:
+    grown = _finding(history_from=HISTORY, grew_at=DONE + datetime.timedelta(days=2))
+
+    assert decision_state(grown, _refactor(), MUCH_LATER) == "grew"
 
 
 def test_a_cluster_whose_open_findings_are_all_decided_leaves_the_queue() -> None:

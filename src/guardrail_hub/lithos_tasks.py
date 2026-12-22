@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
@@ -44,6 +45,11 @@ VALUES_KEY = "guardrail_values"
 AGENT_NAME = "Guardrail Hub"
 AGENT_TYPE = "guardrail-hub"
 MAX_OUTCOME = 1000  # a decision's outcome, as much of it as the hub passes on
+# What a completed task can say was decided, on the first line of its outcome
+# (`decision: refactor`): the form the guardrails skill asks for.
+VERDICTS = ("refactor", "accept", "policy", "leave")
+_VERDICT = re.compile(r"[\s*`_>#-]*decision[\s*`_]*:[\s*`_]*([a-z]+)(?![\w-])", re.IGNORECASE)
+_EMPHASIS = " \t*`_"
 _AGENT_ID_CODES = frozenset({"agent_not_registered", "agent_id_case_mismatch", "invalid_agent_id"})
 
 
@@ -78,6 +84,11 @@ class Decision:
     value: int | None = None
     # The finding the task was filed for: this one, or another in the same file.
     about: str = ""
+    # What the outcome's first line says was decided: one of ``VERDICTS``, or
+    # "" where it does not say so in the form the skill asks for.
+    verdict: str = ""
+    # When the task was filed (an ISO timestamp, "" where Lithos gave none).
+    created_at: str = ""
 
 
 class LithosTasks(Protocol):
@@ -159,6 +170,22 @@ def _baseline(task: Mapping[str, Any], key: str) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+def verdict(outcome: str) -> str:
+    """The decision an outcome opens with, or "" (the text is free and untrusted).
+
+    Only the first line that has any text is read, so prose further down that
+    quotes the format ("decision: refactor was considered") decides nothing.
+    """
+    first = next((line for line in outcome.splitlines() if line.strip()), "")
+    found = _VERDICT.match(first)
+    if found is None or found.group(1).lower() not in VERDICTS:
+        return ""
+    # The word stands alone or is followed by punctuation ("leave - one table").
+    # More words after it ("refactor was rejected") are a sentence, not a verdict.
+    rest = first[found.end() :].lstrip(_EMPHASIS)
+    return "" if rest[:1].isalnum() else found.group(1).lower()
+
+
 def baselines(measured: Mapping[str, int | None]) -> dict[str, dict[str, int]]:
     """The metadata that records what each finding measures now (empty: nothing to record)."""
     values = {key: value for key, value in measured.items() if value is not None}
@@ -184,6 +211,8 @@ def finding_decisions(payload: Mapping[str, Any]) -> dict[str, Decision]:
             resolved_at=str(task.get("resolved_at") or ""),
             value=_baseline(task, key),
             about=str(task["metadata"].get(FINDING_KEY) or ""),
+            verdict=verdict(str(task.get("outcome") or "")),
+            created_at=str(task.get("created_at") or ""),
         )
         if key not in found or decision.resolved_at > found[key].resolved_at:
             found[key] = decision

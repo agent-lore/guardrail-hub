@@ -503,6 +503,39 @@ def _decide(hub: Hub, *metrics: str, when: str = "2999-01-01T00:00:00Z") -> None
         )
 
 
+async def test_a_refactor_decided_and_never_merged_returns_to_the_queue_and_says_why(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The fixture's commits are dated, so that a task can be older than the grace period.
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00+00:00")
+    hub = _hub(tmp_path)
+
+    def decide(verdict: str) -> None:
+        for metric in ("function_complexity", "function_length"):
+            hub.lithos.decided[f"mini|{metric}|mini.core.sprawl"] = Decision(
+                id="t-5",
+                title="Split sprawl",
+                outcome=f"decision: {verdict}\nevidence: pull request 12",
+                resolved_at="2026-02-02T00:00:00Z",
+                verdict=verdict,
+                created_at="2026-02-01T00:00:00Z",
+            )
+
+    decide("leave")
+    left = await hub.tools.work_queue()
+    decide("refactor")
+    queue = await hub.tools.work_queue()
+    found = await hub.tools.get_finding("mini", "function_complexity", "mini.core.sprawl")
+
+    assert (left["clusters"], left["decided"]) == ([], 1)
+    assert [c["cluster"] for c in queue["clusters"]] == [CORE] and queue["decided"] == 0
+    assert found["finding"]["decision_state"] == "not_landed"
+    # The old task comes back with it, so the next agent checks its pull request first.
+    assert found["finding"]["prior_decision"]["id"] == "t-5"
+    assert found["finding"]["prior_decision"]["verdict"] == "refactor"
+    assert "pull request 12" in found["finding"]["prior_decision"]["outcome"]
+
+
 async def test_a_cluster_with_a_standing_decision_leaves_the_queue_and_the_counts(
     hub: Hub,
 ) -> None:
@@ -1048,7 +1081,12 @@ def test_the_newest_completed_task_is_the_finding_s_decision() -> None:
 
     assert finding_decisions(payload) == {
         SPRAWL_COMPLEXITY: Decision(
-            "new", "task new", "decision: refactor", "2026-12-01T00:00:00Z", about=SPRAWL_COMPLEXITY
+            "new",
+            "task new",
+            "decision: refactor",
+            "2026-12-01T00:00:00Z",
+            about=SPRAWL_COMPLEXITY,
+            verdict="refactor",
         )
     }
     assert finding_decisions({"tasks": "nope"}) == {}

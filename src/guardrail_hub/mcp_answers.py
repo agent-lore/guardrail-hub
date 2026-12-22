@@ -48,6 +48,14 @@ _LITHOS_NOTES: dict[LithosState, str] = {
 }
 
 
+def as_recorded(decisions: Mapping[str, Decision]) -> dict[str, triage.Recorded]:
+    """Lithos's decisions as the triage rule reads them."""
+    return {
+        key: triage.Recorded(d.resolved_at, d.value, d.about, d.verdict, d.created_at, d.id)
+        for key, d in decisions.items()
+    }
+
+
 @dataclass(frozen=True)
 class LithosView:
     """The open tasks and recorded decisions about findings, or why they are unknown."""
@@ -71,15 +79,20 @@ class LithosView:
 
     def decided_on(self) -> dict[str, triage.Recorded]:
         """Each finding's newest recorded decision (empty when Lithos is unknown)."""
-        return {
-            key: triage.Recorded(d.resolved_at, d.value, d.about) for key, d in self.decided.items()
-        }
+        return as_recorded(self.decided)
 
-    def decision_state(self, finding: Finding) -> triage.DecisionState | None:
-        """Whether a recorded decision still covers the finding (None: Lithos is unknown)."""
+    def decision_state(
+        self, finding: Finding, rows: Sequence[Finding]
+    ) -> triage.DecisionState | None:
+        """Whether a recorded decision still covers the finding (None: Lithos is unknown).
+
+        ``rows`` is every finding of the finding's repo: a refactor is judged
+        by what its task did to any of them (``triage.landed``).
+        """
         if self.state != "ok":
             return None
-        return triage.decision_state(finding, self.decided_on())
+        decided = self.decided_on()
+        return triage.decision_state(finding, decided, shown=triage.landed(rows, decided))
 
     def count(self, known: Mapping[str, TaskRef | Decision], keys: Sequence[str]) -> int | None:
         """How many tasks Lithos has about ``keys`` (None: it could not be asked).
@@ -173,8 +186,11 @@ def finding_row(finding: Finding) -> Payload:
     }
 
 
-def finding_detail(finding: Finding, lithos: LithosView) -> Payload:
-    """One finding with its history, its exception and what Lithos holds about it."""
+def finding_detail(finding: Finding, lithos: LithosView, rows: Sequence[Finding]) -> Payload:
+    """One finding with its history, its exception and what Lithos holds about it.
+
+    ``rows`` is every finding of its repo (see ``LithosView.decision_state``).
+    """
     return {
         **finding_row(finding),
         "module": finding.module,
@@ -188,7 +204,7 @@ def finding_detail(finding: Finding, lithos: LithosView) -> Payload:
         "exception_review": finding.review,
         "task": lithos.task(finding.key),
         "prior_decision": lithos.decision(finding.key),
-        "decision_state": lithos.decision_state(finding),
+        "decision_state": lithos.decision_state(finding, rows),
         "history_from": finding.history_from.isoformat() if finding.history_from else None,
     }
 
