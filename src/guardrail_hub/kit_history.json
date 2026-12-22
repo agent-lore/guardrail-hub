@@ -133,6 +133,7 @@
  "tests/guardrail/_shape.py": [
   "32b65dd49a613a8f",
   "4ba55a84a305c4f5",
+  "c3b6a0d8ddfd06bb",
   "fad7f94b8b29a440"
  ],
  "tests/guardrail/_tool_catalog.py": [
