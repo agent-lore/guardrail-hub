@@ -8,6 +8,7 @@ from copy import deepcopy
 
 from scripts.quality import (
     BUDGET_ACTUALS,
+    EXCEPTIONS_DIR,
     NEAR_LIMIT,
     REMOVED_BUDGETS,
     UNUSED_HEADROOM,
@@ -470,6 +471,44 @@ def test_a_removed_ceiling_declared_invariant_blocks_with_the_way_out() -> None:
     # Deleting it is a decision: the per-module rule blocks only where a gate is on.
     assert "It was declared an invariant, so it blocked." in text
     assert "enforce_new or enforce_worsened is on (here enforce_new is off" in text
+
+
+def test_the_removal_note_follows_the_policy_of_the_rule_that_replaced_the_key() -> None:
+    """The replacement is gated and accepts exceptions only under a review policy."""
+
+    def note(replacement: str, key: str = "cross_component_edges") -> str:
+        policies = {key: "invariant", REMOVED_BUDGETS[key]: replacement}
+        return removed_budget_note(key, policy_config({"policies": policies})) or ""
+
+    reviewed, pinned, shown = note("review"), note("invariant"), note("context")
+    assert "blocks only where enforce_new_edges is on" in reviewed
+    assert "docs/architecture-exceptions/ accepts one" in reviewed
+    # An invariant replacement blocks whatever the gate, and takes no exception file.
+    assert "[policies] component_edge is an invariant here" in pinned
+    assert "every new dependency blocks, whatever the [review] gates" in pinned
+    assert "Its replacement blocks too, whatever the gates" in pinned
+    # A context replacement never blocks, gate or no gate.
+    assert "[policies] component_edge is context here" in shown
+    assert "Its replacement never blocks here, whatever the gates" in shown
+    for text in (pinned, shown):
+        assert "enforce_new_edges" not in text and EXCEPTIONS_DIR not in text
+        assert "get an explicit decision first" in text
+    assert "every one over its threshold blocks" in note("invariant", "max_module_lines")
+
+
+def test_the_replacement_policy_decides_what_blocks_once_the_key_is_deleted() -> None:
+    def blocked(replacement: str, gate: bool) -> list:
+        new = snapshot(3)
+        new["graph"]["edges"] = [{"source": "Api", "target": "Store", "imports": ["a -> b"]}]
+        new["review"] = policy_config(
+            {"policies": {"component_edge": replacement}, "review": {"enforce_new_edges": gate}}
+        )
+        return [row["target"] for row in report(snapshot(3), new)["blocked"]]
+
+    assert blocked("invariant", gate=False) == ["Api -> Store"]
+    assert blocked("context", gate=True) == []
+    assert blocked("review", gate=False) == []
+    assert blocked("review", gate=True) == ["Api -> Store"]
 
 
 def test_deleting_a_removed_invariant_is_a_decision_not_a_clean_up() -> None:

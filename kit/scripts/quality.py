@@ -93,44 +93,72 @@ def budget_state(actual: int | None, limit: int) -> str:
     return "slack" if actual < limit else "held"
 
 
+def _replacement(metric: str, mode: str) -> str:
+    """What the rule that replaced a removed key does with a finding, under its policy here."""
+    edge = metric == EDGE_METRIC
+    if mode == "invariant":
+        what = "every new dependency" if edge else "every one over its threshold"
+        return (
+            f"[policies] {metric} is an invariant here: {what} blocks, whatever the "
+            + "[review] gates, and no exception file accepts one."
+        )
+    if mode == "context":
+        what = "new dependencies" if edge else "the ones over their threshold"
+        return f"[policies] {metric} is context here: {what} are reported and never block."
+    if edge:
+        judged, accepted = "judges each new dependency in the pull request that adds it", "one"
+    else:
+        judged, accepted = "judges each one against its threshold", "one with a limit of its own"
+    return f"[review] {metric} {judged}, and one file in {EXCEPTIONS_DIR} accepts {accepted}."
+
+
 def _what_an_invariant_loses(metric: str, config: dict) -> str:
     """Why deleting a removed key that was an invariant is a decision, not a clean-up."""
+    lead = "It was declared an invariant, so it blocked. "
+    total = "a rule per function, module or dependency is not the same rule as a total. "
+    ask = "get an explicit decision first."
+    mode = policy_mode(config, metric)
+    if mode == "invariant":
+        return (
+            f"{lead}Its replacement blocks too, whatever the gates, but {total}"
+            + f"Deleting the key may change what blocks: {ask}"
+        )
+    if mode == "context":
+        return (
+            f"{lead}Its replacement never blocks here, whatever the gates, so deleting the "
+            + f"key removes that block: {ask} Do not change a policy or switch a gate "
+            + "yourself to make this pass."
+        )
     gates = ("enforce_new_edges",) if metric == EDGE_METRIC else ("enforce_new", "enforce_worsened")
     known = [gate for gate in gates if isinstance(config.get(gate), bool)]
     here = ", ".join(f"{gate} is {'on' if config[gate] else 'off'}" for gate in known)
     return (
-        "It was declared an invariant, so it blocked. Its replacement blocks only where "
+        f"{lead}Its replacement blocks only where "
         + " or ".join(gates)
         + " is on"
         + (f" (here {here})" if here else "")
-        + ", and a rule per function, module or dependency is not the same rule as a "
-        + "total. Deleting the key may change what blocks: check the gates and get an "
-        + "explicit decision first. Do not switch a gate yourself to make this pass."
+        + f", and {total}Deleting the key may change what blocks: check the gates and {ask} "
+        + "Do not switch a gate yourself to make this pass."
     )
 
 
 def removed_budget_note(key: str, config: dict | None = None) -> str | None:
     """What to do about a removed ``[budgets]`` key (None: the key was not removed).
 
-    With the review ``config``, a key that was declared an invariant also says
+    With the review ``config``, the note describes the replacement under the
+    policy it has there, and a key that was declared an invariant also says
     what deleting it would change.
     """
     metric = REMOVED_BUDGETS.get(key)
     if metric is None:
         return None
-    if metric == EDGE_METRIC:
-        judged = "judges each new dependency in the pull request that adds it"
-        accepted = "accepts one"
-    else:
-        judged = "judges each one against its threshold"
-        accepted = "accepts one with a limit of its own"
+    declared = config or {}
     note = (
         f"Budget {key} was removed in kit {'1.7.5' if key in _CEILINGS else '1.9.1'}: delete it "
-        + f"from [budgets] and [policies]. [review] {metric} {judged}, and one file in "
-        + f"{EXCEPTIONS_DIR} {accepted}."
+        + f"from [budgets] and [policies]. {_replacement(metric, policy_mode(declared, metric))}"
     )
-    if config is not None and config.get("policies", {}).get(key) == "invariant":
-        note += " " + _what_an_invariant_loses(metric, config)
+    if declared.get("policies", {}).get(key) == "invariant":
+        note += " " + _what_an_invariant_loses(metric, declared)
     return note
 
 

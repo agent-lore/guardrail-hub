@@ -108,10 +108,10 @@ def _drop_removed_budgets(migrated: Migrated) -> Migrated:
     """Delete the budget keys the kit removed from ``[budgets]`` and ``[policies]``.
 
     A removed key that is declared an invariant is left exactly as it is. It
-    blocked, and its ``[review]`` replacement blocks only where a gate is on,
-    so deleting it can turn a blocking rule into an advisory one: that is a
-    decision for a person, and the repo's own checks keep saying so until it
-    is made.
+    blocked, and its per-entity replacement blocks only where a gate or its
+    own policy says so. Deleting it can turn a blocking rule into an advisory
+    one: that is a decision for a person, and the repo's own checks keep
+    saying so until it is made.
     """
     removed, invariants = engine().REMOVED_BUDGETS, _invariants(migrated.text)
     table, kept = "", []
@@ -125,9 +125,9 @@ def _drop_removed_budgets(migrated: Migrated) -> Migrated:
             if table == "budgets":
                 undecided.append(
                     f"{name}: the kit removed this budget, and here it is an invariant. "
-                    + f"[review] {removed[name]} replaces it only where its gate is on, so "
-                    + "deleting it may change what blocks. Left as it is: the report in the "
-                    + "repo names the gates."
+                    + f"The rule for each {removed[name]} that replaces it may not block "
+                    + "here, so deleting it may change what blocks. Left as it is: the "
+                    + "report in the repo says what the replacement does here."
                 )
         elif name in removed:
             notes.append(

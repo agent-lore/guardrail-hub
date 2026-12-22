@@ -199,10 +199,14 @@ An invariant blocked. Its replacement blocks only where the matching gate is
 on (`enforce_new` or `enforce_worsened` for functions and modules,
 `enforce_new_edges` for dependencies), and a rule per function, module or
 dependency is not the same rule as a total: one caps how many there are, the
-other judges each new or grown one. The report says which gates are on. Check
-them and decide explicitly, in the pull request that deletes the key, whether
-the gate goes on or the rule becomes advisory; never switch a gate just to
-make a check pass.
+other judges each new or grown one. That holds under the replacement's default
+`review` policy. Where `[policies]` gives the replacement metric itself another
+mode, the gates do not apply: as an `invariant` it blocks whatever they say and
+takes no exception file, and as `context` it never blocks. The report says
+which case applies and which gates are on. Check them and decide explicitly, in
+the pull request that deletes the key, whether the gate goes on or the rule
+becomes advisory; never switch a gate or change a policy just to make a check
+pass.
 
 The budget keys that remain:
 
