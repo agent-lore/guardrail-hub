@@ -88,6 +88,40 @@ For a `component_edge` finding (`dependencies` cluster), `get_cluster` lists the
 - Would the alternative be a forwarding function that exists only to hide the import? Then the dependency is honest: accept it.
 - Did a whole new component arrive (many new edges with one name in common)? That is one architecture decision: check it is declared in `docs/architecture.toml` with the tier it belongs to, and accept or fix the edges together.
 
+## Cycles and private reaches
+
+These are what the `[budgets]` ratchets count, one finding per thing to decide. They have no threshold, are never below the triage floor, and take no exception file. A repo usually declares the cycle budgets and the reach budgets `invariant`: its own checks fail a pull request that adds one, and the hub lists the ones the budget still holds.
+
+**A cycle** (`cycle:components:` or `cycle:modules:` cluster). `get_cluster` returns `cycle`: the members and the imports among them. The members all reach each other through those imports, so the group can hold several loops (`a ↔ b` and `b ↔ c` are one group of three). Each import is a candidate, not a guarantee: removing one may leave a smaller cycle among the rest. Ask which dependency should not exist:
+
+- One side uses a small piece of the other: move that piece below both, or pass it in.
+- The import points up the tiers: invert it (the lower side declares what it needs, the upper side supplies it).
+- The modules only make sense read together and have the same callers: merge them. A cycle between two files that are one thing is a module in two files.
+- An import moved inside a function hides a cycle from the import graph without breaking it. Do not do it to move the count, and treat one you find as the cycle it is.
+
+A component cycle often contains a module cycle. Decide the module cycle first: the component cycle usually goes with it, unless other imports between the same components hold it up.
+
+After the change, measure again (`make metrics-diff`) before you claim anything. The budget counts groups, so it falls only when a whole group is gone. A group that only got smaller is still one cycle: the budget stays, and the hub lists it as a new finding under its remaining members.
+
+**A private reach** (`private_reach`, in the cluster of the file reached into). `module.private_reaches.from_source` lists who uses which private name. The question is the module's interface, not the underscore:
+
+- The name is used on purpose by other modules: it is part of the interface. Make it public deliberately, with a name and a docstring fit to be one.
+- The caller is doing the module's work: move that code in, behind a function the module offers.
+- The files are one module (same callers, change together): declare them in `[seams.modules]`, see above.
+- Never rename a name public only so the count drops. The count moved and the interface got wider by accident.
+
+**A private import from tests** (`tests_private_import`). `from_tests` lists the test files and names. Many tests on one module's private names say its interface cannot reach the behaviour worth testing:
+
+- The behaviour is reachable through a public function: test through it, and the private import goes.
+- The private piece has its own contract worth pinning (a parser, a scoring rule): that is a small module with an interface. Make it one deliberately.
+- A test pinned to a private helper only because it was easier to call: delete or rewrite it, since it breaks on a refactor that changes no behaviour.
+
+**Leaving one** is a legitimate outcome when the fix costs more than the reach does. Record why in the task, with the condition that would reopen it. The budget keeps holding the count.
+
+When the measured count is lower after your change, lower the budget in `docs/architecture.toml` to it in the same pull request (the report says `slack` and names it). Only then: removing one import or one reach does not always move the count. Never raise a budget to make room. A repo that declares no budget for the count has nothing to lower, and the task draft says so.
+
+**These are separate questions from the file's size findings.** An exception file can accept a long function and never a reach, so one outcome cannot hold for both. A task draft for a size finding does not cover the reaches into the same file, and the reverse: its description says how many it leaves. File a second task for them (`get_finding` on one drafts it). The file stays in the queue until both are decided, and a task filed for one kind never settles the other (`decision_state: inapplicable`).
+
 ## Checks against gaming the number
 
 After a refactor, before you call it an improvement, look for these. Each one is a reason to look again, not a verdict: it is what a change made for the number usually looks like, and a good change can show one or two of them.

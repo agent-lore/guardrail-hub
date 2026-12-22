@@ -234,7 +234,8 @@ def _findings_text(rows: list[Any]) -> str:
     """One ranked line per finding: score, status, repo, metric, value, since, target."""
     lines = []
     for f in rows:
-        value = "edge" if f.value is None else f"{f.value}/{f.threshold}"
+        limit = "" if f.threshold is None else f"/{f.threshold}"
+        value = "edge" if f.value is None else f"{f.value}{limit}"
         lines.append(
             f"{f.score:7.2f}  {f.status:<9} {f.repo:<24} {f.metric:<20} {value:>9}  "
             + f"{f.since_date} {f.since_sha[:7]}  {f.target}\n"

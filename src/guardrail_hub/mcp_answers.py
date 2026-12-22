@@ -70,7 +70,9 @@ class LithosView:
 
     def decided_on(self) -> dict[str, triage.Recorded]:
         """Each finding's newest recorded decision (empty when Lithos is unknown)."""
-        return {key: triage.Recorded(d.resolved_at, d.value) for key, d in self.decided.items()}
+        return {
+            key: triage.Recorded(d.resolved_at, d.value, d.about) for key, d in self.decided.items()
+        }
 
     def decision_state(self, finding: Finding) -> triage.DecisionState | None:
         """Whether a recorded decision still covers the finding (None: Lithos is unknown)."""
@@ -352,9 +354,74 @@ def module_evidence(tip: Mapping[str, Any], module: str) -> Payload:
         "functions": row.get("functions"),
         "max_complexity": row.get("max_complexity"),
         "shape": module_shape(tip, module),
+        "private_reaches": private_reaches(tip, module),
         "imported_by_other_components": sorted(imported_by),
         "imports_from_other_components": sorted(imports),
     }
+
+
+def _reaches(tip: Mapping[str, Any], key: str, module: str) -> list[Payload]:
+    rows = (tip.get("seams") or {}).get(key) or []
+    return [
+        {"from": row.get("from"), "name": row.get("name"), "count": row.get("count", 1)}
+        for row in rows
+        if row.get("into") == module
+    ]
+
+
+def private_reaches(tip: Mapping[str, Any], module: str) -> Payload | None:
+    """Who uses the module's private names: other source modules, and tests.
+
+    None where the measurement cannot say (the counts are Python-only), so an
+    absent answer is never read as "nobody reaches in".
+    """
+    capabilities = (tip.get("measurement") or {}).get("capabilities") or {}
+    if capabilities.get("seams") == "unsupported":
+        return None
+    return {
+        "from_source": _reaches(tip, "cross_module_private_reaches", module),
+        "from_tests": _reaches(tip, "tests_private_reaches", module),
+    }
+
+
+def _module_cycle(tip: Mapping[str, Any], members: list[str]) -> Payload:
+    graph, modules = tip.get("graph") or {}, tip.get("modules") or {}
+    cycles = [tuple(map(str, cycle)) for cycle in graph.get("module_cycles") or []]
+    imports = dict(zip(cycles, graph.get("module_cycle_imports") or [], strict=False))
+    found = imports.get(tuple(members))
+    return {
+        "kind": "modules",
+        "members": members,
+        "paths": {m: (modules.get(m) or {}).get("path") for m in members},
+        "dependencies": [] if found is None else [{"imports": list(found)}],
+    }
+
+
+def _component_cycle(tip: Mapping[str, Any], members: list[str]) -> Payload:
+    edges = (tip.get("graph") or {}).get("edges") or []
+    inside = [e for e in edges if e.get("source") in members and e.get("target") in members]
+    return {
+        "kind": "components",
+        "members": members,
+        "dependencies": [
+            {
+                "dependency": f"{edge.get('source')} -> {edge.get('target')}",
+                "imports": list(edge.get("imports") or []),
+            }
+            for edge in inside
+        ],
+    }
+
+
+def cycle_evidence(tip: Mapping[str, Any], finding: Finding) -> Payload:
+    """A cycle's members and the imports among them.
+
+    The members all reach each other, so the group can hold several loops:
+    each import is a candidate to break, and removing one may leave a smaller
+    cycle among the rest.
+    """
+    shape = _module_cycle if finding.metric == findings.MODULE_CYCLE else _component_cycle
+    return shape(tip, findings.cycle_members(finding.target))
 
 
 def dependency_evidence(tip: Mapping[str, Any], names: Sequence[str]) -> list[Payload]:

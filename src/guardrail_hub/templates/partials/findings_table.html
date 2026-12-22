@@ -9,7 +9,7 @@
 <tr>
   <td>{% if f.path %}<a href="/repos/{{ f.repo | urlencode }}/file/{{ f.path | urlencode }}"><code>{{ f.target }}</code></a>{% else %}<code>{{ f.target }}</code>{% endif %}</td>
   <td>{{ finding_labels.get(f.metric, f.metric) }}</td>
-  <td class="num">{% if f.value is none %}new edge{% else %}<strong>{{ f.value }}</strong> <span class="muted">/ {{ f.threshold }}</span>{% endif %}</td>
+  <td class="num">{% if f.value is none %}new edge{% else %}<strong>{{ f.value }}</strong>{% if f.threshold is not none %} <span class="muted">/ {{ f.threshold }}</span>{% endif %}{% endif %}</td>
   <td><span class="state state-{{ f.status }}">{{ f.status }}</span></td>
   <td class="nowrap">{{ f.since_date.isoformat() }}<br><a class="muted" href="/repos/{{ f.repo | urlencode }}/changes?{{ {'head': f.since_sha} | urlencode }}">{{ f.since_sha | short }}</a></td>
   <td><svg class="spark" viewBox="0 0 96 20" width="96" height="20" aria-label="trend over 30 days"><polyline points="{{ sparkline(f.trend) }}"/></svg></td>

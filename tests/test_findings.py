@@ -128,6 +128,112 @@ def test_a_new_dependency_is_a_finding_but_an_old_one_is_the_architecture() -> N
     assert [(f.target, f.status, f.value) for f in rows] == [("Web -> Store", "new", None)]
 
 
+def ratchets(
+    component_cycles: tuple[tuple[str, ...], ...] = (),
+    module_cycles: tuple[tuple[str, ...], ...] = (),
+    reaches: tuple[tuple[str, str, int], ...] = (),
+    test_reaches: tuple[tuple[str, str, int], ...] = (),
+) -> dict[str, Any]:
+    """One commit's metrics: its cycles, and its private reaches as (from, into, count)."""
+
+    def rows(found: tuple[tuple[str, str, int], ...]) -> list[dict[str, Any]]:
+        return [
+            {"from": source, "into": into, "name": f"{into}._private", "count": count}
+            for source, into, count in found
+        ]
+
+    metrics = measured({})
+    metrics["graph"] |= {
+        "component_cycles": [list(c) for c in component_cycles],
+        "module_cycles": [list(c) for c in module_cycles],
+    }
+    metrics["seams"] = {
+        "cross_module_private_reaches": rows(reaches),
+        "tests_private_reaches": rows(test_reaches),
+    }
+    metrics["modules"] = {
+        into: {"path": f"src/{into.replace('.', '/')}.py"} for _, into, _ in reaches + test_reaches
+    }
+    return metrics
+
+
+def test_a_cycle_is_a_finding_for_as_long_as_it_stands() -> None:
+    h = history(
+        (ago(200), ratchets(component_cycles=(("Common", "Config"),))),
+        (
+            ago(3),
+            ratchets(
+                component_cycles=(("Common", "Config"),),
+                module_cycles=(("pkg.a", "pkg.b", "pkg.c"),),
+            ),
+        ),
+    )
+
+    rows = by_target(repo_findings(h, 30, TODAY, {"pkg.b": 4.0}))
+
+    # Unlike an old dependency, an old cycle is still the question: a ratchet only holds it.
+    standing, new = rows["Common + Config"], rows["pkg.a + pkg.b + pkg.c"]
+    assert (standing.metric, standing.status, standing.value) == ("component_cycle", "standing", 2)
+    assert (new.metric, new.status, new.value) == ("module_cycle", "new", 3)
+    assert (standing.threshold, standing.policy, standing.accepted) == (None, "invariant", False)
+    assert new.churn == 4.0  # as busy as its busiest module
+
+
+def test_a_cycle_that_takes_in_another_module_is_a_new_cycle() -> None:
+    h = history(
+        (ago(40), ratchets(module_cycles=(("pkg.a", "pkg.b"),))),
+        (ago(3), ratchets(module_cycles=(("pkg.a", "pkg.b", "pkg.c"),))),
+    )
+
+    rows = repo_findings(h, 30, TODAY, {})
+
+    assert [(f.target, f.status) for f in rows] == [("pkg.a + pkg.b + pkg.c", "new")]
+
+
+def test_private_reaches_are_one_finding_per_module_reached_into() -> None:
+    before = ratchets(
+        reaches=(("pkg.api", "pkg.store", 1),),
+        test_reaches=(("tests/test_store.py", "pkg.store", 2),),
+    )
+    after = ratchets(
+        reaches=(("pkg.api", "pkg.store", 1), ("pkg.cli", "pkg.store", 2)),
+        test_reaches=(("tests/test_store.py", "pkg.store", 2), ("tests/test_api.py", "pkg.api", 1)),
+    )
+    h = history((ago(40), before), (ago(3), after))
+
+    rows = {(f.metric, f.target): f for f in repo_findings(h, 30, TODAY, {})}
+
+    # Three places reach into pkg.store: one decision about its interface, in its file.
+    reach = rows[("private_reach", "pkg.store")]
+    assert (reach.value, reach.before, reach.status) == (3, 1, "worsened")
+    assert (reach.path, reach.module) == ("src/pkg/store.py", "pkg.store")
+    assert rows[("tests_private_import", "pkg.store")].status == "standing"
+    assert rows[("tests_private_import", "pkg.api")].status == "new"
+    assert reach.policy == "review"  # the budget's own policy; no budget declared here
+
+
+def test_a_ratchet_finding_ranks_by_what_it_is_not_by_a_threshold_it_does_not_have() -> None:
+    tip = ratchets(
+        component_cycles=(("A", "B", "C"),),
+        reaches=(("pkg.api", "pkg.store", 3),),
+        test_reaches=(("tests/test_cache.py", "pkg.cache", 3),),
+    )
+    tip["functions"] = measured({"pkg.big.run": 20})["functions"]
+    h = history((ago(200), tip), (ago(100), tip))
+
+    rows = repo_findings(h, 30, TODAY, {})
+
+    ranked = [f.metric for f in sorted(rows, key=lambda f: -f.score)]
+    # A cycle of three ranks like a function three times over; the same number of
+    # reaches counts for more from the source than from the tests.
+    assert ranked == [
+        "component_cycle",
+        "private_reach",
+        "function_complexity",
+        "tests_private_import",
+    ]
+
+
 def test_a_finding_remembers_when_its_value_last_rose() -> None:
     h = history(
         (ago(90), measured({"pkg.a.run": 12, "pkg.a.steady": 11})),

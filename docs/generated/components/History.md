@@ -14,7 +14,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 | `guardrail_hub.archmap` | XS | 1 | 1 |
 | `guardrail_hub.budget_ledger` | S | 0 | 4 |
 | `guardrail_hub.coupling` | XS | 0 | 1 |
-| `guardrail_hub.findings` | M | 7 | 10 |
+| `guardrail_hub.findings` | M | 7 | 13 |
 | `guardrail_hub.history` | S | 0 | 9 |
 | `guardrail_hub.hotspots` | S | 0 | 2 |
 | `guardrail_hub.measure` | M | 0 | 4 |
@@ -42,6 +42,9 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 - class `ExceptionReview` — An accepted exception that needs a decision, and why.
 - class `FleetHotspot`
 - class `AttentionBoard` — Everything the Attention page shows for one window.
+- def `one_question` — Whether one task can decide a finding of each metric.
+- def `metric_of` — The metric in a finding's fleet key (``repo|metric|target``); "" when it is not one.
+- def `cycle_members` — The components or modules of a cycle finding's target.
 - def `build_history` — Walk the mainline once (oldest first); None when nothing is measured yet.
 - def `score` — Rank: how far over, times how busy the code is, times how recent.
 - def `repo_findings` — Every finding at the tip, classified against the window's start.
@@ -90,7 +93,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 - def `marginal` — Standing and barely over: not worth a refactor or an exception on its own.
 - def `decision_state` — Whether the finding's recorded decision still describes the code.
 - def `settled` — A recorded decision about the finding still stands (see ``decision_state``).
-- class `Cluster` — Every finding in one file (or every new dependency in one repo).
+- class `Cluster` — Every finding in one file (or every new dependency in one repo, or one cycle).
 - def `cluster_findings` — Group findings into clusters, the highest-scoring cluster first.
 - def `work_queue` — The clusters worth a decision.
 - def `ranked_after` — The queue's clusters that rank below the named one.

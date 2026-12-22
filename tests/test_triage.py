@@ -134,6 +134,47 @@ def test_a_repos_new_dependencies_are_one_cluster() -> None:
     assert sorted(cluster.targets) == ["Api -> Cache", "Api -> Store"]
 
 
+def test_a_reach_joins_the_file_it_reaches_into_and_a_cycle_stands_alone() -> None:
+    def ratchet(metric: str, target: str, path: str = "", module: str = "") -> Finding:
+        return _finding(
+            metric=metric, target=target, path=path, module=module, value=2, threshold=None
+        )
+
+    rows = [
+        _finding(score=3.0),
+        ratchet("private_reach", "pkg.mod", "src/pkg/mod.py", "pkg.mod"),
+        ratchet("tests_private_import", "pkg.mod", "src/pkg/mod.py", "pkg.mod"),
+        ratchet("module_cycle", "pkg.a + pkg.b"),
+        ratchet("component_cycle", "Api + Core"),
+    ]
+
+    clusters = {c.id: c for c in cluster_findings(rows)}
+
+    # Too big, reached into from source and from tests: one question about one file.
+    assert sorted(clusters) == [
+        "cycle:components:Api+Core",
+        "cycle:modules:pkg.a+pkg.b",
+        "src/pkg/mod.py",
+    ]
+    assert len(clusters["src/pkg/mod.py"].findings) == 3
+    # Standing, and with no threshold to be barely over: always worth a decision.
+    assert {c.band for c in clusters.values()} == {"act"}
+    assert not any(marginal(f) for f in rows[1:])
+
+
+def test_a_component_cycle_and_a_module_cycle_with_the_same_names_are_two_clusters() -> None:
+    # Components named after their modules: the members read the same, the questions do not.
+    rows = [
+        _finding(metric=metric, target="pkg.a + pkg.b", path="", module="", threshold=None)
+        for metric in ("component_cycle", "module_cycle")
+    ]
+
+    clusters = {c.id: c for c in cluster_findings(rows)}
+
+    assert sorted(clusters) == ["cycle:components:pkg.a+pkg.b", "cycle:modules:pkg.a+pkg.b"]
+    assert [c.worst.metric for c in clusters.values()] == ["component_cycle", "module_cycle"]
+
+
 def test_clusters_rank_by_score_across_repos_and_never_merge_them() -> None:
     rows = [
         _finding(repo="a", score=3.0),
@@ -233,6 +274,25 @@ def test_a_decision_says_why_it_no_longer_stands() -> None:
     assert decision_state(finding, {KEY: Recorded("2026-11-30T09:00:00Z")}) == "stands"
     assert decision_state(finding, {KEY: Recorded("2026-05-31T23:59:59Z")}) == "grew"
     assert decision_state(finding, {KEY: Recorded("last tuesday")}) == "unverified"
+
+
+def test_a_task_filed_for_a_size_finding_never_settles_a_reach_in_the_same_file() -> None:
+    reach = _finding(metric="private_reach", target="pkg.mod", value=2, threshold=None)
+    size = _finding()
+    after = "2026-11-30T09:00:00Z"
+    # One completed task, filed for the complexity and listing the reach too.
+    one_task = {f.key: Recorded(after, about=KEY) for f in (size, reach)}
+
+    (cluster,) = cluster_findings([size, reach], one_task)
+
+    assert decision_state(size, one_task) == "stands"
+    assert decision_state(reach, one_task) == "inapplicable"
+    assert (cluster.band, [f.metric for f in cluster.pending]) == ("act", ["private_reach"])
+    # The reverse holds too, and a task about the reach itself settles it.
+    assert decision_state(size, {KEY: Recorded(after, about=reach.key)}) == "inapplicable"
+    assert settled(reach, {reach.key: Recorded(after, about=reach.key)})
+    tests_import = "r|tests_private_import|pkg.mod"
+    assert settled(reach, {reach.key: Recorded(after, about=tests_import)})
 
 
 def test_a_cluster_whose_open_findings_are_all_decided_leaves_the_queue() -> None:

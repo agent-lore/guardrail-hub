@@ -585,6 +585,39 @@ def test_a_context_finding_is_informational_not_an_invariant() -> None:
     assert "invariant" not in text and "architecture-exceptions" not in text
 
 
+def test_a_ratchet_finding_asks_for_a_change_or_a_reason_never_for_an_exception() -> None:
+    def text(metric: str, target: str, budget: int | None = 3) -> tuple[str, str]:
+        finding = _finding(
+            metric=metric, target=target, threshold=None, policy="invariant", budget=budget
+        )
+        made = draft(ENTRY, finding, None, "http://hub/")
+        return made.title, made.description
+
+    title, cycle = text("component_cycle", "Api + Core")
+    assert title == "r: Break the component cycle Api + Core"
+    assert "which dependency in this cycle should not exist" in cycle
+    title, reach = text("private_reach", "pkg.store")
+    assert title == "r: Decide the interface of pkg.store: other modules use its private names"
+    assert "Never rename a name public only to move the count" in reach
+    title, tests = text("tests_private_import", "pkg.store")
+    assert title == "r: Test pkg.store through its interface: tests import its private names"
+    for described, budget in (
+        (cycle, "component_cycles"),
+        (reach, "cross_module_private_refs"),
+        (tests, "tests_private_imports"),
+    ):
+        assert f"`[budgets] {budget} = 3` holds the repo-wide count" in described
+        assert "if the count is lower, lower the budget" in described
+        assert "docs/architecture-exceptions" not in described
+    # One import is a candidate: a group whose members all reach each other can hold two loops.
+    assert "removing one import may leave a smaller cycle" in cycle
+    assert "smaller cycle" not in reach
+    # A repo that declares no budget for the count is not told to lower one.
+    _, undeclared = text("private_reach", "pkg.store", budget=None)
+    assert "declares no `[budgets] cross_module_private_refs`" in undeclared
+    assert "holds the repo-wide count" not in undeclared and "lower the budget" not in undeclared
+
+
 def test_an_accepted_dependency_asks_whether_the_decision_holds_not_for_a_second_exception() -> (
     None
 ):

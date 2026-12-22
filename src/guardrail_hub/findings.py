@@ -97,6 +97,9 @@ class Finding:
     # nothing: a rise there cannot be seen, so with no ``grew_at`` it can vouch
     # for "has not grown" only from here on.
     history_from: datetime.datetime | None = None
+    # For what a ratchet counts: the repo-wide count its ``[budgets]`` key
+    # declares. None for any other finding, and where the repo declares none.
+    budget: int | None = None
 
     @property
     def key(self) -> str:
@@ -147,6 +150,93 @@ class AttentionBoard:
     errors: tuple[tuple[str, str], ...] = ()
 
 
+# ── What a ratchet counts, one finding per thing to decide ─────────────
+#
+# A ``[budgets]`` ratchet holds a repository-wide count and asks nobody to
+# lower it. These findings are what the count is made of: each cycle, and each
+# module that others reach into. They have no threshold of their own (the
+# budget is the repo's), so none is ever "barely over", and no exception file
+# accepts one: the outcome is a change, or a recorded decision to leave it.
+COMPONENT_CYCLE = "component_cycle"
+MODULE_CYCLE = "module_cycle"
+PRIVATE_REACH = "private_reach"
+TESTS_PRIVATE_IMPORT = "tests_private_import"
+# Each finding metric, and the budget key that counts it (whose policy it takes).
+RATCHETS = {
+    COMPONENT_CYCLE: "component_cycles",
+    MODULE_CYCLE: "module_cycles",
+    PRIVATE_REACH: "cross_module_private_refs",
+    TESTS_PRIVATE_IMPORT: "tests_private_imports",
+}
+CYCLES = (COMPONENT_CYCLE, MODULE_CYCLE)
+_REACHES = {
+    PRIVATE_REACH: "cross_module_private_reaches",
+    TESTS_PRIVATE_IMPORT: "tests_private_reaches",
+}
+CYCLE_JOIN = " + "
+
+
+def one_question(metric: str, other: str) -> bool:
+    """Whether one task can decide a finding of each metric.
+
+    A size finding ends in a refactor or an exception file. What a ratchet
+    counts takes no exception, so an outcome for one cannot hold for the other.
+    """
+    return (metric in RATCHETS) == (other in RATCHETS)
+
+
+def metric_of(key: str) -> str:
+    """The metric in a finding's fleet key (``repo|metric|target``); "" when it is not one."""
+    parts = key.split("|", 2)
+    return parts[1] if len(parts) == 3 else ""
+
+
+def _budget(tip: Mapping[str, Any], metric: str) -> int | None:
+    """The count the repo's ``[budgets]`` declares for a ratchet metric (None: it declares none)."""
+    declared = (tip.get("review") or {}).get("budgets") or {}
+    limit = declared.get(RATCHETS.get(metric, "")) if isinstance(declared, Mapping) else None
+    return limit if isinstance(limit, int) and not isinstance(limit, bool) else None
+
+
+def cycle_members(target: str) -> list[str]:
+    """The components or modules of a cycle finding's target."""
+    return target.split(CYCLE_JOIN)
+
+
+def _ratchet_rows(metrics: Mapping[str, Any]) -> dict[Identity, int]:
+    """A measurement's cycles (by size) and its reached-into modules (by reaches)."""
+    graph, seams = metrics.get("graph") or {}, metrics.get("seams") or {}
+    rows: dict[Identity, int] = {}
+    for metric, key in ((COMPONENT_CYCLE, "component_cycles"), (MODULE_CYCLE, "module_cycles")):
+        cycles = graph.get(key)
+        for members in cycles if isinstance(cycles, list) else []:
+            rows[(metric, CYCLE_JOIN.join(map(str, members)))] = len(members)
+    for metric, key in _REACHES.items():
+        for reach in seams.get(key) or []:
+            identity = (metric, str(reach.get("into")))
+            rows[identity] = rows.get(identity, 0) + int(reach.get("count", 1))
+    return rows
+
+
+def _weight(metric: str, value: int | None, threshold: int | None) -> float:
+    """How much a finding counts in the ranking, on the scale of "times over its threshold".
+
+    A size finding has that ratio. A cycle of n counts as a finding n times
+    over: every member is tied to every other. Reaches into one module count
+    by their order of magnitude, and half as much from tests as from source:
+    a test that imports a private name is brittle, source that does has
+    already made the name part of the interface.
+    """
+    count = max(value or 1, 1)
+    if metric in CYCLES:
+        return float(count)
+    if metric == PRIVATE_REACH:
+        return 1 + math.log2(count)
+    if metric == TESTS_PRIVATE_IMPORT:
+        return 1 + math.log2(count) / 2
+    return (value / threshold) if value is not None and threshold else 1.0
+
+
 # ── One repo's history ─────────────────────────────────────────────────
 
 
@@ -162,7 +252,7 @@ def _rows_at(metrics: Mapping[str, Any], config: Mapping[str, Any]) -> dict[Iden
     }
     for edge in metrics.get("graph", {}).get("edges", []) or []:
         rows[(engine().EDGE_METRIC, _edge_name(edge))] = 1
-    return rows
+    return rows | _ratchet_rows(metrics)
 
 
 _Measured = list[tuple[str, datetime.date, Mapping[str, Any]]]
@@ -286,13 +376,13 @@ def _worsened_at(series: tuple[int | None, ...], base: int) -> int:
 
 
 def _entity(tip: Mapping[str, Any], metric: str, target: str) -> Mapping[str, Any]:
-    section = "modules" if metric == "module_lines" else "functions"
+    section = "modules" if metric == "module_lines" or metric in _REACHES else "functions"
     found = tip.get(section, {}).get(target)
     return found if isinstance(found, Mapping) else {}
 
 
 def _module_of(metric: str, target: str, entity: Mapping[str, Any]) -> str:
-    if metric == "module_lines":
+    if metric == "module_lines" or metric in _REACHES:
         return target
     return str(entity.get("module", ""))
 
@@ -305,7 +395,7 @@ def _exception(tip: Mapping[str, Any], identity: Identity) -> Mapping[str, Any]:
 
 
 def _threshold(tip: Mapping[str, Any], metric: str) -> int | None:
-    if metric == engine().EDGE_METRIC:
+    if metric == engine().EDGE_METRIC or metric in RATCHETS:
         return None
     limits = tip.get("review", {}).get("limits", {})
     return int(limits.get(metric, engine().ENTITY_LIMITS[metric]))
@@ -336,9 +426,9 @@ def _finding(ctx: _Context, identity: Identity, status: Status, since: int) -> F
     limit = exc.get("limit")
     accepted = bool(exc) and (not isinstance(limit, int) or (value or 0) <= limit)
     threshold = _threshold(tip, metric)
-    over = (value / threshold) if value is not None and threshold else 1.0
-    churn = ctx.churn.get(module, 0.0)
-    policy = engine().policy_mode(dict(tip.get("review", {})), metric)
+    busiest = cycle_members(target) if metric == MODULE_CYCLE else [module]
+    churn = max(ctx.churn.get(name, 0.0) for name in busiest)
+    policy = engine().policy_mode(dict(tip.get("review", {})), RATCHETS.get(metric, metric))
     return Finding(
         repo=ctx.history.repo,
         metric=metric,
@@ -356,11 +446,14 @@ def _finding(ctx: _Context, identity: Identity, status: Status, since: int) -> F
         exception_limit=limit if isinstance(limit, int) else None,
         trend=series[ctx.base :],
         churn=churn,
-        score=score(over, churn, (ctx.today - since_date).days, accepted),
+        score=score(
+            _weight(metric, value, threshold), churn, (ctx.today - since_date).days, accepted
+        ),
         reason=str(exc.get("reason", "")),
         review=str(exc.get("review", "")),
         grew_at=_grew_at(ctx.history, series),
         history_from=_committed_at(ctx.history, 0),
+        budget=_budget(tip, metric),
     )
 
 

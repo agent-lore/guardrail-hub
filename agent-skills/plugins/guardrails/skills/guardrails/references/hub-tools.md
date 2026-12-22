@@ -36,7 +36,7 @@ Ranked clusters. For the next page pass `next_after` back as `after`, until it i
 
 | Field | Meaning |
 |---|---|
-| `cluster` | the id to pass to `get_cluster`: a file path, or `dependencies` |
+| `cluster` | the id to pass to `get_cluster`: a file path, `dependencies`, or `cycle:components:` / `cycle:modules:` and the cycle's members |
 | `band` | `act` (worth a decision); `watch` (every undecided open finding is marginal; only listed with `include_watch`); `decided` (every open finding has a recorded decision and none has grown since; only listed with `include_decided`) |
 | `status` | the most urgent of its open findings: `new`, `worsened`, `standing` |
 | `score` | rank: how far over, times how busy the code is, times how recent |
@@ -64,15 +64,19 @@ The evidence for one decision.
 
 For the `dependencies` cluster, `dependencies[]` replaces `module`, `hotspot` and `co_changes`: each new edge with the imports behind it.
 
+- `module.private_reaches`: who uses the module's private names. `from_source[]` and `from_tests[]`, each `from` (the importing module or test file), `name` and `count`. The `private_reach` and `tests_private_import` findings are these, one finding per module reached into. `null` where the language is not measured for it (C++), which is not the same as nobody reaching in.
+
+For a `cycle:` cluster, `cycle` replaces `module`, `hotspot` and `co_changes`: `kind` (`components` or `modules`), `members`, and `dependencies[]` with the `imports` among the members (for modules also `paths`). The members all reach each other, so there may be several loops: each import is a candidate, and removing one may leave a smaller cycle.
+
 ## list_findings(repo="", metric="", status="", path_prefix="", include_accepted=False, days=30, limit=20, offset=0)
 
-Compact rows (no trend). `metric` is `function_complexity`, `function_length`, `module_lines` or `component_edge`. `marginal` marks a standing finding within 25% of its threshold. For deciding what to do, prefer `work_queue`.
+Compact rows (no trend). `metric` is `function_complexity`, `function_length`, `module_lines`, `component_edge`, `component_cycle`, `module_cycle`, `private_reach` or `tests_private_import`. The last four have no threshold (`threshold` is null, `value` is the cycle's size or the number of reaches). `marginal` marks a standing finding within 25% of its threshold. For deciding what to do, prefer `work_queue`.
 
 ## get_finding(repo, metric, target, days=30)
 
-One finding in full, plus `task_draft`: the arguments for `lithos_task_create`, minus `agent`. Its `metadata.guardrail_covers` lists the other findings in the same file that still wait for a decision (at most 50, worst first; the description says how many a larger file leaves), so one task decides the file. `metadata.guardrail_values` records what each of them measures now (correct it before completing a task whose code changed after the draft: SKILL.md step 7). `null` when a task is open, when Lithos is not `ok`, when the repo has no Lithos project, or when the repo is not `current`.
+One finding in full, plus `task_draft`: the arguments for `lithos_task_create`, minus `agent`. Its `metadata.guardrail_covers` lists the other findings in the same file that still wait for a decision and take the same kind of answer (at most 50, worst first; the description says how many a larger file leaves). A size finding's draft never covers a private reach into the same file, nor the reverse: the description says how many findings ask the other question, and `get_finding` on one of them drafts their task. `metadata.guardrail_values` records what each of them measures now (correct it before completing a task whose code changed after the draft: SKILL.md step 7). `null` when a task is open, when Lithos is not `ok`, when the repo has no Lithos project, or when the repo is not `current`.
 
-`prior_decision` is the newest completed task about the finding, or covering it: `id`, `title`, `outcome` (up to 1000 characters, as its author wrote it), `resolved_at`, and `value` (what the task says the finding measured: the draft's number, unless whoever completed the task corrected it; `null` for a task that did not record it).
+`prior_decision` is the newest completed task about the finding, or covering it: `id`, `title`, `outcome` (up to 1000 characters, as its author wrote it), `resolved_at`, `value` (what the task says the finding measured: the draft's number, unless whoever completed the task corrected it; `null` for a task that did not record it), and `about` (the key of the finding the task was filed for, which may be another one in the same file).
 
 `decision_state` is whether that decision still describes the code. Only `stands` keeps a finding out of the queue.
 
@@ -82,6 +86,7 @@ One finding in full, plus `task_draft`: the arguments for `lithos_task_create`, 
 | `stands` | the history shows no rise since the task was completed. For a task completed before `history_from`: the finding still measures exactly the `value` the task recorded |
 | `grew` | the history shows the finding rising, or coming back, after the task was completed: a new question, whatever the task recorded |
 | `unverified` | the task was completed before `history_from` and the finding does not measure what the task recorded (or it recorded nothing), so the hub cannot tell whether it changed before the decision or after. Read the code and record the decision again |
+| `inapplicable` | the task was filed for a finding that asks a different question (`prior_decision.about`): a task about a size finding cannot settle a cycle or a private reach, nor the reverse, whatever it lists. Decide this finding in a task of its own |
 | `null` | Lithos cannot be asked |
 
 ## list_exceptions(repo="", needs_decision=False)

@@ -62,6 +62,7 @@ reason = "one flat dispatch table"
 review = "PR #1"
 """
 SPRAWL_COMPLEXITY = "mini|function_complexity|mini.core.sprawl"
+MODULE_CYCLE = "cycle:modules:mini.api+mini.core"
 URL = "http://hub.test:8600/"
 
 
@@ -246,6 +247,166 @@ async def test_the_dependencies_cluster_names_the_imports_behind_each_edge(hub: 
         {"dependency": "Api -> Store", "imports": ["mini.api -> mini.store"]}
     ]
     assert "module" not in cluster
+
+
+async def test_what_a_ratchet_counts_is_in_the_queue_with_the_evidence_to_decide_it(
+    hub: Hub,
+) -> None:
+    commit_files(
+        hub.repo,
+        {
+            # core imports api back (a cycle), and api and a test use core's private name.
+            CORE: "def double(x: int) -> int:\n    from mini.api import handle\n\n"
+            + "    return handle(x)\n\n\ndef _twice(x: int) -> int:\n    return 2 * x\n",
+            "src/mini/api.py": "from mini.core import _twice, double\n\n\n"
+            + "def handle(x: int) -> int:\n    return double(_twice(x))\n",
+            "tests/test_core.py": "from mini.core import _twice\n\n\n"
+            + "def test_twice() -> None:\n    assert _twice(1) == 2\n",
+        },
+        "a cycle and two private reaches",
+    )
+    hub.store.backfill()
+
+    queue = await hub.tools.work_queue()
+    by_id = {c["cluster"]: c for c in queue["clusters"]}
+    cycle = await hub.tools.get_cluster("mini", MODULE_CYCLE)
+    core = await hub.tools.get_cluster("mini", CORE)
+
+    assert {"cycle:components:Api+Core", MODULE_CYCLE, CORE} <= set(by_id)
+    assert by_id[MODULE_CYCLE]["worst"] == {
+        "metric": "module_cycle",
+        "target": "mini.api + mini.core",
+        "value": 2,
+        "threshold": None,
+        "over": 1.0,
+    }
+    # The imports that tie the cycle.
+    assert cycle["cycle"] == {
+        "kind": "modules",
+        "members": ["mini.api", "mini.core"],
+        "paths": {"mini.api": "src/mini/api.py", "mini.core": CORE},
+        "dependencies": [{"imports": ["mini.api -> mini.core", "mini.core -> mini.api"]}],
+    }
+    assert "module" not in cycle
+    components = await hub.tools.get_cluster("mini", "cycle:components:Api+Core")
+    assert [d["dependency"] for d in components["cycle"]["dependencies"]] == [
+        "Api -> Core",
+        "Core -> Api",
+    ]
+    # Who uses core's private names: one question about core's interface, in core's file.
+    assert {t["target"] for t in core["targets"]} == {"mini.core"}
+    assert {f["metric"] for t in core["targets"] for f in t["findings"]} == {
+        "private_reach",
+        "tests_private_import",
+    }
+    assert core["module"]["private_reaches"] == {
+        "from_source": [{"from": "mini.api", "name": "mini.core._twice", "count": 1}],
+        "from_tests": [{"from": "tests/test_core.py", "name": "mini.core._twice", "count": 1}],
+    }
+    draft = (await hub.tools.get_finding("mini", "module_cycle", "mini.api + mini.core"))[
+        "task_draft"
+    ]
+    assert draft["title"] == "mini: Break the module cycle mini.api + mini.core"
+    assert "No exception file accepts this" in draft["description"]
+    # The fixture declares a budget for component cycles and none for module cycles.
+    assert "declares no `[budgets] module_cycles`" in draft["description"]
+    held = await hub.tools.get_finding("mini", "component_cycle", "Api + Core")
+    assert "`[budgets] component_cycles = 0` holds" in held["task_draft"]["description"]
+    # The repo page shows a count with nothing to be over.
+    page = TestClient(create_app(hub.config, lambda _: hub.store)).get("/repos/mini").text
+    assert "module cycle" in page and "/ None" not in page
+
+
+async def test_one_import_fewer_can_leave_a_smaller_cycle_and_the_same_count(hub: Hub) -> None:
+    def source(*imports: str) -> str:
+        lines = [f"    from mini.{name} import {name}_value" for name in imports]
+        return "\n".join(["def value() -> int:", *lines, "    return 1", ""])
+
+    def named(name: str, *imports: str) -> str:
+        return source(*imports).replace("def value", f"def {name}_value")
+
+    # api <-> core and core <-> store: two loops, one group whose members all reach each other.
+    tangled = {
+        "src/mini/api.py": named("api", "core"),
+        CORE: named("core", "api", "store"),
+        "src/mini/store.py": named("store", "core"),
+    }
+    commit_files(hub.repo, tangled, "two loops through core")
+    hub.store.backfill()
+    both = await hub.tools.get_cluster("mini", "cycle:modules:mini.api+mini.core+mini.store")
+    commit_files(hub.repo, {"src/mini/api.py": named("api")}, "api no longer imports core")
+    hub.store.backfill()
+    after = await hub.tools.work_queue()
+
+    assert both["cycle"]["dependencies"] == [
+        {
+            "imports": [
+                "mini.api -> mini.core",
+                "mini.core -> mini.api",
+                "mini.core -> mini.store",
+                "mini.store -> mini.core",
+            ]
+        }
+    ]
+    # One of the four imports is gone and there is still one module cycle: a smaller one,
+    # which is a new finding under its remaining members.
+    cycles = [c["cluster"] for c in after["clusters"] if c["cluster"].startswith("cycle:modules:")]
+    assert cycles == ["cycle:modules:mini.core+mini.store"]
+
+
+async def test_a_size_finding_and_a_reach_in_one_file_are_two_tasks(hub: Hub) -> None:
+    reached = {
+        CORE: ROUTE + "\n\n" + SPRAWL + "\n\ndef _twice(x: int) -> int:\n    return 2 * x\n",
+        "src/mini/api.py": "from mini.core import _twice\n\n\n"
+        + "def handle(x: int) -> int:\n    return _twice(x)\n",
+        "tests/test_core.py": "from mini.core import _twice\n\n\n"
+        + "def test_twice() -> None:\n    assert _twice(1) == 2\n",
+    }
+    commit_files(hub.repo, reached, "api and a test use a private name of core")
+    hub.store.backfill()
+    reach, tests_import = "mini|private_reach|mini.core", "mini|tests_private_import|mini.core"
+
+    size = (await hub.tools.get_finding("mini", "function_complexity", "mini.core.sprawl"))[
+        "task_draft"
+    ]
+
+    # The draft that offers an exception file covers the other size finding, not the reaches.
+    assert size["metadata"]["guardrail_covers"] == ["mini|function_length|mini.core.sprawl"]
+    assert "Not covered: 2 more in this file ask a different question" in size["description"]
+    assert "`mini.core` private_reach" in size["description"]
+
+    # That task completed as an accept, with the reach added to what it lists by hand.
+    listed = [*size["metadata"]["guardrail_covers"], reach]
+    task = {
+        "id": "t-1",
+        "title": "Accept sprawl",
+        "outcome": "decision: accept",
+        "resolved_at": "2999-01-01T00:00:00Z",
+        "metadata": {**size["metadata"], "guardrail_covers": listed},
+    }
+    hub.lithos.decided.update(finding_decisions({"tasks": [task]}))
+    queue = await hub.tools.work_queue()
+    found = await hub.tools.get_finding("mini", "private_reach", "mini.core")
+
+    (core,) = [c for c in queue["clusters"] if c["cluster"] == CORE]
+    assert core["undecided_findings"] == 2
+    assert core["worst"]["metric"] in ("private_reach", "tests_private_import")
+    assert found["finding"]["decision_state"] == "inapplicable"
+    assert found["finding"]["prior_decision"]["about"] == SPRAWL_COMPLEXITY
+    # The reaches get a task of their own, which covers both of them and no size finding.
+    assert found["task_draft"]["metadata"]["guardrail_covers"] == [tests_import]
+    assert "Not covered" not in found["task_draft"]["description"]
+
+    own = {
+        **task,
+        "id": "t-2",
+        "outcome": "decision: leave",
+        "resolved_at": "2999-01-02T00:00:00Z",
+        "metadata": found["task_draft"]["metadata"],
+    }
+    hub.lithos.decided.update(finding_decisions({"tasks": [task, own]}))
+
+    assert CORE not in [c["cluster"] for c in (await hub.tools.work_queue())["clusters"]]
 
 
 async def test_findings_filter_and_leave_accepted_ones_out_by_default(hub: Hub) -> None:
@@ -849,7 +1010,9 @@ def test_the_newest_completed_task_is_the_finding_s_decision() -> None:
     }
 
     assert finding_decisions(payload) == {
-        SPRAWL_COMPLEXITY: Decision("new", "task new", "decision: refactor", "2026-12-01T00:00:00Z")
+        SPRAWL_COMPLEXITY: Decision(
+            "new", "task new", "decision: refactor", "2026-12-01T00:00:00Z", about=SPRAWL_COMPLEXITY
+        )
     }
     assert finding_decisions({"tasks": "nope"}) == {}
 

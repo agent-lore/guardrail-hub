@@ -25,13 +25,13 @@
 
 {% macro value_cell(f) -%}
   {%- if f.value is none -%}new edge{%- else -%}
-    <strong>{{ f.value }}</strong> <span class="muted">/ {{ f.threshold }}</span>
+    <strong>{{ f.value }}</strong>{% if f.threshold is not none %} <span class="muted">/ {{ f.threshold }}</span>{% endif %}
   {%- endif -%}
   {%- if f.accepted %} <span class="state state-accepted" title="accepted up to {{ f.exception_limit }}">accepted</span>{% endif -%}
 {%- endmacro %}
 
 {% macro score_cell(f) -%}
-  <span title="{{ '%.2f' | format(f.over) }}× threshold · churn {{ '%.0f' | format(f.churn) }} · since {{ f.since_date.isoformat() }}{% if f.accepted %} · accepted (ranked lower){% endif %}">{{ '%.2f' | format(f.score) }}</span>
+  <span title="{% if f.threshold is not none %}{{ '%.2f' | format(f.over) }}× threshold · {% endif %}churn {{ '%.0f' | format(f.churn) }} · since {{ f.since_date.isoformat() }}{% if f.accepted %} · accepted (ranked lower){% endif %}">{{ '%.2f' | format(f.score) }}</span>
 {%- endmacro %}
 
 {% block content %}

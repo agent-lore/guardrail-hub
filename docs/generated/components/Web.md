@@ -11,7 +11,7 @@ FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, the 
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
-| `guardrail_hub.mcp_answers` | M | 2 | 18 |
+| `guardrail_hub.mcp_answers` | M | 2 | 20 |
 | `guardrail_hub.web` | M | 0 | 3 |
 | `guardrail_hub.web_attention` | M | 0 | 10 |
 | `guardrail_hub.web_mcp` | M | 1 | 4 |
@@ -33,6 +33,8 @@ FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, the 
 - def `function_shape` — Where a function starts and how it is used (None: a module, or no shape detail).
 - def `module_shape` — How scattered the module already is (None: the measurement has no shape detail).
 - def `module_evidence` — What the measurement says about a module, and its cross-component neighbours.
+- def `private_reaches` — Who uses the module's private names: other source modules, and tests.
+- def `cycle_evidence` — A cycle's members and the imports among them.
 - def `dependency_evidence` — The imports behind each named dependency ("Source -> Target").
 - def `exception_rows` — Every accepted exception at the tip, the ones needing a decision first.
 - def `finding_counts` — How many findings are open, and how many of those are new, worse or marginal.

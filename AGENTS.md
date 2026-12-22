@@ -118,11 +118,20 @@ reused agent's profile would be overwritten after each restart.
 (streamable HTTP, stateless, no authentication, same bind address as the
 dashboard). Its tools only read: they group findings into clusters (one file,
 one decision), keep standing findings within 25% of their threshold out of the
-work queue, and return bounded pages. Every answer names the commit it
+work queue, and return bounded pages. What a `[budgets]` ratchet counts is in
+the queue too, one finding per thing to decide: each import cycle (a cluster
+of its own, with the imports that tie it) and each module whose private names
+other modules or tests use (in that module's file cluster). Those have no
+threshold and take no exception file, so they are a separate question from the
+same file's size findings: a task draft covers only findings that take the
+same kind of answer, and a task filed for one kind never settles the other.
+A cycle is a group whose members all reach each other, which can hold several
+loops: the imports listed are candidates, and removing one may leave a smaller
+cycle. Every answer names the commit it
 describes; when Lithos cannot be asked, task and decision fields are `null`
 with `lithos.state` saying why, never empty. An agent files a task itself from
-the draft `get_finding` returns, which covers every finding in the file still
-to decide (`metadata.guardrail_covers`), and records a decision by completing
+the draft `get_finding` returns, which covers every such finding in the file
+still to decide (`metadata.guardrail_covers`), and records a decision by completing
 that task: the hub reads the newest completed task per finding back as
 `prior_decision`, and a cluster whose open findings are all decided leaves the
 work queue until one of them grows again. While the hub's history reaches back
