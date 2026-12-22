@@ -9,9 +9,9 @@ implicit concatenation reads as a missing comma, and GitHub code quality says so
 
 A repo also sorts the kit's imports with its own settings, and the next upgrade
 replaces a file only while its logic is still the kit's. Sorting for Python
-3.11 or later must leave it so. An older target cannot: it takes ``tomllib``
-for a third-party module and moves the import, which the upgrade's next steps
-warn about.
+3.11 or later must leave it so. An older target takes ``tomllib`` for a
+third-party module and moves the import, unless the repo names it standard
+library: the upgrade's next steps say so.
 """
 
 from __future__ import annotations
@@ -28,7 +28,18 @@ from guardrail_hub.kit import kit_root
 from guardrail_hub.upgrade import digest
 
 NARROWEST = 88
-OLDEST_PYTHON = "py311"
+# Ruff settings a repo may sort the kit with: a target that knows ``tomllib``,
+# or an older one told that it is standard library.
+SORTERS = {
+    "py311": ["--target-version", "py311"],
+    "py313": ["--target-version", "py313"],
+    "py310, tomllib named": [
+        "--target-version",
+        "py310",
+        "--config",
+        'lint.isort.extra-standard-library = ["tomllib"]',
+    ],
+}
 _BETWEEN = {tokenize.NL, tokenize.COMMENT}
 _ENDS = {tokenize.STRING, tokenize.FSTRING_END}
 _STARTS = {tokenize.STRING, tokenize.FSTRING_START}
@@ -66,16 +77,17 @@ def test_the_kit_passes_an_88_column_lint_once_that_repo_s_formatter_has_run(
     )
 
 
-@pytest.mark.parametrize("target", [OLDEST_PYTHON, "py313"])
+@pytest.mark.parametrize("sorter", SORTERS)
 def test_a_repo_s_formatter_and_import_sorter_leave_every_file_one_the_upgrade_replaces(
-    tmp_path: Path, target: str
+    tmp_path: Path, sorter: str
 ) -> None:
     """Sorted by a repo that knows none of the hub's first-party packages."""
-    settings = ["--isolated", "--line-length", str(NARROWEST), "--target-version", target]
+    settings = ["--isolated", "--line-length", str(NARROWEST), *SORTERS[sorter]]
     _formatted_copy(tmp_path, *settings)
 
-    _ruff("check", *settings, "--select", "I", "--fix", str(tmp_path))
+    fixed = _ruff("check", *settings, "--select", "I", "--fix", str(tmp_path))
 
+    assert fixed.returncode == 0, f"the import sorter did not run:\n{fixed.stdout}{fixed.stderr}"
     moved = [
         str(path)
         for path in (source.relative_to(kit_root()) for source in _kit_sources())

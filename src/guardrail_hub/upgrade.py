@@ -381,9 +381,13 @@ _NEXT = """\
 Nothing was committed, pushed or run. In the repo:
   1. run its formatter and its import sorter over the kit files (`ruff format`, `ruff check
      --select I --fix`): the canonical files are 100 columns wide and sorted for the hub.
-     The sorter must target Python 3.11 or later (`--target-version py311` where the repo
-     names an older target or none): an older one takes `tomllib` for a third-party module
-     and moves its import, and the next upgrade refuses that file as edited here
+     The repo's own ruff settings must leave the kit's imports in the kit's order, or the
+     next upgrade refuses the files they move as edited here. A target older than Python
+     3.11, or none, takes `tomllib` for a third-party module: set `target-version` to
+     py311 or later, or `lint.isort.extra-standard-library = ["tomllib"]`. Set it in the
+     repo's config, not on the command line, since its lint runs with the config. An
+     isort setting that reorders within a section (`force-sort-within-sections`) moves
+     them too: exempt the kit files from the import-order rule there
   2. guardrail-hub drift --repo <name>: a kit file it lists as `differs` was changed by
      step 1, and the next upgrade would refuse it
   3. make check, make diagrams, make metrics-diff CHECK=1
@@ -415,7 +419,9 @@ def describe(name: str, planned: Plan, *, applied: bool) -> str:
         lines.append(
             "  Restore these from the kit version the repo is on, or move the change into "
             + "the canonical kit; then run the upgrade again. Where only the imports moved, "
-            + "the repo's import sorter targets a Python older than 3.11."
+            + "the repo's import sorter orders them differently from the kit: a ruff target "
+            + "older than Python 3.11 is one cause (it moves `tomllib`), an isort setting "
+            + "such as `force-sort-within-sections` is another."
         )
     if planned.obstructed:
         lines += _listed(
