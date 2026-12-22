@@ -56,9 +56,24 @@ class FileCoverage:
     counts: Mapping[str, Any] = field(default_factory=dict)
     error: str = ""
 
-    def function(self, name: str) -> Mapping[str, Any] | None:
-        """One function's counts (None: no figures, or the run did not report it)."""
-        return (self.counts.get("functions") or {}).get(name)
+    def function(self, name: str, line: int | None, repeated: bool) -> Mapping[str, Any] | None:
+        """The counts of the function ``name`` (as written in the module) that
+        starts on ``line``. None: no figures, or none that are surely its own.
+
+        A name can be defined more than once in a file (``@overload`` stubs
+        and their implementation, a property and its setter): ``repeated``
+        says this one is. coverage.py keys a second definition
+        ``name@<line>``, and before 7.18 reported one entry for them all. So
+        the start line decides wherever the report has one, and the name
+        alone is trusted only for a name defined once, in a report without
+        lines.
+        """
+        functions = self.counts.get("functions") or {}
+        rows = [counts for key, counts in functions.items() if key.partition("@")[0] == name]
+        by_line = {counts["line"]: counts for counts in rows if "line" in counts}
+        if by_line:
+            return by_line.get(line)
+        return rows[0] if len(rows) == 1 and not repeated else None
 
 
 def notes_ref(subdir: str) -> str:
@@ -77,8 +92,13 @@ def _pair(value: object) -> bool:
 
 
 def _counted(row: object) -> bool:
-    """Whether ``row`` holds covered/total pairs and nothing else under those names."""
-    return isinstance(row, dict) and all(_pair(row[key]) for key in _COUNTS if key in row)
+    """Whether ``row`` has covered/total lines, branches as a pair if at all, and
+    a whole number for its start line where it gives one."""
+    if not isinstance(row, dict) or not _pair(row.get("lines")):
+        return False
+    if "line" in row and type(row["line"]) is not int:
+        return False
+    return "branches" not in row or _pair(row["branches"])
 
 
 def _valid(files: object) -> bool:
@@ -102,7 +122,7 @@ def parse(commit: str, behind: int, raw: bytes) -> Report:
     if not isinstance(note, dict) or note.get("format") != FORMAT:
         return Report(commit, behind, error=f"the note is not coverage in format {FORMAT}")
     if not _valid(note.get("files")):
-        return Report(commit, behind, error="the note's counts are not covered/total pairs")
+        return Report(commit, behind, error="the note lacks covered/total line counts")
     return Report(commit, behind, str(note.get("tool") or "")[:80], note["files"])
 
 

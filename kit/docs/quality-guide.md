@@ -332,8 +332,12 @@ minimise.
 ## Per-function test coverage
 
 Whether the tests run a function decides how safe it is to refactor. A project
-that already measures coverage with coverage.py (7.5 or newer) can keep that
-answer per function, without committing anything:
+that already measures coverage with coverage.py can keep that answer per
+function, without committing anything. It takes coverage.py 7.6 or newer;
+7.14 adds the line each function starts on, and 7.18 reports a name defined
+more than once in a file (overloads, a property and its setter) one definition
+at a time. The hub quotes a repeated name's figures only when it can tell the
+definitions apart by line, so with an older version those have none:
 
 ```bash
 coverage run --branch -m pytest
@@ -381,7 +385,9 @@ since the commit the tests ran on. Otherwise it reports the coverage as stale
 and gives no number. Another tool can publish the same evidence: a JSON object
 with `"format": 1`, a `tool` name, and `files`, each path (relative to the kit
 instance) holding `lines` and optionally `branches` as `[covered, total]`, and
-`functions` by name with the same two pairs and the `line` each starts on.
+`functions` by name with the same two pairs and, where known, the `line` each
+starts on. `lines` is required on every file and function. A second
+definition of a name is keyed `name@<line>`.
 
 ## Optional test-effectiveness evidence
 

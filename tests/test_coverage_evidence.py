@@ -254,12 +254,82 @@ def test_compare_lists_the_functions_whose_counts_moved() -> None:
     table = "\n".join(coverage_evidence.render_changes(rows))
 
     assert [(function, old is None) for _, function, old, _ in rows] == [
-        ("double", False),
         ("added", True),
+        ("double", False),
     ]
     assert "| `src/mini/core.py` `double` | 1/3 | 3/3 | 0/2 | 0/2 |" in table
     assert "| `src/mini/core.py` `added` | new | 0/4 | new | 0/2 |" in table
-    assert "parse" not in table
+    assert "parse" not in table and "not reported" not in table
+
+
+def test_a_function_the_head_no_longer_reports_stays_in_the_comparison() -> None:
+    # The only test that loaded the module is gone: without `source` set,
+    # coverage.py then leaves the whole file out of the report.
+    base = _evidence(double=(3, 3), parse=(2, 2))
+    head = {"format": 1, "tool": "coverage.py 7.18.0", "files": {}}
+
+    rows = coverage_evidence.changed(base, head)
+    table = "\n".join(coverage_evidence.render_changes(rows))
+
+    assert [(function, new) for _, function, _, new in rows] == [("double", None), ("parse", None)]
+    assert "| `src/mini/core.py` `double` | 3/3 | not reported | 0/2 | not reported |" in table
+    assert "No function's test coverage changed" not in table
+    assert "the function is gone, or no test loads its file any more" in table
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {"src/mini/core.py": {"functions": {}}},
+        {"src/mini/core.py": {"lines": [1], "functions": {}}},
+        {"src/mini/core.py": {"lines": [1, 2], "branches": [3, 2]}},
+        {"src/mini/core.py": {"lines": [1, 2], "functions": {"double": {"line": 4}}}},
+        {"src/mini/core.py": {"lines": [1, 2], "functions": ["double"]}},
+        {"src/mini/core.py": "all of it"},
+    ],
+)
+def test_evidence_without_its_counts_is_refused_before_it_is_shown_or_published(
+    tmp_path: Path, remote: Path, broken: dict[str, Any]
+) -> None:
+    job = _clone(remote, tmp_path / "job")
+    _commit(job, "a.py")
+    file = _written(tmp_path, {"format": 1, "tool": "another tool", "files": broken})
+
+    with pytest.raises(coverage_evidence.EvidenceError, match="covered/total line counts"):
+        coverage_evidence.publish(job, file, "HEAD", "origin")
+
+    assert coverage_evidence.main(["show", "--file", str(file), "src/mini/core.py"]) == 2
+    assert _git(remote, "for-each-ref", "refs/notes") == ""
+
+
+def test_a_remote_that_withdrew_its_notes_has_none_whatever_this_clone_still_holds(
+    tmp_path: Path, remote: Path
+) -> None:
+    job = _clone(remote, tmp_path / "job")
+    commit = _commit(job, "a.py")
+    ref = coverage_evidence.publish(
+        job, _written(tmp_path, _evidence(double=(3, 3))), "HEAD", "origin"
+    )
+    _git(remote, "update-ref", "-d", ref)
+
+    assert coverage_evidence.read_note(job, commit, "origin") is None
+    # The local notes are left alone: a developer's own are not the remote's to delete.
+    assert coverage_evidence.read_note(job, commit) == _evidence(double=(3, 3))
+
+
+def test_a_report_without_start_lines_claims_none(tmp_path: Path) -> None:
+    report = _report()
+    for row in report["files"]["src/mini/core.py"]["functions"].values():
+        del row["start_line"]
+
+    evidence = coverage_evidence.normalize(report, tmp_path, tmp_path / "src" / "mini", tmp_path)
+
+    assert evidence["files"]["src/mini/core.py"]["functions"]["double"] == {
+        "lines": [3, 3],
+        "branches": [1, 2],
+    }
+    shown = coverage_evidence.show(evidence, ["src/mini"])
+    assert "src/mini/core.py double  lines 3/3  branches 1/2" in shown
 
 
 def test_show_lists_a_file_by_function_and_says_what_the_run_never_loaded() -> None:

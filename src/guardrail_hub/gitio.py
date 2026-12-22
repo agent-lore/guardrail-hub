@@ -158,12 +158,15 @@ def fetch(repo: Path, branch: str, remote: str = "origin") -> None:
 
 
 def fetch_evidence(repo: Path, remote: str = "origin") -> None:
-    """Fetch every evidence notes ref the remote has, replacing the local ones.
+    """Make the local evidence notes refs the remote's: fetched, replaced, pruned.
 
-    A wildcard refspec, so a remote that publishes none is not an error.
+    A wildcard refspec, so a remote that publishes none is not an error, and
+    ``--prune`` so a ref the remote withdrew stops being read here. Only for
+    a clone the hub owns: it discards notes that exist only locally.
     """
     refs = f"+{EVIDENCE_NOTES}*:{EVIDENCE_NOTES}*"
-    _git(repo, "fetch", "--quiet", "--no-tags", remote, refs, timeout=_FETCH_TIMEOUT_S)
+    options = ("--quiet", "--no-tags", "--prune")
+    _git(repo, "fetch", *options, remote, refs, timeout=_FETCH_TIMEOUT_S)
 
 
 def note_blobs(repo: Path, ref: str) -> dict[str, str]:

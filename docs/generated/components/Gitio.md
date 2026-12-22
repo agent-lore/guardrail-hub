@@ -26,7 +26,7 @@ The one git subprocess seam (rev-parse, status, first-parent log, show, clone/fe
 - def `set_remote_url`
 - def `clone` — Full single-branch clone of ``branch`` into ``dest``.
 - def `fetch` — Fetch one branch with an explicit refspec.
-- def `fetch_evidence` — Fetch every evidence notes ref the remote has, replacing the local ones.
+- def `fetch_evidence` — Make the local evidence notes refs the remote's: fetched, replaced, pruned.
 - def `note_blobs` — ``{commit id: note blob id}`` for every commit with a note on ``ref``.
 - def `checkout_reset` — Hard-repoint the local ``branch`` (and worktree) at the remote-tracking tip.
 - def `first_parent_log` — ``(short sha, YYYY-MM-DD)`` per first-parent commit of ``ref`` touching any path given.

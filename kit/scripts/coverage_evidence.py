@@ -82,16 +82,17 @@ def _git(*args: str, cwd: pathlib.Path, check: bool = True) -> str | None:
     return None
 
 
-def _fetch_notes(root: pathlib.Path, remote: str, ref: str) -> None:
-    """Replace the local notes ref with the remote's, where the remote has one."""
+def _fetch_notes(root: pathlib.Path, remote: str, ref: str) -> bool:
+    """Replace the local notes ref with the remote's. False: the remote has none."""
     if not remote or remote.startswith("-"):
         raise EvidenceError(f"invalid remote {remote!r}")
     listed = _call("ls-remote", "--exit-code", remote, ref, cwd=root)
     if listed.returncode == NO_SUCH_REF:
-        return
+        return False
     if listed.returncode:
         raise _failure(["ls-remote"], listed)
     _git("fetch", "--quiet", "--no-tags", remote, f"+{ref}:{ref}", cwd=root)
+    return True
 
 
 def notes_ref(root: pathlib.Path) -> str:
@@ -118,6 +119,12 @@ def _counts(summary: Mapping[str, Any], branches: bool) -> dict[str, Any]:
     return counts
 
 
+def _located(row: Mapping[str, Any], counts: dict[str, Any]) -> dict[str, Any]:
+    """``counts`` with the line the function starts on, where the report gives it."""
+    line = row.get("start_line")
+    return {"line": line, **counts} if type(line) is int else counts
+
+
 def normalize(
     report: Mapping[str, Any], root: pathlib.Path, source: pathlib.Path, cwd: pathlib.Path
 ) -> dict[str, Any]:
@@ -137,7 +144,7 @@ def normalize(
             continue
         regions = regions or "functions" in entry
         functions = {
-            function: {"line": row.get("start_line"), **_counts(row["summary"], branches)}
+            function: _located(row, _counts(row["summary"], branches))
             for function, row in sorted((entry.get("functions") or {}).items())
             # coverage.py files a module's top-level code under the empty name.
             if function
@@ -145,9 +152,25 @@ def normalize(
         counts = _counts(entry["summary"], branches)
         files[path.relative_to(root.resolve()).as_posix()] = {**counts, "functions": functions}
     if files and not regions:
-        raise EvidenceError("no per-function data in the report: coverage.py 7.5 or newer")
+        raise EvidenceError("no per-function data in the report: coverage.py 7.6 or newer")
     tool = f"coverage.py {meta.get('version', 'unknown')}"
     return {"format": FORMAT, "tool": tool, "files": files}
+
+
+def _is_pair(value: object) -> bool:
+    return (
+        isinstance(value, list)
+        and len(value) == 2
+        and all(type(n) is int for n in value)
+        and 0 <= value[0] <= value[1]
+    )
+
+
+def _counted(row: object) -> bool:
+    """Whether ``row`` has covered/total lines, and branches as a pair if at all."""
+    if not isinstance(row, dict) or not _is_pair(row.get("lines")):
+        return False
+    return "branches" not in row or _is_pair(row["branches"])
 
 
 def parse(text: str) -> dict[str, Any]:
@@ -158,19 +181,28 @@ def parse(text: str) -> dict[str, Any]:
         raise EvidenceError(f"not JSON: {exc}") from exc
     if not isinstance(evidence, dict) or evidence.get("format") != FORMAT:
         raise EvidenceError(f"not coverage evidence in format {FORMAT}")
-    if not isinstance(evidence.get("files"), dict):
+    files = evidence.get("files")
+    if not isinstance(files, dict):
         raise EvidenceError("coverage evidence without files")
+    for path, entry in files.items():
+        functions = entry.get("functions", {}) if isinstance(entry, dict) else None
+        if not _counted(entry) or not isinstance(functions, dict):
+            raise EvidenceError(f"{path}: no covered/total line counts")
+        if not all(_counted(row) for row in functions.values()):
+            raise EvidenceError(f"{path}: a function without covered/total line counts")
     return evidence
 
 
 def read_note(root: pathlib.Path, rev: str, remote: str = "") -> dict[str, Any] | None:
     """The evidence attached to ``rev`` (None: that commit has none).
 
-    With ``remote`` the notes ref is fetched from it first, where it exists.
+    With ``remote`` the answer is the remote's: its notes ref is fetched
+    first, and where it has none, neither has the commit, whatever notes this
+    clone still holds (they are left alone).
     """
     ref = notes_ref(root)
-    if remote:
-        _fetch_notes(root, remote, ref)
+    if remote and not _fetch_notes(root, remote, ref):
+        return None
     commit = _commit(root, rev)
     text = _git("notes", "--ref", ref, "show", commit, cwd=root, check=False)
     return None if text is None else parse(text)
@@ -240,30 +272,43 @@ def show(evidence: Mapping[str, Any], paths: Sequence[str]) -> list[str]:
     wanted = [p.rstrip("/") for p in paths]
     for path, function, counts in _functions(evidence):
         if _under(path, wanted):
-            lines.append(f"{path}:{counts.get('line')} {function}  {_run_of(counts)}")
+            where = f"{path}:{counts['line']}" if "line" in counts else path
+            lines.append(f"{where} {function}  {_run_of(counts)}")
     absent = [w for w in wanted if not any(_under(path, [w]) for path in files)]
     lines += [f"{w}: not in the report (the test run never loaded it)" for w in absent]
     return lines
 
 
-def changed(
-    base: Mapping[str, Any], head: Mapping[str, Any]
-) -> list[tuple[str, str, Counts | None, Counts]]:
-    """Functions of ``head`` whose counts differ from ``base``'s, or are new."""
+Change = tuple[str, str, Counts | None, Counts | None]
+
+
+def changed(base: Mapping[str, Any], head: Mapping[str, Any]) -> list[Change]:
+    """``(path, function, before, after)`` wherever the two differ.
+
+    ``before`` is None for a function only ``head`` reports, and ``after``
+    for one only ``base`` does: deleted, or no longer loaded by any test. The
+    second is unknown, not zero, and must not vanish from the comparison.
+    """
 
     def measured(counts: Counts) -> tuple[Any, Any]:
         return counts.get("lines"), counts.get("branches")
 
     before = {(path, function): counts for path, function, counts in _functions(base)}
-    rows = []
+    rows: list[Change] = []
     for path, function, counts in _functions(head):
-        old = before.get((path, function))
+        old = before.pop((path, function), None)
         if old is None or measured(old) != measured(counts):
             rows.append((path, function, old, counts))
-    return rows
+    rows += [(path, function, old, None) for (path, function), old in before.items()]
+    return sorted(rows, key=lambda row: row[:2])
 
 
-def render_changes(rows: Sequence[tuple[str, str, Counts | None, Counts]]) -> list[str]:
+def _before_after(old: Counts | None, new: Counts | None, key: str) -> list[str]:
+    before = "new" if old is None else _cell(old, key)
+    return [before, "not reported" if new is None else _cell(new, key)]
+
+
+def render_changes(rows: Sequence[Change]) -> list[str]:
     """A Markdown table of what ``changed`` found. Context for a reviewer only."""
     if not rows:
         return ["No function's test coverage changed."]
@@ -272,16 +317,14 @@ def render_changes(rows: Sequence[tuple[str, str, Counts | None, Counts]]) -> li
         "| --- | --- | --- | --- | --- |",
     ]
     for path, function, old, new in rows[:ROWS_SHOWN]:
-        cells = [
-            f"`{path}` `{function}`",
-            "new" if old is None else _cell(old, "lines"),
-            _cell(new, "lines"),
-            "new" if old is None else _cell(old, "branches"),
-            _cell(new, "branches"),
-        ]
+        cells = [f"`{path}` `{function}`"]
+        cells += _before_after(old, new, "lines") + _before_after(old, new, "branches")
         lines.append("| " + " | ".join(cells) + " |")
     if len(rows) > ROWS_SHOWN:
         lines.append(f"\n{len(rows) - ROWS_SHOWN} more functions are not shown.")
+    if any(new is None for *_, new in rows):
+        gone = "`not reported`: the function is gone, or no test loads its file any more."
+        lines.append("\n" + gone)
     return lines
 
 
