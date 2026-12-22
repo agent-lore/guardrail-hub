@@ -417,6 +417,51 @@ def test_the_migration_is_text_and_touches_only_the_two_tables_it_owns() -> None
     ) == (untouched, ())
 
 
+def test_a_deleted_key_takes_the_rest_of_its_comment_and_nothing_else() -> None:
+    config = (
+        "[budgets]\n"
+        + "module_cycles          = 0    # none today\n"
+        + "max_module_lines       = 950  # ceiling with headroom: engine (885)\n"
+        + "                              # had passed the old stop-loss on main.\n"
+        + "\t\t\t\t# A module newly over 800 is judged per PR\n"
+        + "# about the next key, at the margin: it stays\n"
+        + "tests_private_imports  = 0\n"
+        + "max_function_complexity = 30\n"
+        + "    # an indented note under a key with no comment of its own: whose is it? it stays\n"
+        + "  cross_module_private_refs = 0\n"
+        + "\n[policies]\n"
+        + '  max_module_lines = "review"  # an indented key\n'
+        + "  # as far in as the key: not a continuation\n"
+    )
+
+    migrated = upgrade.migrate(config.encode())
+
+    assert migrated.text == (
+        "[budgets]\n"
+        + "module_cycles          = 0    # none today\n"
+        + "# about the next key, at the margin: it stays\n"
+        + "tests_private_imports  = 0\n"
+        + "    # an indented note under a key with no comment of its own: whose is it? it stays\n"
+        + "  cross_module_private_refs = 0\n"
+        + "\n[policies]\n"
+        + "  # as far in as the key: not a continuation\n"
+    )
+
+
+def test_a_key_left_for_a_decision_keeps_its_whole_comment() -> None:
+    config = (
+        "[budgets]\n"
+        + "max_module_lines = 950  # an invariant here:\n"
+        + "                        # nobody may pass it\n"
+        + "\n[policies]\n"
+        + 'max_module_lines = "invariant"\n'
+    )
+
+    migrated = upgrade.migrate(config.encode())
+
+    assert migrated.text == config and len(migrated.undecided) == 1
+
+
 def test_a_header_the_scanner_could_misread_does_not_cost_another_table_its_key() -> None:
     spaced = (
         '[policies]\nmax_module_lines = "review"\n\n'
