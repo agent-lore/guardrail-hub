@@ -380,12 +380,21 @@ def file_tested(cover: FileCoverage | None) -> Payload | None:
 def function_tested(
     tip: Mapping[str, Any], target: str, cover: FileCoverage | None
 ) -> Payload | None:
-    """How much of one function the tests run (None: a module, or no figures)."""
-    row = tip.get("functions", {}).get(target)
+    """How much of one function the tests run (None: a module, or no figures).
+
+    The kit numbers a name defined more than once in a module (``pick``,
+    ``pick#2``); the coverage report tells such definitions apart by the line
+    each starts on, and so does ``FileCoverage.function``.
+    """
+    functions = tip.get("functions", {})
+    row = functions.get(target)
     if cover is None or cover.state != "measured" or not isinstance(row, Mapping):
         return None
     module = str(row.get("module") or "")
-    return _run_counts(cover.function(target[len(module) + 1 :]))
+    name, _, again = target[len(module) + 1 :].partition("#")
+    repeated = bool(again) or f"{module}.{name}#2" in functions
+    line = row.get("line")
+    return _run_counts(cover.function(name, line if type(line) is int else None, repeated))
 
 
 def module_shape(tip: Mapping[str, Any], module: str) -> Payload | None:

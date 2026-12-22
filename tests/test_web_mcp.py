@@ -276,6 +276,56 @@ async def test_a_cluster_says_how_much_of_each_function_the_repo_s_tests_run(hub
     assert (await hub.tools.get_cluster("mini", "dependencies"))["test_coverage"] is None
 
 
+async def test_an_overloaded_function_and_a_property_setter_get_their_own_figures(
+    hub: Hub,
+) -> None:
+    branches = "".join(f"        if x == {i}:\n            return {i}\n" for i in range(11))
+    source = (
+        "from typing import overload\n\n\n"
+        "@overload\ndef pick(x: int) -> int: ...\n"
+        "@overload\ndef pick(x: str) -> str: ...\n"
+        "def pick(x):\n" + branches.replace("        ", "    ") + "    return x\n\n\n"
+        "class Box:\n    @property\n    def v(self) -> int:\n        return 0\n\n"
+        "    @v.setter\n    def v(self, x: int) -> None:\n" + branches + "        self._v = x\n"
+    )
+    commit_files(hub.repo, {CORE: source}, "overloads and a setter")
+    hub.store.refresh()
+    hub.store.backfill()
+    head = git(hub.repo, "rev-parse", "HEAD").strip()
+    measured = await hub.tools.get_cluster("mini", CORE)
+    lines = {t["target"]: t["function"]["line"] for t in measured["targets"]}
+    implementation, setter = lines["mini.core.pick#3"], lines["mini.core.Box.v#2"]
+    # As coverage.py 7.18 reports it: the stubs and the getter under their own lines.
+    functions = {
+        "pick@5": {"line": 5, "lines": [0, 0]},
+        "pick@7": {"line": 7, "lines": [0, 0]},
+        "pick": {"line": implementation, "lines": [20, 24]},
+        "Box.v": {"line": setter - 4, "lines": [0, 1]},
+        f"Box.v@{setter}": {"line": setter, "lines": [3, 23]},
+    }
+    note = hub.repo / ".git" / "note.json"
+    files = {CORE: {"lines": [30, 60], "functions": functions}}
+    note.write_text(json.dumps({"format": 1, "tool": "coverage.py 7.18.0", "files": files}))
+    git(
+        hub.repo,
+        "notes",
+        "--ref",
+        "refs/notes/guardrail/coverage",
+        "add",
+        "--file",
+        str(note),
+        head,
+    )
+
+    cluster = await hub.tools.get_cluster("mini", CORE)
+
+    tested = {t["target"]: t["test_coverage"] for t in cluster["targets"]}
+    assert tested == {
+        "mini.core.pick#3": {"lines": {"covered": 20, "total": 24}},
+        "mini.core.Box.v#2": {"lines": {"covered": 3, "total": 23}},
+    }
+
+
 async def test_the_dependencies_cluster_names_the_imports_behind_each_edge(hub: Hub) -> None:
     cluster = await hub.tools.get_cluster("mini", "dependencies")
 

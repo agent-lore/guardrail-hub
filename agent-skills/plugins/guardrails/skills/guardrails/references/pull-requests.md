@@ -5,7 +5,7 @@
 Restructuring a long function you did not write, with tests that may not reach its branches, is the riskiest thing this skill asks of you. The guardrails measure structure; they cannot tell you the behavior held.
 
 1. **Find what exercises the code.** Read the tests that call the function, directly or through its callers. The hub may already know how much they run: `get_cluster` → `test_coverage`, and `test_coverage` on each function target, give covered and total lines and branches while `state` is `measured`. Any other state means unknown, not untested.
-2. **Measure coverage of the lines you will move**, in your checkout, if the hub gave no figures or you want them for the working tree. Only if the repo already has a coverage tool configured (look for `coverage` or `pytest-cov` in its dev dependencies): do not add one without asking. With kit 1.9.6 or newer the kit keeps the counts per function:
+2. **Measure coverage of the lines you will move**, in your checkout, if the hub gave no figures or you want them for the working tree. Only if the repo already has a coverage tool configured (look for `coverage` or `pytest-cov` in its dev dependencies): do not add one without asking. With kit 1.9.6 or newer, and coverage.py 7.6 or newer, the kit keeps the counts per function:
    ```bash
    uv run coverage run --branch -m pytest tests/<relevant tests>
    uv run coverage json -o .guardrail/coverage-report.json
@@ -19,7 +19,7 @@ Restructuring a long function you did not write, with tests that may not reach i
 
 If the behavior cannot be pinned (it depends on a live service, hardware or timing you cannot fake), say so and choose **accept** or **leave**. An untested rewrite is worse than a long function.
 
-Quote the figure from before your first commit in the pull request, and the one after the characterization tests: `python scripts/coverage_evidence.py compare --base before.json` lists the functions whose counts moved. A coverage figure says a line ran, not that any test would notice it breaking, so it tells you where tests are missing and never that they are enough.
+Quote the figure from before your first commit in the pull request, and the one after the characterization tests: `python scripts/coverage_evidence.py compare --base before.json` lists the functions whose counts moved, and marks as `not reported` any that the tests no longer load at all: look at those first. A coverage figure says a line ran, not that any test would notice it breaking, so it tells you where tests are missing and never that they are enough.
 
 ## Scope
 

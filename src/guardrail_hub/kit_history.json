@@ -6,6 +6,7 @@
   "9fbb4d9c51cc9551",
   "a0ecfb814eda00c8",
   "ab2685ed2413634e",
+  "ad348cc7bfde492d",
   "bb17dbc21fa55215",
   "c33bf276bdcfcf52",
   "c4cfa64dd712084d",
@@ -15,6 +16,7 @@
   "ff4131084aa12463"
  ],
  "scripts/coverage_evidence.py": [
+  "4513b4cee13eb0e3",
   "4c502571ae113e1f"
  ],
  "scripts/measure.py": [
@@ -200,6 +202,7 @@
   "a80231840a3a6f90"
  ],
  "tests/test_coverage_evidence.py": [
+  "57240f7cbd29b476",
   "8cc03377fa515b7f"
  ],
  "tests/test_measure.py": [
