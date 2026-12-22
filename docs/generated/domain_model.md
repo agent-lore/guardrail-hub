@@ -116,6 +116,7 @@ classDiagram
     +headroom int | None
     +level BudgetLevel
     +policy str
+    +note str
   }
   class ComponentRow {
     +name str

@@ -42,10 +42,9 @@ Core = ["Core"]
 Foundation = ["Util", "Gen"]
 
 [budgets]
-cross_component_edges = 4
+cross_component_module_edges = 4
 component_cycles = 0
 module_cycles = 0
-modules_over_800_lines = 0
 
 [domain]
 include_modules = []

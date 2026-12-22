@@ -28,30 +28,37 @@ MARGIN_PERCENT = 15
 SHAPE_DETAIL_CAP = 8
 
 # One entry per declarable [budgets] key: a repository-wide count (or a
-# statistic) and how to read it from a snapshot. A budget is a ratchet, see
-# ``budget_state``. The hub reads this map too, so it keeps no copy of it.
+# statistic) that no per-entity check covers, and how to read it from a
+# snapshot. A budget is a ratchet, see ``budget_state``. The hub reads this map
+# too, so it keeps no copy of it.
+#
+# ``cross_component_module_edges`` stays although dependencies are judged one
+# by one: [review] sees a dependency appear, never an existing one deepen.
+# ``tier_skipping_edges`` and ``complexity_p90`` are a property of the whole
+# graph and a statistic; neither has an entity an exception could name.
 BUDGET_ACTUALS: dict[str, Any] = {
     "complexity_p90": lambda m: m["complexity"]["p90"],
     "component_cycles": lambda m: len(m["graph"]["component_cycles"]),
-    "cross_component_edges": lambda m: m["graph"]["cross_component_edges"],
     "cross_component_module_edges": lambda m: m["graph"]["cross_component_module_edges"],
     "cross_module_private_refs": lambda m: m["seams"]["cross_module_private_refs"],
-    "functions_over_10": lambda m: m["complexity"]["functions_over_10"],
-    "functions_over_75_lines": lambda m: m["complexity"]["function_lengths"]["over_75"],
     "module_cycles": lambda m: m["graph"]["module_cycle_count"],
-    "modules_over_800_lines": lambda m: len(m["size"]["modules_over_800"]),
     "tests_private_imports": lambda m: m["seams"]["tests_private_imports"],
     "tier_skipping_edges": lambda m: m["graph"]["tier_skipping_edges"],
 }
-# Ceilings over the largest function or module, removed in kit 1.7.5, and the
-# [review] metric that judges each one instead. A ceiling over all of them was
-# one number for several entities: it blocked nothing under a review policy,
-# it ignored the exception files that accept one entity, and it was raised
-# whenever any of them grew.
+# Budgets that are gone, and the [review] metric that judges each one instead.
+# Each was one number for several entities: it ignored the exception files that
+# accept one of them, and every pull request that moved it edited the same line.
+# The ceilings over the largest function or module went in kit 1.7.5; the counts
+# of over-threshold functions and modules and of dependencies in kit 1.9.1.
 REMOVED_BUDGETS = {
+    "cross_component_edges": EDGE_METRIC,
+    "functions_over_10": "function_complexity",
+    "functions_over_75_lines": "function_length",
     "max_function_complexity": "function_complexity",
     "max_module_lines": "module_lines",
+    "modules_over_800_lines": "module_lines",
 }
+_CEILINGS = {"max_function_complexity", "max_module_lines"}
 # The summary counts that carry a threshold in their name. They count at the
 # default threshold whatever [review] sets.
 _FIXED_COUNTS = {
@@ -86,16 +93,45 @@ def budget_state(actual: int | None, limit: int) -> str:
     return "slack" if actual < limit else "held"
 
 
-def removed_budget_note(key: str) -> str | None:
-    """What to do about a removed ``[budgets]`` key (None: the key was not removed)."""
+def _what_an_invariant_loses(metric: str, config: dict) -> str:
+    """Why deleting a removed key that was an invariant is a decision, not a clean-up."""
+    gates = ("enforce_new_edges",) if metric == EDGE_METRIC else ("enforce_new", "enforce_worsened")
+    known = [gate for gate in gates if isinstance(config.get(gate), bool)]
+    here = ", ".join(f"{gate} is {'on' if config[gate] else 'off'}" for gate in known)
+    return (
+        "It was declared an invariant, so it blocked. Its replacement blocks only where "
+        + " or ".join(gates)
+        + " is on"
+        + (f" (here {here})" if here else "")
+        + ", and a rule per function, module or dependency is not the same rule as a "
+        + "total. Deleting the key may change what blocks: check the gates and get an "
+        + "explicit decision first. Do not switch a gate yourself to make this pass."
+    )
+
+
+def removed_budget_note(key: str, config: dict | None = None) -> str | None:
+    """What to do about a removed ``[budgets]`` key (None: the key was not removed).
+
+    With the review ``config``, a key that was declared an invariant also says
+    what deleting it would change.
+    """
     metric = REMOVED_BUDGETS.get(key)
     if metric is None:
         return None
-    return (
-        f"Budget {key} was removed in kit 1.7.5: delete it from [budgets] and [policies]. "
-        + f"[review] {metric} judges each one against its threshold, and one file in "
-        + f"{EXCEPTIONS_DIR} accepts one with a limit of its own."
+    if metric == EDGE_METRIC:
+        judged = "judges each new dependency in the pull request that adds it"
+        accepted = "accepts one"
+    else:
+        judged = "judges each one against its threshold"
+        accepted = "accepts one with a limit of its own"
+    note = (
+        f"Budget {key} was removed in kit {'1.7.5' if key in _CEILINGS else '1.9.1'}: delete it "
+        + f"from [budgets] and [policies]. [review] {metric} {judged}, and one file in "
+        + f"{EXCEPTIONS_DIR} {accepted}."
     )
+    if config is not None and config.get("policies", {}).get(key) == "invariant":
+        note += " " + _what_an_invariant_loses(metric, config)
+    return note
 
 
 def threshold_warnings(config: dict) -> list[str]:
@@ -685,11 +721,10 @@ def report(old: dict, new: dict) -> dict:
     for row in budgets:
         key, state, mode = row["key"], row["state"], row["policy"]
         if state == "unmeasured":
-            warnings.append(
-                removed_budget_note(key) or f"Budget {key} has no supported measurement."
-            )
+            note = removed_budget_note(key, config)
+            warnings.append(note or f"Budget {key} has no supported measurement.")
             if mode == "invariant":
-                blocked.append({"target": "measurement", "metric": key})
+                blocked.append({"target": "measurement", "metric": key, "note": note or ""})
         elif state == "breach" and mode == "invariant":
             blocked.append({"target": "repository", "metric": key})
         elif state == "slack" and mode != "context":
@@ -774,7 +809,7 @@ def _remedy(row: dict) -> str:
         )
     if target == "measurement":
         return (
-            removed_budget_note(str(metric))
+            row.get("note")
             or f"Invariant budget {_code(metric)} has no supported measurement: fix the key in [budgets]."
         )
     if not _exception_eligible(row):

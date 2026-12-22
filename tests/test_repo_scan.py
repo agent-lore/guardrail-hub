@@ -20,9 +20,9 @@ def test_scan_healthy_repo(fixture_entry: RepoEntry) -> None:
     assert snapshot.schema == 1
     assert snapshot.has_metrics
     assert {b.key for b in snapshot.budgets} == {
-        "cross_component_edges",
+        "cross_component_module_edges",
         "component_cycles",
-        "modules_over_800_lines",
+        "module_cycles",
     }
     assert [c.name for c in snapshot.components] == ["Core", "Web"]
     assert snapshot.components[0].tier == "Core"

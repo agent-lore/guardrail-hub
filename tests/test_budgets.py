@@ -8,11 +8,12 @@ from guardrail_hub.budgets import budget_actual, budget_statuses
 
 ARCH = {
     "budgets": {
-        "cross_component_edges": 6,
+        "cross_component_module_edges": 6,
         "component_cycles": 0,
         "cross_module_private_refs": 2,
         "tests_private_imports": 4,
         "max_module_lines": 200,
+        "functions_over_10": 0,
         "future_metric": 3,
     }
 }
@@ -21,10 +22,12 @@ ARCH = {
 def test_actual_extraction() -> None:
     metrics = make_metrics()
 
-    assert budget_actual(metrics, "cross_component_edges") == 5
+    assert budget_actual(metrics, "cross_component_module_edges") == 5
     assert budget_actual(metrics, "component_cycles") == 0
-    assert budget_actual(metrics, "modules_over_800_lines") == 0
     assert budget_actual(metrics, "max_module_lines") is None  # removed in kit 1.7.5
+    # Removed in kit 1.9.1: [review] judges each function, module and dependency.
+    for per_entity in ("cross_component_edges", "functions_over_10", "modules_over_800_lines"):
+        assert budget_actual(metrics, per_entity) is None, per_entity
     assert budget_actual(metrics, "module_cycles") == 0
     assert budget_actual(metrics, "cross_module_private_refs") == 2
     assert budget_actual(metrics, "tests_private_imports") == 1
@@ -35,29 +38,48 @@ def test_unknown_key_is_none() -> None:
 
 
 def test_missing_section_is_none() -> None:
-    assert budget_actual({}, "cross_component_edges") is None
+    assert budget_actual({}, "cross_component_module_edges") is None
 
 
 def test_levels() -> None:
     statuses = {s.key: s for s in budget_statuses(ARCH, make_metrics())}
 
-    assert statuses["cross_component_edges"].level == "slack"  # 5 < 6: lower it to 5
-    assert statuses["cross_component_edges"].headroom == 1
+    assert statuses["cross_component_module_edges"].level == "slack"  # 5 < 6: lower it to 5
+    assert statuses["cross_component_module_edges"].headroom == 1
     assert statuses["component_cycles"].level == "ok"  # a zero that holds
     assert statuses["cross_module_private_refs"].level == "held"  # 2 == 2: a working ratchet
     assert statuses["tests_private_imports"].level == "slack"  # 1 < 4
     assert statuses["max_module_lines"].level == "unknown"  # a key the kit removed
+    assert statuses["functions_over_10"].level == "unknown"  # and one it removed later
+    # A removed key says what to do, in the kit's words; an unknown one has nothing to say.
+    assert "functions_over_10 was removed in kit 1.9.1" in statuses["functions_over_10"].note
+    assert "[review] function_complexity" in statuses["functions_over_10"].note
+    assert statuses["future_metric"].note == statuses["component_cycles"].note == ""
     assert statuses["future_metric"].level == "unknown"
     assert statuses["future_metric"].actual is None
 
 
+def test_a_removed_key_that_was_an_invariant_says_what_deleting_it_changes() -> None:
+    pinned = {
+        "budgets": {"cross_component_edges": 4},
+        "policies": {"cross_component_edges": "invariant"},
+        "enforce_new_edges": False,
+    }
+
+    (status,) = budget_statuses(pinned, make_metrics())
+
+    assert "It was declared an invariant, so it blocked." in status.note
+    assert "(here enforce_new_edges is off)" in status.note
+    assert "get an explicit decision first" in status.note
+
+
 def test_breach() -> None:
-    metrics = make_metrics(graph={"cross_component_edges": 9})
+    metrics = make_metrics(graph={"cross_component_module_edges": 9})
 
     statuses = {s.key: s for s in budget_statuses(ARCH, metrics)}
 
-    assert statuses["cross_component_edges"].level == "breach"
-    assert statuses["cross_component_edges"].headroom == -3
+    assert statuses["cross_component_module_edges"].level == "breach"
+    assert statuses["cross_component_module_edges"].headroom == -3
 
 
 def test_no_metrics_all_unknown() -> None:
@@ -98,10 +120,7 @@ def test_policy_defaults_come_from_the_kit() -> None:
     statuses = {s.key: s.policy for s in budget_statuses(ARCH, make_metrics())}
 
     assert statuses["component_cycles"] == "invariant"  # the kit's default for cycles
-    assert statuses["cross_component_edges"] == "review"
-    assert (
-        budget_statuses({**ARCH, "policies": {"cross_component_edges": "context"}}, make_metrics())[
-            1
-        ].policy
-        == "context"
-    )
+    assert statuses["cross_component_module_edges"] == "review"
+    declared = {**ARCH, "policies": {"cross_component_module_edges": "context"}}
+    by_key = {s.key: s.policy for s in budget_statuses(declared, make_metrics())}
+    assert by_key["cross_component_module_edges"] == "context"
