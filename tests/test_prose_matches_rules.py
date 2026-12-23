@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from guardrail_hub import triage
+from guardrail_hub import outcomes, triage
 from guardrail_hub.kit import engine
 from guardrail_hub.web_mcp import HubTools
 
@@ -64,6 +64,17 @@ def test_the_tool_descriptions_agents_read_state_the_same_numbers() -> None:
 
     assert f"at {NEAR} of the" in exceptions and f"at {UNUSED} of the limit" in exceptions
     assert f"within {FLOOR} of their" in queue
+
+
+def test_the_outcomes_prose_names_the_sample_and_the_bands_the_view_uses() -> None:
+    tool = HubTools.decision_outcomes.__doc__ or ""
+    guide = (SKILL / "references/hub-tools.md").read_text(encoding="utf-8")
+
+    assert f"fewer than {outcomes.MIN_SAMPLE} decided findings" in tool
+    assert f"fewer than {outcomes.MIN_SAMPLE} decided findings" in guide
+    assert f"within {FLOOR}" in tool and f"`marginal` (within {FLOOR})" in guide
+    for state in outcomes.HELD_ORDER:
+        assert f"`{state}`" in tool and f"| `{state}` |" in guide, state
 
 
 def test_the_suggested_limit_is_the_margin_the_prose_names() -> None:
