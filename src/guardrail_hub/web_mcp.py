@@ -341,8 +341,8 @@ class HubTools:
         finding in it by target, each with its
         trend since the window began, the commit it dates from, its exception,
         its Lithos task and any decision already recorded about it; where a
-        function starts and who calls it (`function`: `line`, `params`, and
-        `callers` where every caller can be seen); the
+        function starts and who calls it (`function`: `line`, in `file` when
+        not this one, `params`, `callers` where all can be seen); the
         module's size, component and tier, which modules in other components
         import it, how scattered it already is (`module.shape`: functions
         with one caller, functions that only forward; context, never a

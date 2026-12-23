@@ -143,6 +143,18 @@ def _located(row: Mapping[str, Any], counts: dict[str, Any]) -> dict[str, Any]:
     return {"line": line, **counts} if type(line) is int else counts
 
 
+def _nothing_under(source: pathlib.Path, sample: pathlib.Path | None) -> EvidenceError:
+    """Why a report that measured nothing of the project is refused.
+
+    Written as evidence it would say every file went unreported. The usual
+    cause is a report made in another checkout (a container, a CI runner)
+    whose absolute paths are not this one's.
+    """
+    named = f"it names {sample}" if sample else "it names no file"
+    why = f"the report measured nothing under {source.resolve()}: {named}."
+    return EvidenceError(why + " Normalize it in the checkout the tests ran in.")
+
+
 def normalize(
     report: Mapping[str, Any], root: pathlib.Path, source: pathlib.Path, cwd: pathlib.Path
 ) -> dict[str, Any]:
@@ -156,7 +168,8 @@ def normalize(
     branches = bool(meta.get("branch_coverage"))
     files: dict[str, Any] = {}
     regions = False
-    for name, entry in sorted((report.get("files") or {}).items()):
+    reported = sorted((report.get("files") or {}).items())
+    for name, entry in reported:
         path = (cwd / name).resolve()
         if not path.is_relative_to(source.resolve()):
             continue
@@ -169,7 +182,9 @@ def normalize(
         }
         counts = _counts(entry["summary"], branches)
         files[path.relative_to(root.resolve()).as_posix()] = {**counts, "functions": functions}
-    if files and not regions:
+    if not files:
+        raise _nothing_under(source, (cwd / reported[0][0]).resolve() if reported else None)
+    if not regions:
         raise EvidenceError("no per-function data in the report: coverage.py 7.6 or newer")
     tool = f"coverage.py {meta.get('version', 'unknown')}"
     return {"format": FORMAT, "tool": tool, "files": files}
@@ -185,22 +200,23 @@ def _number(text: str, record: str) -> int:
         raise EvidenceError(f"not an lcov tracefile: {record!r}") from None
 
 
-def _tracefile(text: str) -> dict[str, Tallies]:
+def _tracefile(text: str, cwd: pathlib.Path) -> dict[pathlib.Path, Tallies]:
     """Per source file of an lcov tracefile: how often each line ran, and how
     often each branch was taken (by line, block and branch).
 
     Only ``SF``, ``DA`` and ``BRDA`` records are read. A file measured in
-    several records (one per test binary) is added up. The function records
-    are not used: they name functions as the compiler does, lambdas apart
-    from the function they are written in.
+    several records (one per test binary) is added up, whichever way each
+    record spells its path: a relative one starts at ``cwd``. The function
+    records are not used: they name functions as the compiler does, lambdas
+    apart from the function they are written in.
     """
-    files: dict[str, Tallies] = {}
+    files: dict[pathlib.Path, Tallies] = {}
     lines: dict[int, int] | None = None
     branches: dict[tuple[int, str, str], int] = {}
     for record in text.splitlines():
         kind, _, rest = record.strip().partition(":")
         if kind == "SF":
-            lines, branches = files.setdefault(rest, ({}, {}))
+            lines, branches = files.setdefault((cwd / rest).resolve(), ({}, {}))
         elif kind in ("DA", "BRDA") and lines is None:
             raise EvidenceError(f"not an lcov tracefile: {record!r} before any SF record")
         elif kind == "DA" and lines is not None:
@@ -237,6 +253,43 @@ def _between(tallies: Tallies, first: int, last: int, with_branches: bool) -> di
     return counts
 
 
+def _only_shared(lines: Mapping[int, int], index: int, spans: Sequence[Span]) -> bool:
+    """Whether every instrumented line of ``spans[index]`` is also a line of
+    a function beside it.
+
+    Two functions written on one line share that line's count, and it does
+    not say which of them ran. Beside means neither is written inside the
+    other: a function's lines do include those of one nested in it.
+    """
+    _, first, last = spans[index]
+    beside = [
+        (a, b)
+        for other, (_, a, b) in enumerate(spans)
+        if other != index
+        and a <= last
+        and first <= b
+        and ((a, b) == (first, last) or not (first <= a <= b <= last or a <= first <= last <= b))
+    ]
+    mine = [line for line in lines if first <= line <= last]
+    return bool(beside) and all(any(a <= line <= b for a, b in beside) for line in mine)
+
+
+def _functions_between(
+    tallies: Tallies, spans: Sequence[Span], with_branches: bool
+) -> dict[str, Any]:
+    """The counts of each function of one file, by name."""
+    functions: dict[str, Any] = {}
+    ordered = sorted(spans, key=lambda span: (span[1], span[0]))
+    for index, (function, first, last) in enumerate(ordered):
+        counts = _between(tallies, first, last, with_branches)
+        if counts is None or _only_shared(tallies[0], index, ordered):
+            continue
+        # A name written twice in one file: told apart by its line.
+        key = f"{function}@{first}" if function in functions else function
+        functions[key] = {"line": first, **counts}
+    return functions
+
+
 def normalize_tracefile(
     text: str,
     spans: Mapping[str, Sequence[Span]],
@@ -250,29 +303,28 @@ def normalize_tracefile(
     The tracefile counts lines; ``spans`` says which lines are which function
     (per file named from ``root``, as the metrics snapshot names them), so a
     function here is the one the snapshot measures, under the same name and
-    first line. A function with no instrumented line (an inline or a template
-    the test build never used, code compiled out) gets no row: nothing is
-    known of it. A function written inside another (a local class's method)
-    is counted in both, so a file's functions need not add up to the file.
-    ``cwd`` is where the tracefile's relative file names start.
+    first line. A function gets no row where nothing is known of it alone:
+    one with no instrumented line (an inline or a template the test build
+    never used, code compiled out), and one whose only instrumented lines it
+    shares with a function beside it. A function written inside another (a
+    local class's method) is counted in both, so a file's functions need not
+    add up to the file. ``cwd`` is where the tracefile's relative file names
+    start. A tracefile with no instrumented line under ``source`` is refused.
     """
-    measured = _tracefile(text)
+    measured = _tracefile(text, cwd)
     with_branches = any(branches for _, branches in measured.values())
     files: dict[str, Any] = {}
-    for name, tallies in sorted(measured.items()):
-        path = (cwd / name).resolve()
+    instrumented = False
+    for path, tallies in sorted(measured.items()):
         if not path.is_relative_to(source.resolve()):
             continue
+        instrumented = instrumented or bool(tallies[0])
         relative = path.relative_to(root.resolve()).as_posix()
-        functions: dict[str, Any] = {}
-        for function, first, last in sorted(spans.get(relative, ()), key=lambda s: (s[1], s[0])):
-            counts = _between(tallies, first, last, with_branches)
-            if counts is not None:
-                # A name written twice in one file: told apart by its line.
-                key = f"{function}@{first}" if function in functions else function
-                functions[key] = {"line": first, **counts}
+        functions = _functions_between(tallies, spans.get(relative, ()), with_branches)
         whole = _between(tallies, 0, sys.maxsize, with_branches) or {"lines": [0, 0]}
         files[relative] = {**whole, "functions": functions}
+    if not instrumented:
+        raise _nothing_under(source, next(iter(measured)))
     return {"format": FORMAT, "tool": tool or TRACEFILE_TOOL, "files": files}
 
 
@@ -579,9 +631,10 @@ def _normalized(text: str, root: pathlib.Path, source: pathlib.Path, tool: str) 
 def _run(args: argparse.Namespace) -> list[str]:
     root, source, local_dir = _project()
     if args.command == "normalize":
+        label = said(args.tests)
         # utf-8-sig: a report redirected to a file by PowerShell starts with a mark.
         report = args.report.read_text(encoding="utf-8-sig")
-        evidence = {**_normalized(report, root, source, args.tool), **said(args.tests)}
+        evidence = {**_normalized(report, root, source, args.tool), **label}
         out = args.out or local_dir / LOCAL_FILE
         if args.out is None:
             from scripts.measure import self_ignoring

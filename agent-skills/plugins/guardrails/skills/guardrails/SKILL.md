@@ -63,7 +63,7 @@ Two kinds of cluster are not in the queue. Leave both alone:
 
 If the repo keeps them, read `CONTEXT.md` (its domain vocabulary: name things with it) and `docs/adr/` for the area. An ADR is a decision already made, exactly like `prior_decision`, and it stays in force until someone revises it. Do not propose what it declined as if it were new. If the friction is real (the condition it names has come true, or there is evidence it did not have), say so explicitly: name the ADR, describe the concrete friction, and propose reopening it as its own decision for a person to make.
 
-Then read the code itself, its tests, and `git log -p` for the file. When reading through the hub, pass the cluster's `source.revision` to `get_source` so the code is the code the findings describe. The numbers say where to look, not what to do.
+Then read the code itself, its tests, and `git log -p` for the file. When reading through the hub, pass the cluster's `source.revision` to `get_source` so the code is the code the findings describe. A C++ function may be written in its module's header: where a target's `function` has a `file`, its `line` is in that file, not in `source.path`. The numbers say where to look, not what to do.
 
 ### 4. Decide, and say why
 

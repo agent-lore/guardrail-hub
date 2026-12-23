@@ -228,6 +228,77 @@ def test_a_name_written_twice_in_one_file_is_told_apart_by_its_line(tmp_path: Pa
     }
 
 
+def test_a_file_named_two_ways_is_one_file(tmp_path: Path) -> None:
+    # One test binary names it from the project, another by its full path.
+    full = tmp_path / "src" / "core" / "engine.cpp"
+    text = f"SF:src/core/engine.cpp\nDA:4,1\nDA:5,0\nSF:{full}\nDA:4,0\nDA:5,1\n"
+
+    evidence = _cut(tmp_path, text)
+
+    assert list(evidence["files"]) == ["src/core/engine.cpp"]
+    assert evidence["files"]["src/core/engine.cpp"]["lines"] == [2, 2]
+
+
+@pytest.mark.parametrize(
+    ("beside", "kept"),
+    [
+        # Two methods written on line 4: its count does not say which of them ran.
+        ([("A::on()", 4, 4), ("A::off()", 4, 4)], []),
+        # The second begins where the first ends, and each has lines of its own.
+        ([("first()", 4, 6), ("second()", 6, 7)], ["first()", "second()"]),
+        # One written inside the other is counted in both, as before.
+        (
+            [("outer()", 4, 8), ("outer()::Local::inner()", 6, 6)],
+            ["outer()", "outer()::Local::inner()"],
+        ),
+        # Three begin on line 4 and one goes on: only that one has lines of its own.
+        ([("on()", 4, 4), ("off()", 4, 4), ("run()", 4, 6)], ["run()"]),
+    ],
+)
+def test_a_function_with_no_line_of_its_own_gets_no_figures(
+    tmp_path: Path, beside: list[tuple[str, int, int]], kept: list[str]
+) -> None:
+    spans = {"src/core/engine.cpp": beside}
+    source = tmp_path / "src"
+
+    evidence = coverage_evidence.normalize_tracefile(TRACEFILE, spans, tmp_path, source, tmp_path)
+
+    measured = evidence["files"]["src/core/engine.cpp"]
+    assert sorted(measured["functions"]) == sorted(kept)
+    assert measured["lines"] == [3, 5]  # the file's own counts are as they were
+
+
+def test_a_tracefile_from_another_checkout_is_refused_not_written_empty(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A coverage build in a container names its own paths: none is under this root.
+    tmp_path = project
+    elsewhere = "SF:/work/checkout/src/core/engine.cpp\nDA:4,3\nend_of_record\n"
+    unmeasured = (
+        "SF:src/core/engine.cpp\nend_of_record\n"
+        + "SF:/usr/include/c++/13/vector\nDA:1,9\nend_of_record\n"
+    )
+    report, out = tmp_path / "coverage.info", tmp_path / "out.json"
+    report.write_text(elsewhere, encoding="utf-8")
+
+    with pytest.raises(coverage_evidence.EvidenceError, match="measured nothing under") as refused:
+        _cut(tmp_path, elsewhere)
+    with pytest.raises(coverage_evidence.EvidenceError, match="measured nothing under"):
+        _cut(tmp_path, unmeasured)  # the file is named, and no line of it was instrumented
+    status = coverage_evidence.main(["normalize", str(report), "--out", str(out)])
+
+    assert str(tmp_path / "src") in str(refused.value)
+    assert "/work/checkout/src/core/engine.cpp" in str(refused.value)
+    assert status == 2 and not out.exists()
+    assert "Normalize it in the checkout the tests ran in" in capsys.readouterr().err
+
+
+def test_instrumented_lines_that_never_ran_are_evidence(tmp_path: Path) -> None:
+    evidence = _cut(tmp_path, "SF:src/core/engine.cpp\nDA:4,0\nDA:5,0\nend_of_record\n")
+
+    assert evidence["files"]["src/core/engine.cpp"]["lines"] == [0, 2]
+
+
 @pytest.mark.parametrize(
     "text",
     ["", "TN:\nend_of_record\n", "DA:4,3\n", "SF:a.cpp\nDA:x,3\n", "SF:a.cpp\nBRDA:5,0,1\n"],
@@ -269,6 +340,16 @@ def test_the_command_says_when_a_report_is_neither_kind(
     assert "--tool is for an lcov tracefile" in capsys.readouterr().err
 
 
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A project for the command to measure, whose reports name files from its root."""
+    placed = (tmp_path, tmp_path / "src", tmp_path / ".guardrail")
+    monkeypatch.setattr(coverage_evidence, "_project", lambda: placed)
+    monkeypatch.setattr(coverage_evidence, "_spans", lambda: SPANS)
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
 def _normalized_by_the_command(tmp_path: Path, report: str, *more: str) -> dict[str, Any]:
     given, out = tmp_path / "report", tmp_path / "out.json"
     given.write_text(report, encoding="utf-8")
@@ -276,17 +357,16 @@ def _normalized_by_the_command(tmp_path: Path, report: str, *more: str) -> dict[
     return json.loads(out.read_text(encoding="utf-8"))
 
 
-def test_the_evidence_says_which_tests_ran_when_told(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_evidence_says_which_tests_ran_when_told(project: Path) -> None:
     # A run that leaves a suite out shows what only that suite reaches as not
     # run, so the label travels with the counts, on one line.
-    monkeypatch.setattr(coverage_evidence, "_spans", lambda: SPANS)
     ran = "pytest -m\n  'not integration'  tests/"
 
-    python = _normalized_by_the_command(tmp_path, json.dumps(_report()), "--tests", ran)
-    cpp = _normalized_by_the_command(tmp_path, TRACEFILE, "--tests", "ctest, host build")
-    unsaid = _normalized_by_the_command(tmp_path, json.dumps(_report()))
+    python = _normalized_by_the_command(project, json.dumps(_report()), "--tests", ran)
+    cpp = _normalized_by_the_command(project, TRACEFILE, "--tests", "ctest, host build")
+    unsaid = _normalized_by_the_command(project, json.dumps(_report()))
+
+    assert list(python["files"]) == ["src/mini/core.py"]
 
     assert python["tests"] == "pytest -m 'not integration' tests/"
     assert (cpp["tests"], cpp["tool"]) == ("ctest, host build", "an lcov tracefile")
@@ -295,9 +375,9 @@ def test_the_evidence_says_which_tests_ran_when_told(
 
 
 def test_a_label_for_the_tests_is_a_line_not_a_log(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    project: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    report, out = tmp_path / "report.json", tmp_path / "out.json"
+    report, out = project / "report.json", project / "out.json"
     report.write_text(json.dumps(_report()), encoding="utf-8")
     long = "pytest " + "tests/test_one.py " * 20
 
@@ -338,6 +418,16 @@ def test_a_tracefile_is_for_a_cpp_project(
 
     assert done == 2
     assert "for a C++ project only" in capsys.readouterr().err
+
+
+def test_a_report_of_another_checkout_s_files_is_refused(tmp_path: Path) -> None:
+    report = _report()
+    report["files"] = {f"/work/checkout/{name}": entry for name, entry in report["files"].items()}
+
+    with pytest.raises(coverage_evidence.EvidenceError, match="measured nothing under"):
+        coverage_evidence.normalize(report, tmp_path, tmp_path / "src" / "mini", tmp_path)
+    with pytest.raises(coverage_evidence.EvidenceError, match="it names no file"):
+        coverage_evidence.normalize({"meta": {}}, tmp_path, tmp_path / "src" / "mini", tmp_path)
 
 
 def test_a_report_without_functions_is_refused(tmp_path: Path) -> None:

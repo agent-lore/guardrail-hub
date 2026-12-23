@@ -18,7 +18,7 @@ from tests.conftest import clone_of, commit_files, git, make_measurable_repo
 from guardrail_hub import checkouts, coverage_notes, gitio
 from guardrail_hub.config import CheckoutsConfig
 from guardrail_hub.kit import kit_root
-from guardrail_hub.mcp_answers import file_tested, function_tested, module_files
+from guardrail_hub.mcp_answers import file_tested, function_shape, function_tested, module_files
 from guardrail_hub.models import RepoEntry
 
 CORE = "src/mini/core.py"
@@ -273,6 +273,8 @@ def test_a_cpp_function_is_counted_in_the_file_of_its_module_it_is_written_in(
         "lines": {"covered": 1, "total": 1}
     }
     assert function_tested(tip, "mini.core.mini::Parser::lost()", covers) is None
+    # Its line is a line of the header: the answer says so, or the reader opens the wrong file.
+    assert function_shape(tip, f"mini.core.{size}") == {"file": header, "line": 4}
     assert module is not None and module["state"] == "measured"
     assert module["other_files"] == [
         {

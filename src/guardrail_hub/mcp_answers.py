@@ -336,14 +336,16 @@ def budget_rows(tip: Mapping[str, Any]) -> list[Payload]:
     ]
 
 
-_FUNCTION_SHAPE = ("line", "params", "callers", "caller", "forwards")
+_FUNCTION_SHAPE = ("file", "line", "params", "callers", "caller", "forwards")
 
 
 def function_shape(tip: Mapping[str, Any], target: str) -> Payload | None:
     """Where a function starts and how it is used (None: a module, or no shape detail).
 
     ``callers`` is absent where not every caller can be seen: a public method,
-    a decorated function, a nested one. A C++ function has its line and no more.
+    a decorated function, a nested one. A C++ function has its line and the
+    ``file`` that line is in, which may be its module's header and not the
+    cluster's own file, and no more.
     """
     row = tip.get("functions", {}).get(target)
     if not isinstance(row, Mapping) or "line" not in row:
