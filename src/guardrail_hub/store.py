@@ -97,6 +97,16 @@ def _slim(metrics: Mapping[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in metrics.items() if k not in _HISTORY_OMITS}
 
 
+# How deep the measuring pass goes in every repo before it takes any one
+# repo's whole history. A new kit version empties the cache, and the fleet has
+# some 1,500 commits to measure at about 20 a minute: taken a repo at a time,
+# the last repo stays unmeasured for an hour. So first each repo's newest
+# commit, which is all "current" needs, then about as many commits as the
+# busiest repo makes in the default findings window, so that what is new or
+# worse there is settled everywhere before the deep history starts.
+_SOONEST = (1, 60)
+
+
 def _tip(entry: RepoEntry) -> str:
     """Default-branch tip (HEAD fallback). Raises RepoAccessError."""
     return gitio.branch_tip(entry.path, entry.default_branch) or gitio.head_sha(entry.path)
@@ -281,13 +291,31 @@ class RepoStore:
             done = 0
             while self._backfill_wanted.is_set() and not self._stopping.is_set():
                 self._backfill_wanted.clear()
-                for repo_name in names:
-                    done += self._backfill_repo(repo_name, pre_adoption, force, on_result)
+                done += self._one_pass(names, pre_adoption, force, on_result)
                 names = [e.name for e in self._config.repos]
                 pre_adoption = force = False
             return done
         finally:
             self._backfill_lock.release()
+
+    def _one_pass(
+        self,
+        names: list[str],
+        pre_adoption: bool,
+        force: bool,
+        on_result: Callable[[str, str, str], None] | None,
+    ) -> int:
+        """Measure what ``names`` lack: across the repos first, to the depths
+        of ``_SOONEST``, and only then down each history. The options are for
+        the last of those: the shallow rounds take what is missing as it is,
+        so a forced pass still measures each commit once."""
+        done = 0
+        for depth in _SOONEST:
+            for name in names:
+                done += self._backfill_repo(name, False, False, on_result, depth)
+        for name in names:
+            done += self._backfill_repo(name, pre_adoption, force, on_result)
+        return done
 
     def _backfill_repo(
         self,
@@ -295,7 +323,10 @@ class RepoStore:
         pre_adoption: bool,
         force: bool,
         on_result: Callable[[str, str, str], None] | None,
+        depth: int | None = None,
     ) -> int:
+        """Measure what is missing among one repo's newest ``depth`` mainline
+        commits (None: as far back as the hub measures)."""
         entry = self._resolved.get(name)
         if entry is None or self._stopping.is_set():
             return 0
@@ -311,7 +342,9 @@ class RepoStore:
                 cache,
                 entry,
                 _tip(entry),
-                limit=self._config.measure.max_commits,
+                limit=min(
+                    depth or self._config.measure.max_commits, self._config.measure.max_commits
+                ),
                 pre_adoption=pre_adoption,
                 force=force,
                 on_result=landed,
@@ -418,9 +451,20 @@ class RepoStore:
         result = findings.build_history(
             entry.name, commits, lambda sha: self._full(entry, sha), times
         )
+        if result is not None:
+            result = replace(result, pending=self._pending(entry, tip))
         with self._lock:
             self._findings[entry.name] = (key, result)
         return result
+
+    def _pending(self, entry: RepoEntry, tip: str) -> int:
+        """Mainline commits still to measure (0 where the repo cannot be read:
+        its badge says so, and nothing is claimed about its history)."""
+        try:
+            limit = self._config.measure.max_commits
+            return measure.pending(self._config.measure.dir, entry, tip, limit)
+        except RepoAccessError:
+            return 0
 
     def repo_findings(self, entry: RepoEntry) -> list[findings.Finding] | None:
         """Every finding at the tip, ranked, in the default window (None: not measured)."""

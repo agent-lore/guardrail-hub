@@ -97,7 +97,13 @@ mainline commit with `git archive`, runs the canonical kit's
 outcome under `$XDG_DATA_HOME/guardrail-hub/metrics/<repo>/<kit version>/` —
 so every commit is a point, the whole history is measured by one analyzer, and
 a kit upgrade re-measures it. The pass runs in the background on serve startup
-and after each refresh (newest commits first); `guardrail-hub measure` runs it
+and after each refresh: every repo's newest commit first, then each repo's
+recent commits, then the rest of each history, newest first, so a kit release
+leaves the fleet `current` within minutes. Until a repo's history is measured
+its tip findings are right and its window statuses are not: a finding older
+than the oldest commit measured so far reads as standing, and every answer
+names such repos as `provisional` with the count still to measure
+(`coverage.history_pending`). `guardrail-hub measure` runs the pass
 in the foreground (`--pre-adoption` also measures commits from before the kit,
 using today's `architecture.toml` for the component split only — its policy
 and recorded outcomes are never attributed to the older commit, and views name

@@ -59,6 +59,8 @@ class FindingHistory:
     boundary: str = ""
     # Each commit's committer timestamp (ISO 8601), by sha, where it is known.
     times: Mapping[str, str] = field(default_factory=dict)
+    # Mainline commits the hub has still to measure (``Coverage.provisional``).
+    pending: int = 0
 
     @property
     def current(self) -> bool:
@@ -748,10 +750,20 @@ class Coverage:
     # some of it out (a dependency older than the window), so a key missing
     # from them is gone from the code only when it is missing here too.
     at_tip: frozenset[str] = frozenset()
+    pending: int = 0  # mainline commits still to measure
 
     @property
     def complete(self) -> bool:
         return self.state == "current"
+
+    def provisional(self) -> str:
+        """Why a window's statuses are not settled yet ("": they are). The tip's
+        findings are right whatever is pending, but each is compared with the
+        oldest commit measured so far: one older than that reads as standing."""
+        if not self.pending or self.state != "current":
+            return ""
+        still = f"{self.pending} mainline commits still to measure"
+        return still + ": what is new or worse, and since when, is provisional"
 
     def describe(self) -> str:
         """One line on why the answer is incomplete ("" when it is complete)."""
@@ -776,7 +788,8 @@ def coverage(repo: str, history: FindingHistory | None) -> Coverage:
         for (metric, target), series in history.values.items()
         if series[-1] is not None
     )
-    return Coverage(repo, state, sha, date, history.head or sha, history.error, at_tip)
+    head = history.head or sha
+    return Coverage(repo, state, sha, date, head, history.error, at_tip, history.pending)
 
 
 def find(board_findings: Iterable[Finding], key: str) -> Finding | None:

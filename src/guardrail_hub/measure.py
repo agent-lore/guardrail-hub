@@ -275,6 +275,17 @@ def measure(
     return result
 
 
+def pending(cache_dir: Path, entry: RepoEntry, ref: str, limit: int) -> int:
+    """How many of the newest ``limit`` mainline commits of ``ref`` have no
+    cached outcome yet: the ones ``backfill`` would measure.
+
+    Counted by whether a cache entry is there, without reading it: reading
+    every one costs more than a question asked on each answer should.
+    """
+    commits = gitio.first_parent_commits(entry.path, ref, entry.subdir or ".", limit)
+    return sum(not cache_file(cache_dir, entry, sha).exists() for sha, _ in commits)
+
+
 def backfill(
     cache_dir: Path,
     entry: RepoEntry,

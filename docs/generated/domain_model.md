@@ -28,6 +28,7 @@ classDiagram
     +head str
     +error str
     +at_tip frozenset[str]
+    +pending int
   }
   class ExceptionReview {
     +repo str
@@ -82,6 +83,7 @@ classDiagram
     +error str
     +boundary str
     +times Mapping[str, str]
+    +pending int
   }
   class FleetHotspot {
     +repo str

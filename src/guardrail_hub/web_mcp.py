@@ -246,6 +246,10 @@ class HubTools:
         `get_cluster`. `complete` is false
         when any repo is not current (`not_current` says which and why): its
         numbers describe an older commit, or nothing at all.
+        `coverage.history_pending` counts the mainline commits still to
+        measure (after a kit release, every one). While it is not 0 the
+        repo's findings are right and what is new or worse is provisional:
+        `provisional`, in every answer, names those repos.
         """
         rows, covered = await self._fleet("", days)
         lithos = await self._lithos.view()

@@ -249,7 +249,10 @@ def create_app(
                 "active_view": "overview",
                 "snapshot": snapshot,
                 "measuring": store.measuring,
-                "pending_count": sum(1 for p in points if p.status == "pending"),
+                # Older commits a running pass has not reached are no points yet.
+                "pending_count": max(
+                    coverage.pending, sum(1 for p in points if p.status == "pending")
+                ),
                 "measured_count": sum(1 for p in points if p.status == "measured"),
                 "failed_count": sum(1 for p in points if p.status == "invalid"),
                 "history_count": len(points),

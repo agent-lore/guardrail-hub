@@ -42,7 +42,7 @@ Every decision ends in exactly one of these. Choose before you touch the code.
 
 ### 1. Orient
 
-With the hub: `fleet_status()`. Check `complete`. A repo under `not_current` has findings the hub cannot see yet: do not conclude anything about it. `checkout.fetched_at` is when the hub last fetched; a merge since then is in no answer.
+With the hub: `fleet_status()`. Check `complete`. A repo under `not_current` has findings the hub cannot see yet: do not conclude anything about it. A repo under `provisional` is still having its history measured: its findings are right, but what is new or worse in the window is not settled. `checkout.fetched_at` is when the hub last fetched; a merge since then is in no answer.
 
 Without the hub, in the repo: `make metrics-diff` shows what your branch changes against `origin/main`.
 

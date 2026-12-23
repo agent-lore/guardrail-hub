@@ -641,3 +641,55 @@ def test_a_commit_known_only_by_the_day_of_the_moment_leaves_no_sure_baseline() 
     assert findings.smaller_since(_timed(h, 40, 30, 20))(
         "function_complexity", "pkg.a.run", _at_noon(30) - datetime.timedelta(hours=1)
     )
+
+
+# ── A history that is only partly measured ─────────────────────────────
+
+
+def _partly(
+    commits: list[tuple[datetime.date, dict[str, Any]]], measured: set[int]
+) -> findings.FindingHistory:
+    """The history of ``commits`` when only those at the ``measured`` indexes are."""
+    shas = [(f"{i:040x}", date) for i, (date, _) in enumerate(commits)]
+    known = {f"{i:040x}": commits[i][1] for i in measured}
+    built = build_history("repo", shas, known.get)
+    assert built is not None
+    return built
+
+
+def test_a_commit_not_measured_yet_is_left_out_not_read_as_no_finding() -> None:
+    commits = [
+        (ago(60), measured({"pkg.a.run": 12})),
+        (ago(20), measured({"pkg.a.run": 12})),  # the pass has not reached this one
+        (ago(2), measured({"pkg.a.run": 12})),
+    ]
+
+    found = by_target(repo_findings(_partly(commits, {0, 2}), 30, TODAY, {}))["pkg.a.run"]
+
+    # Had the gap counted as "no finding then", this would be new, and dated two days ago.
+    assert (found.status, found.trend, found.since_date) == ("standing", (12, 12), ago(60))
+    assert found.grew_at is None
+
+
+def test_a_finding_older_than_what_is_measured_so_far_reads_standing_and_says_how_far_back() -> (
+    None
+):
+    # It appeared ten days ago, inside the window; only the newest commit is measured.
+    commits = [
+        (ago(60), measured({"pkg.a.run": 5})),
+        (ago(10), measured({"pkg.a.run": 12})),
+        (ago(2), measured({"pkg.a.run": 12})),
+    ]
+    partly, whole = _partly(commits, {2}), _partly(commits, {0, 1, 2})
+
+    early = by_target(repo_findings(partly, 30, TODAY, {}))["pkg.a.run"]
+    late = by_target(repo_findings(whole, 30, TODAY, {}))["pkg.a.run"]
+
+    assert (late.status, late.since_date) == ("new", ago(10))
+    # Not known yet, and the row says where its knowledge starts: nothing before two days ago.
+    assert (early.status, early.since_date, early.grew_at) == ("standing", ago(2), None)
+    assert early.history_from is not None and early.history_from.date() == ago(2)
+    # The repo's coverage is what says this is temporary.
+    waiting = findings.coverage("repo", dataclasses.replace(partly, pending=2))
+    assert waiting.complete and "2 mainline commits still to measure" in waiting.provisional()
+    assert findings.coverage("repo", whole).provisional() == ""

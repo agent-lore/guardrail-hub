@@ -445,7 +445,9 @@ def test_backfill_requested_during_a_pass_is_coalesced_into_one_more_round(
     store.backfill()
 
     assert nested == [0, 0, 0]  # none of them waited or ran its own pass
-    assert len(rounds) == 2  # the running pass went round once more, not three times
+    # The running pass went round once more, not three times. A pass asks for
+    # each repo's commits three times over: the newest, the recent, then all.
+    assert len(rounds) == 2 * 3
 
 
 def test_scan_reports_a_failed_head_measurement_as_a_badge(tmp_path: Path) -> None:
@@ -545,3 +547,73 @@ def test_changes_page_says_what_to_do_about_a_blocked_dependency(tmp_path: Path)
     assert "<code>Api -&gt; Store</code> component_edge" in page.text
     assert "docs/architecture-exceptions/" in page.text
     assert "limit" not in page.text.split("This change is blocked")[1].split("</div>")[0]
+
+
+# ── The order of a measuring pass ──────────────────────────────────────
+
+
+def _fleet(root: Path) -> tuple[HubConfig, dict[str, list[str]]]:
+    """Three repos of three mainline commits each, and each repo's shas, oldest first."""
+    repos = {name: make_measurable_repo(root / name) for name in ("a", "b", "c")}
+    config = HubConfig(
+        repos=tuple(RepoEntry(name=name, path=repo) for name, (repo, _) in repos.items()),
+        server=ServerConfig(),
+        measure=MeasureConfig(enabled=True, dir=root / "cache"),
+    )
+    return config, {name: shas for name, (_, shas) in repos.items()}
+
+
+def test_a_pass_measures_every_repo_s_newest_commit_before_any_repo_s_history(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config, shas = _fleet(tmp_path)
+    store = RepoStore(config)
+    landed: list[tuple[str, str]] = []
+
+    def stop_after_one_each(repo: str, sha: str, _outcome: str) -> None:
+        landed.append((repo, sha))
+        if len(landed) == len(config.repos):
+            store.stop()
+
+    assert store.backfill(on_result=stop_after_one_each) == 3
+
+    # One measurement per repo, and the fleet is current: nothing is "unmeasured".
+    assert landed == [(name, shas[name][-1]) for name in ("a", "b", "c")]
+    covered = [store.findings_coverage(entry) for entry in store.entries]
+    assert [(c.state, c.measured) for c in covered] == [
+        ("current", shas[name][-1]) for name in ("a", "b", "c")
+    ]
+    # Two commits of each are still to measure, and the answer says what that leaves open.
+    assert [c.pending for c in covered] == [2, 2, 2]
+    assert covered[0].provisional().startswith("2 mainline commits still to measure")
+    assert covered[0].complete and covered[0].describe() == ""
+
+    config_file = tmp_path / "config.toml"
+    config_file.write_text(
+        "".join(f'[[repos]]\nname = "{e.name}"\npath = "{e.path}"\n' for e in config.repos)
+        + f'[measure]\ndir = "{config.measure.dir}"\n',
+        encoding="utf-8",
+    )
+    cli = ["findings", "--config", str(config_file)]
+    # The findings are right, so the plain list is an answer; "what is new" is not one yet.
+    assert main(cli) == 0
+    assert "a: 2 mainline commits still to measure" in capsys.readouterr().err
+    assert main([*cli, "--new"]) == 3
+
+    # The pass that follows takes the rest, and nothing stays provisional.
+    rest = RepoStore(config)
+    assert rest.backfill() == 6
+    settled = [rest.findings_coverage(entry) for entry in rest.entries]
+    assert [(c.pending, c.provisional()) for c in settled] == [(0, "")] * 3
+    assert main([*cli, "--new"]) == 0
+
+
+def test_a_forced_pass_measures_each_commit_once(tmp_path: Path) -> None:
+    repo, shas = make_measurable_repo(tmp_path)
+    store = RepoStore(_config(repo, tmp_path / "cache"))
+    store.backfill()
+    again: list[str] = []
+
+    assert store.backfill(force=True, on_result=lambda _repo, sha, _outcome: again.append(sha)) == 3
+
+    assert sorted(again) == sorted(shas)
