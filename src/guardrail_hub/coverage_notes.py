@@ -141,6 +141,9 @@ def parse(commit: str, behind: int, raw: bytes) -> Report:
         return Report(commit, behind, error=f"the note is not coverage in format {FORMAT}")
     if not _valid(note.get("files")):
         return Report(commit, behind, error="the note lacks covered/total line counts")
+    if not note["files"]:
+        # Not "the tests loaded nothing": a run that measured no file measured nothing.
+        return Report(commit, behind, error="the note reports no file")
     tool = str(note.get("tool") or "")[:TOOL_SHOWN]
     said = note.get("tests")
     tests = " ".join(said.split())[:TESTS_SHOWN] if isinstance(said, str) else ""
@@ -199,9 +202,8 @@ def published(entry: RepoEntry, at: str) -> Published:
         return Published("invalid", error=str(exc))
     if report is None:
         return Published("missing")
-    if report.error or not report.files:
-        why = report.error or "the note reports no file"
-        return Published("invalid", report.commit, report.behind, error=why)
+    if report.error:
+        return Published("invalid", report.commit, report.behind, error=report.error)
     return Published(
         "published", report.commit, report.behind, report.tool, report.tests, len(report.files)
     )

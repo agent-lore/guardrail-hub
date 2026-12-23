@@ -517,8 +517,15 @@ def test_a_note_that_reports_no_file_is_not_a_repo_that_publishes(repo: Path) ->
     _attach(repo, _head(repo), json.dumps({"format": 1, "tool": "another tool", "files": {}}))
 
     found = coverage_notes.published(_entry(repo), _head(repo))
+    file = _coverage(repo)
 
+    # Both answers read the one note the same way: not "the tests never loaded this file".
     assert (found.state, found.error) == ("invalid", "the note reports no file")
+    assert (file.state, file.error, dict(file.counts)) == (
+        "invalid",
+        "the note reports no file",
+        {},
+    )
 
 
 def test_the_store_answers_for_the_commit_the_caller_s_findings_describe(repo: Path) -> None:
