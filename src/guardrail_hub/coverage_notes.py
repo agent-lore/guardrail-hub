@@ -76,11 +76,22 @@ class FileCoverage:
         lines.
         """
         functions = self.counts.get("functions") or {}
-        rows = [counts for key, counts in functions.items() if key.partition("@")[0] == name]
+        rows = [counts for key, counts in functions.items() if _is_named(key, name)]
         by_line = {counts["line"]: counts for counts in rows if "line" in counts}
         if by_line:
             return by_line.get(line)
         return rows[0] if len(rows) == 1 and not repeated else None
+
+
+def _is_named(key: str, name: str) -> bool:
+    """Whether a report's ``key`` is the function ``name``: the name itself,
+    or with the ``@<line>`` a second definition carries.
+
+    Only that suffix is cut. A C++ function is keyed by its signature, which
+    can hold an ``@`` of its own (a default argument ``char mark = '@'``).
+    """
+    line = key.removeprefix(name)
+    return key.startswith(name) and (not line or (line[0] == "@" and line[1:].isdigit()))
 
 
 def notes_ref(subdir: str) -> str:

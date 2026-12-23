@@ -296,6 +296,33 @@ def test_a_cpp_function_is_counted_in_the_file_of_its_module_it_is_written_in(
     assert one_file is not None and "other_files" not in one_file
 
 
+@pytest.mark.parametrize("mark", ["#", "@"])
+def test_a_cpp_signature_holding_a_mark_of_its_own_keeps_its_figures(repo: Path, mark: str) -> None:
+    # The kit numbers a second definition ``name#2`` and a report keys one
+    # ``name@<line>``: a default argument can hold either character.
+    header = "src/mini/core.h"
+    strip = f"mini::Parser::strip(char comment = '{mark}')"
+    counts = {"line": 7, "lines": [3, 23], "branches": [2, 42]}
+    again = {"line": 40, "lines": [1, 2], "branches": [0, 0]}
+    functions = {strip: counts, f"{strip}@40": again}
+    _attach(repo, _head(repo), _note({header: {"lines": [4, 25], "functions": functions}}))
+    row = {"module": "mini.core", "path": CORE, "paths": [CORE, header], "file": header}
+    tip = {
+        "functions": {
+            f"mini.core.{strip}": {**row, "line": 7},
+            f"mini.core.{strip}#2": {**row, "line": 40},
+        }
+    }
+    covers = coverage_notes.for_files(_entry(repo), _head(repo), [CORE, header])
+
+    assert function_tested(tip, f"mini.core.{strip}", covers) == {
+        "lines": {"covered": 3, "total": 23},
+        "branches": {"covered": 2, "total": 42},
+    }
+    second = function_tested(tip, f"mini.core.{strip}#2", covers)
+    assert second is not None and second["lines"] == {"covered": 1, "total": 2}
+
+
 def test_figures_from_an_older_commit_say_how_old_and_stale_ones_are_withheld(repo: Path) -> None:
     tested = _head(repo)
     _attach(repo, tested, _note({CORE: COUNTS, API: COUNTS}))

@@ -499,6 +499,17 @@ def published_payload(published: Published, managed: bool) -> Payload:
     }
 
 
+def _numbered(written: str) -> tuple[str, str]:
+    """A function's name and which definition of it this is ("": the only one, or the first).
+
+    The kit numbers a second definition ``name#2``, and only that trailing
+    number is cut: a C++ function is named by its signature, which can hold a
+    ``#`` of its own (a default argument ``char comment = '#'``).
+    """
+    name, mark, again = written.rpartition("#")
+    return (name, again) if mark and again.isdigit() else (written, "")
+
+
 def function_tested(tip: Mapping[str, Any], target: str, covers: Covers | None) -> Payload | None:
     """How much of one function the tests run (None: a module, or no figures).
 
@@ -516,7 +527,7 @@ def function_tested(tip: Mapping[str, Any], target: str, covers: Covers | None) 
     if cover is None or cover.state != "measured":
         return None
     module = str(row.get("module") or "")
-    name, _, again = target[len(module) + 1 :].partition("#")
+    name, again = _numbered(target[len(module) + 1 :])
     repeated = bool(again) or f"{module}.{name}#2" in functions
     line = row.get("line")
     return _run_counts(cover.function(name, line if type(line) is int else None, repeated))
