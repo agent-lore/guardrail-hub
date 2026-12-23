@@ -334,7 +334,7 @@ minimise.
 Whether the tests run a function decides how safe it is to refactor. A project
 that already measures coverage with coverage.py can keep that answer per
 function, without committing anything. It takes coverage.py 7.6 or newer;
-7.14 adds the line each function starts on, and 7.18 reports a name defined
+7.13.1 adds the line each function starts on, and 7.18 reports a name defined
 more than once in a file (overloads, a property and its setter) one definition
 at a time. The hub quotes a repeated name's figures only when it can tell the
 definitions apart by line, so with an older version those have none:

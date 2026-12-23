@@ -36,6 +36,8 @@ KIT_HOME = pathlib.Path(__file__).resolve().parents[1]
 FORMAT = 1
 # Every instance's notes live under this prefix, so one refspec fetches them.
 NOTES = "refs/notes/guardrail/"
+# Where a note about to be pushed is built, so the notes kept here are not sent.
+OUTGOING = "refs/notes/guardrail-outgoing/"
 LOCAL_FILE = "coverage.json"
 PUSH_ATTEMPTS = 5
 # What `git ls-remote --exit-code` returns when the remote has no ref by that name.
@@ -82,8 +84,11 @@ def _git(*args: str, cwd: pathlib.Path, check: bool = True) -> str | None:
     return None
 
 
-def _fetch_notes(root: pathlib.Path, remote: str, ref: str) -> bool:
-    """Replace the local notes ref with the remote's. False: the remote has none."""
+def _fetch_notes(root: pathlib.Path, remote: str, ref: str, into: str = "") -> bool:
+    """Make ``into`` (``ref`` itself by default) the remote's ``ref``.
+
+    False: the remote has none, and nothing here was touched.
+    """
     if not remote or remote.startswith("-"):
         raise EvidenceError(f"invalid remote {remote!r}")
     listed = _call("ls-remote", "--exit-code", remote, ref, cwd=root)
@@ -91,7 +96,7 @@ def _fetch_notes(root: pathlib.Path, remote: str, ref: str) -> bool:
         return False
     if listed.returncode:
         raise _failure(["ls-remote"], listed)
-    _git("fetch", "--quiet", "--no-tags", remote, f"+{ref}:{ref}", cwd=root)
+    _git("fetch", "--quiet", "--no-tags", remote, f"+{ref}:{into or ref}", cwd=root)
     return True
 
 
@@ -221,23 +226,32 @@ def _commit(root: pathlib.Path, rev: str) -> str:
 def publish(root: pathlib.Path, file: pathlib.Path, rev: str, remote: str) -> str:
     """Attach ``file`` to ``rev`` as its note and push the notes ref.
 
-    Another push to the same ref can land in between (two merges, two jobs),
-    so each attempt starts again from the remote's notes. A push refused for
-    any other reason fails every attempt, and git's own words are reported.
+    What is pushed is the remote's own notes plus this one, built on a ref
+    apart: a note this clone still holds and the remote withdrew is not sent
+    back. Another push to the same ref can land in between (two merges, two
+    jobs), so each attempt starts again from the remote's notes. A push
+    refused for any other reason fails every attempt, and git's own words are
+    reported. Afterwards this clone's notes are the remote's.
     """
     file = file.resolve()
     parse(file.read_text(encoding="utf-8"))
     ref = notes_ref(root)
     commit = _commit(root, rev)
+    outgoing = OUTGOING + ref.removeprefix(NOTES)
     refused = ""
-    for _ in range(PUSH_ATTEMPTS):
-        _fetch_notes(root, remote, ref)
-        note = ("notes", "--ref", ref, "add", "--force", "--file", str(file), commit)
-        _git(*_IDENTITY, *note, cwd=root)
-        pushed = _call("push", "--quiet", remote, ref, cwd=root)
-        if pushed.returncode == 0:
-            return ref
-        refused = pushed.stderr.strip()
+    try:
+        for _ in range(PUSH_ATTEMPTS):
+            if not _fetch_notes(root, remote, ref, outgoing):
+                _git("update-ref", "-d", outgoing, cwd=root)
+            note = ("notes", "--ref", outgoing, "add", "--force", "--file", str(file))
+            _git(*_IDENTITY, *note, commit, cwd=root)
+            pushed = _call("push", "--quiet", remote, f"{outgoing}:{ref}", cwd=root)
+            if pushed.returncode == 0:
+                _git("update-ref", ref, outgoing, cwd=root)
+                return ref
+            refused = pushed.stderr.strip()
+    finally:
+        _git("update-ref", "-d", outgoing, cwd=root, check=False)
     tried = f"cannot push {ref} to {remote} after {PUSH_ATTEMPTS} attempts"
     raise EvidenceError(f"{tried}: {refused}")
 

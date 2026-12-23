@@ -249,7 +249,7 @@ def test_figures_from_an_older_commit_say_how_old_and_stale_ones_are_withheld(re
 
 # How coverage.py reports a module with two overload stubs, their implementation,
 # a property and its setter: per definition from 7.18, one entry per name with the
-# last definition's line from 7.14, and no line at all before that.
+# last definition's line from 7.13.1, and no line at all before that.
 _RUN, _NOT_RUN = {"lines": [2, 3]}, {"lines": [0, 0]}
 REPEATED = {
     "7.18": {
@@ -259,7 +259,7 @@ REPEATED = {
         "Box.v": {"line": 19, "lines": [0, 1]},
         "Box.v@23": {"line": 23, "lines": [2, 2]},
     },
-    "7.14": {"pick": {"line": 8, **_RUN}, "Box.v": {"line": 23, "lines": [2, 2]}},
+    "7.13": {"pick": {"line": 8, **_RUN}, "Box.v": {"line": 23, "lines": [2, 2]}},
     "7.6": {"pick": _RUN, "Box.v": {"lines": [2, 2]}, "once": {"lines": [1, 1]}},
 }
 TIP = {
@@ -298,7 +298,7 @@ def test_a_name_defined_twice_gets_the_figures_of_the_definition_on_its_own_line
 def test_a_report_that_merges_repeated_definitions_vouches_only_for_the_line_it_names(
     repo: Path,
 ) -> None:
-    tested = _tested(repo, "7.14")
+    tested = _tested(repo, "7.13")
 
     assert tested["pick#3"] == {"lines": {"covered": 2, "total": 3}}
     assert tested["Box.v#2"] == {"lines": {"covered": 2, "total": 2}}

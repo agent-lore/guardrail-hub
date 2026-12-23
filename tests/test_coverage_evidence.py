@@ -317,6 +317,25 @@ def test_a_remote_that_withdrew_its_notes_has_none_whatever_this_clone_still_hol
     assert coverage_evidence.read_note(job, commit) == _evidence(double=(3, 3))
 
 
+def test_publishing_does_not_send_back_notes_the_remote_withdrew(
+    tmp_path: Path, remote: Path
+) -> None:
+    job = _clone(remote, tmp_path / "job")
+    first = _commit(job, "a.py")
+    second = _commit(job, "b.py")
+    file = _written(tmp_path, _evidence(double=(3, 3)))
+    ref = coverage_evidence.publish(job, file, first, "origin")
+    _git(remote, "update-ref", "-d", ref)
+
+    coverage_evidence.publish(job, file, second, "origin")
+
+    reader = _clone(remote, tmp_path / "reader")
+    assert coverage_evidence.read_note(reader, first, "origin") is None
+    assert coverage_evidence.read_note(reader, second) == _evidence(double=(3, 3))
+    assert coverage_evidence.read_note(job, first) is None
+    assert _git(job, "for-each-ref", "refs/notes") == _git(reader, "for-each-ref", "refs/notes")
+
+
 def test_a_report_without_start_lines_claims_none(tmp_path: Path) -> None:
     report = _report()
     for row in report["files"]["src/mini/core.py"]["functions"].values():
