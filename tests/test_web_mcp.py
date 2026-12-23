@@ -163,6 +163,24 @@ async def test_fleet_status_counts_what_is_open_and_says_which_commit(hub: Hub) 
     assert status["lithos"]["state"] == "ok"
 
 
+async def test_a_note_that_reports_no_file_reads_the_same_in_every_tool(hub: Hub) -> None:
+    # An older or hand-made note: the kit's own script refuses to write one.
+    note = hub.repo / ".git" / "note.json"
+    note.write_text(json.dumps({"format": 1, "files": {}}))
+    git(hub.repo, "notes", "--ref", "refs/notes/guardrail/coverage", "add", "--file", str(note))
+
+    (mini,) = (await hub.tools.fleet_status())["repos"]
+    cluster = await hub.tools.get_cluster("mini", CORE)
+
+    assert (mini["test_coverage"]["state"], mini["test_coverage"]["note"]) == (
+        "invalid",
+        "the note reports no file",
+    )
+    assert cluster["test_coverage"]["state"] == "invalid"
+    assert "the note reports no file" in cluster["test_coverage"]["note"]
+    assert cluster["test_coverage"]["file"] is None
+
+
 async def test_fleet_status_says_which_repos_publish_what_their_tests_run(hub: Hub) -> None:
     note = hub.repo / ".git" / "note.json"
     evidence = {"format": 1, "tool": "coverage.py 7.18.0", "tests": "pytest tests/unit"}

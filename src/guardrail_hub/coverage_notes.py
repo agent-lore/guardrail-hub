@@ -76,11 +76,22 @@ class FileCoverage:
         lines.
         """
         functions = self.counts.get("functions") or {}
-        rows = [counts for key, counts in functions.items() if key.partition("@")[0] == name]
+        rows = [counts for key, counts in functions.items() if _is_named(key, name)]
         by_line = {counts["line"]: counts for counts in rows if "line" in counts}
         if by_line:
             return by_line.get(line)
         return rows[0] if len(rows) == 1 and not repeated else None
+
+
+def _is_named(key: str, name: str) -> bool:
+    """Whether a report's ``key`` is the function ``name``: the name itself,
+    or with the ``@<line>`` a second definition carries.
+
+    Only that suffix is cut. A C++ function is keyed by its signature, which
+    can hold an ``@`` of its own (a default argument ``char mark = '@'``).
+    """
+    line = key.removeprefix(name)
+    return key.startswith(name) and (not line or (line[0] == "@" and line[1:].isdigit()))
 
 
 def notes_ref(subdir: str) -> str:
@@ -130,6 +141,9 @@ def parse(commit: str, behind: int, raw: bytes) -> Report:
         return Report(commit, behind, error=f"the note is not coverage in format {FORMAT}")
     if not _valid(note.get("files")):
         return Report(commit, behind, error="the note lacks covered/total line counts")
+    if not note["files"]:
+        # Not "the tests loaded nothing": a run that measured no file measured nothing.
+        return Report(commit, behind, error="the note reports no file")
     tool = str(note.get("tool") or "")[:TOOL_SHOWN]
     said = note.get("tests")
     tests = " ".join(said.split())[:TESTS_SHOWN] if isinstance(said, str) else ""
@@ -188,9 +202,8 @@ def published(entry: RepoEntry, at: str) -> Published:
         return Published("invalid", error=str(exc))
     if report is None:
         return Published("missing")
-    if report.error or not report.files:
-        why = report.error or "the note reports no file"
-        return Published("invalid", report.commit, report.behind, error=why)
+    if report.error:
+        return Published("invalid", report.commit, report.behind, error=report.error)
     return Published(
         "published", report.commit, report.behind, report.tool, report.tests, len(report.files)
     )
