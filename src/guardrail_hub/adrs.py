@@ -32,15 +32,21 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from guardrail_hub import gitio
-from guardrail_hub.errors import RepoAccessError
 from guardrail_hub.models import RepoEntry
 
 # Where the kit looks for them too (its component pages link the same files).
 DIRECTORY = "docs/adr"
 # A decision record is prose: one over this size is not read.
 MAX_BYTES = 200_000
-# The newest (by file name) are read when a directory holds more.
+# The newest are read when a directory holds more: by the number a record's
+# file name starts with, then by the name.
 RECORDS_READ = 60
+# All a commit's records together are kept in memory once read, so that is
+# bounded too: the newest that fit are read.
+LIBRARY_BYTES = 2_000_000
+# A longer file name, or one with characters that do not print, is not quoted:
+# the record is left unread, so every path returned is one `get_source` takes.
+PATH_SHOWN = 200
 RECORDS_SHOWN = 6
 LINES_SHOWN = 5
 LINE_SHOWN = 240
@@ -57,9 +63,9 @@ State = Literal["found", "none", "absent", "unreadable"]
 
 # A path, a dotted name or an identifier, as one token.
 _TOKEN = re.compile(r"[\w./-]+")
-_IDENTIFIER = re.compile(r"[A-Za-z_]\w*")
 # A compound class name (`EdgeStore`), which prose does not use as a word.
-_COMPOUND_CLASS = re.compile(r"[a-z][A-Z]")
+_COMPOUND_CLASS = re.compile(r"[A-Z]\w*[a-z][A-Z]\w*")
+_NUMBERED = re.compile(r"\d+")
 _STATUS_LINE = re.compile(r"^[\s>*_-]*status[*_]*\s*:[*_\s]*(?P<status>\S.*)$", re.IGNORECASE)
 _STATUS_HEADING = re.compile(r"^#+\s*status\s*$", re.IGNORECASE)
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
@@ -75,6 +81,7 @@ class Terms:
     file_names: frozenset[str]
     classes: frozenset[str]
     names: frozenset[str]
+    depth: int  # the most parts any module name has
 
     def kind(self, token: str) -> Kind | None:
         """How ``token`` names the module (None: it does not)."""
@@ -97,8 +104,12 @@ class Terms:
         return "name" if word in self.names else None
 
     def _owner(self, dotted: str) -> str:
-        """The longest module name ``dotted`` is, or starts with ("": none)."""
-        parts = dotted.split(".")
+        """The longest module name ``dotted`` is, or starts with ("": none).
+
+        No more parts are looked at than a module name can have: the text is
+        the repo's, and a line can be one long run of dots.
+        """
+        parts = dotted.split(".", self.depth)[: self.depth]
         for end in range(len(parts), 0, -1):
             if (name := ".".join(parts[:end])) in self.modules:
                 return name
@@ -119,7 +130,7 @@ def _classes(tip: Mapping[str, Any]) -> dict[str, set[str]]:
         if not isinstance(module, str) or not str(name).startswith(module + "."):
             continue
         owner, dot, _ = str(name)[len(module) + 1 :].partition(".")
-        if dot and _IDENTIFIER.fullmatch(owner) and _COMPOUND_CLASS.search(owner):
+        if dot and _COMPOUND_CLASS.fullmatch(owner):
             found.setdefault(module, set()).add(owner)
     return found
 
@@ -146,10 +157,12 @@ def terms(tip: Mapping[str, Any], module: str, files: Sequence[str]) -> Terms:
     taken = set().union(*(names for owner, names in classes.items() if owner != module))
     file_names = set(map(_file_name, files)) - set(map(_file_name, elsewhere))
     stems = set(map(_stem, files)) - set(map(_stem, elsewhere))
+    modules = frozenset(map(str, tip.get("modules") or {}))
     return Terms(
         paths=frozenset(files),
         module=module,
-        modules=frozenset(map(str, tip.get("modules") or {})),
+        modules=modules,
+        depth=max((name.count(".") + 1 for name in modules), default=0),
         # __init__.py and its like name a package by position, not by name.
         file_names=frozenset(name for name in file_names if not name.startswith("__")),
         classes=frozenset(classes.get(module, set()) - taken),
@@ -198,7 +211,7 @@ class Records:
     records: tuple[Record, ...] = ()
     more: int = 0  # records that name it and are not listed
     read: int = 0
-    unread: int = 0  # records over MAX_BYTES, or beyond RECORDS_READ
+    unread: int = 0  # records the hub would not read (see ``read``)
     error: str = ""
 
 
@@ -267,50 +280,81 @@ def read_record(path: str, text: str, wanted: Terms) -> Record | None:
     )
 
 
-def select(texts: Mapping[str, str], wanted: Terms, unread: int = 0) -> Records:
-    """The records among ``texts`` (by path) that name the module, strongest first."""
-    if not texts and not unread:
+@dataclass(frozen=True)
+class Library:
+    """A repo's decision records as of one commit: a function of that commit,
+    so it can be kept for as long as the commit is the one asked about."""
+
+    texts: Mapping[str, str]  # by path in the kit instance, as `get_source` takes it
+    unread: int = 0
+
+
+def select(library: Library, wanted: Terms) -> Records:
+    """The records of ``library`` that name the module, strongest first."""
+    if not library.texts and not library.unread:
         return Records("absent")
-    named = sorted(
-        (record for path, text in texts.items() if (record := read_record(path, text, wanted))),
-        key=lambda record: record.strength,
-    )
+    read = (read_record(path, text, wanted) for path, text in library.texts.items())
+    named = sorted((record for record in read if record), key=lambda record: record.strength)
     return Records(
         "found" if named else "none",
         records=tuple(named[:RECORDS_SHOWN]),
         more=max(0, len(named) - RECORDS_SHOWN),
-        read=len(texts),
-        unread=unread,
+        read=len(library.texts),
+        unread=library.unread,
     )
 
 
-def _texts(entry: RepoEntry, sha: str) -> tuple[dict[str, str], int]:
-    """Each record's text at ``sha`` by its path in the kit instance, and how
-    many were left unread."""
-    prefix = f"{entry.subdir.strip('/')}/" if entry.subdir else ""
-    listed = gitio.tree_blobs(entry.path, sha, f"{prefix}{DIRECTORY}/")
-    records = sorted((path, oid) for path, oid in listed if path.endswith(".md"))
-    texts: dict[str, str] = {}
-    for path, oid in records[-RECORDS_READ:]:
-        if gitio.blob_size(entry.path, oid) <= MAX_BYTES:
-            content = gitio.blob_bytes(entry.path, oid)
-            texts[path.removeprefix(prefix)] = content.decode("utf-8", "replace")
-    return texts, len(records) - len(texts)
+def _age(path: str) -> tuple[bool, int, str]:
+    """Sorts records oldest first: `9-a.md` before `10-b.md`, and a name with
+    no number before any that has one."""
+    numbered = _NUMBERED.match(path.rsplit("/", 1)[-1])
+    return numbered is not None, int(numbered[0]) if numbered else 0, path
 
 
-def mentioning(
-    entry: RepoEntry, sha: str, tip: Mapping[str, Any], module: str, files: Sequence[str]
-) -> Records:
-    """The decision records at ``sha`` that name ``module``, written in ``files``.
+def _quotable(path: str) -> bool:
+    """Whether a file name can be handed on as it is. One that is not UTF-8
+    reaches here with characters no answer can carry, and one with a newline
+    in it would not read as one path."""
+    return len(path) <= PATH_SHOWN and path.isprintable()
 
-    A repo that cannot be read gives ``unreadable`` with git's reason, never
-    an exception: what the hub knows about the code does not depend on this.
+
+def _chosen(records: Sequence[tuple[str, str, str, int]]) -> list[tuple[str, str]]:
+    """Which of a directory's records are read, oldest first, as ``(path, blob id)``.
+
+    ``records`` are ``(path, mode, blob id, size)``. Not read: one over
+    ``MAX_BYTES``, a symbolic link (its content is a path, not a record), a
+    name that is not ``_quotable``, and all but the newest ``RECORDS_READ``
+    that fit in ``LIBRARY_BYTES`` together.
     """
-    try:
-        texts, unread = _texts(entry, sha)
-    except RepoAccessError as exc:
-        return Records("unreadable", error=str(exc))
-    return select(texts, terms(tip, module, files), unread)
+    readable = [
+        (path, oid, size)
+        for path, mode, oid, size in records
+        if mode != gitio.SYMLINK_MODE and size <= MAX_BYTES and _quotable(path)
+    ]
+    newest = sorted(readable, key=lambda record: _age(record[0]))[-RECORDS_READ:]
+    fitting, room = [], LIBRARY_BYTES
+    for path, oid, size in reversed(newest):
+        if size <= room:
+            fitting.append((path, oid))
+            room -= size
+    return fitting[::-1]
+
+
+def read(entry: RepoEntry, sha: str) -> Library:
+    """The repo's decision records at ``sha``: Markdown files directly under
+    ``DIRECTORY`` of the kit instance. Raises RepoAccessError.
+
+    Those ``_chosen`` leaves out are counted as unread.
+    """
+    prefix = f"{entry.subdir.strip('/')}/" if entry.subdir else ""
+    listed = gitio.tree_entries(entry.path, sha, f"{prefix}{DIRECTORY}/")
+    records = [row for row in listed if row[0].endswith(".md")]
+    chosen = _chosen(records)
+    contents = gitio.blobs_bytes(entry.path, [oid for _, oid in chosen])
+    texts = {
+        path.removeprefix(prefix): contents[oid].decode("utf-8", "replace") for path, oid in chosen
+    }
+    return Library(texts, unread=len(records) - len(texts))
 
 
 _NOTES: Mapping[State, str] = {
@@ -333,8 +377,8 @@ def payload(found: Records) -> dict[str, Any]:
     """
     note = _NOTES[found.state]
     if found.unread:
-        note += f" {found.unread} left unread (over {MAX_BYTES} bytes each, or"
-        note += f" beyond the newest {RECORDS_READ})."
+        note += f" {found.unread} left unread: too large, too many (the newest are read), a"
+        note += " symbolic link, or under a file name the hub does not quote."
     return {
         "state": found.state,
         "directory": f"{DIRECTORY}/",

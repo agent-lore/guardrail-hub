@@ -86,6 +86,10 @@ classDiagram
   class FleetHotspot {
     +repo str
   }
+  class Library {
+    +texts Mapping[str, str]
+    +unread int
+  }
   class Measured {
     +lapsed frozenset[str]
     +threshold Callable[[str], int | None]
@@ -172,6 +176,7 @@ classDiagram
     +file_names frozenset[str]
     +classes frozenset[str]
     +names frozenset[str]
+    +depth int
   }
   class VerdictCount {
     +count int

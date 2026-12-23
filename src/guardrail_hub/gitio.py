@@ -53,11 +53,13 @@ def _git(repo: Path, *args: str, timeout: int = _TIMEOUT_S) -> str:
     return result.stdout
 
 
-def _git_bytes(repo: Path, *args: str, timeout: int = _TIMEOUT_S) -> bytes:
+def _git_bytes(
+    repo: Path, *args: str, timeout: int = _TIMEOUT_S, stdin: bytes | None = None
+) -> bytes:
     """Raw stdout, for content whose encoding the caller must judge (repo files)."""
     try:
         result = subprocess.run(
-            ["git", *args], cwd=repo, capture_output=True, check=True, timeout=timeout
+            ["git", *args], cwd=repo, capture_output=True, check=True, timeout=timeout, input=stdin
         )
     except (FileNotFoundError, subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
         raise _access_error(repo, args, exc) from exc
@@ -358,6 +360,53 @@ def tree_blobs(repo: Path, sha: str, *paths: str) -> list[tuple[str, str]]:
         if tab and len(fields) == 3 and fields[1] == b"blob":
             blobs.append((path.decode("utf-8", "surrogateescape"), fields[2].decode("ascii")))
     return blobs
+
+
+SYMLINK_MODE = "120000"
+
+
+def tree_entries(repo: Path, sha: str, path: str) -> list[tuple[str, str, str, int]]:
+    """``(path, mode, blob id, size)`` for each file listed at ``sha`` under ``path``.
+
+    As ``tree_blobs`` lists them (a trailing ``/`` gives a directory's direct
+    children), with what is known before any content is read: the size, and
+    the mode, which tells a symbolic link (``SYMLINK_MODE``) from a file.
+    """
+    listing = _git_bytes(repo, "ls-tree", "-z", "-l", sha, "--", path)
+    entries: list[tuple[str, str, str, int]] = []
+    for record in listing.split(b"\0"):
+        meta, tab, name = record.partition(b"\t")
+        fields = meta.split()
+        if tab and len(fields) == 4 and fields[1] == b"blob" and fields[3].isdigit():
+            mode, oid = fields[0].decode("ascii"), fields[2].decode("ascii")
+            entries.append((name.decode("utf-8", "surrogateescape"), mode, oid, int(fields[3])))
+    return entries
+
+
+def blobs_bytes(repo: Path, oids: Sequence[str]) -> dict[str, bytes]:
+    """The raw content of several blobs by object id, read by one git process.
+
+    The caller bounds what it asks for (``tree_entries`` gives each size).
+    Raises RepoAccessError when an id is not one, or git does not return a blob for it.
+    """
+    wanted = list(dict.fromkeys(oids))
+    if not all(_OBJECT_ID.fullmatch(oid) for oid in wanted):
+        raise RepoAccessError("invalid object id")
+    if not wanted:
+        return {}
+    out = _git_bytes(repo, "cat-file", "--batch", stdin="\n".join(wanted).encode("ascii") + b"\n")
+    contents: dict[str, bytes] = {}
+    at = 0
+    for oid in wanted:
+        # "<oid> blob <size>\n<content>\n", or "<oid> missing\n".
+        end = out.find(b"\n", at)
+        header = out[at:end].split() if end >= 0 else []
+        if len(header) != 3 or header[1] != b"blob" or not header[2].isdigit():
+            raise RepoAccessError(f"git cat-file returned no blob for {oid} in {repo}")
+        size = int(header[2])
+        contents[oid] = out[end + 1 : end + 1 + size]
+        at = end + 1 + size + 1
+    return contents
 
 
 def blob_bytes(repo: Path, oid: str) -> bytes:

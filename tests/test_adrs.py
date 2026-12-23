@@ -3,6 +3,7 @@ what is quoted, and that they are read from the commit and never trusted."""
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 from typing import Any
 
@@ -97,6 +98,39 @@ def test_a_dotted_name_belongs_to_the_longest_module_it_starts_with() -> None:
     assert _record("# Packages\n\n`shop.lcma.edge_store.EdgeStore`\n", "shop.lcma") is None
 
 
+class _Counted(frozenset[str]):
+    """A set of module names that counts how often it is asked."""
+
+    asked = 0
+
+    def __contains__(self, name: object) -> bool:
+        type(self).asked += 1
+        return super().__contains__(name)
+
+
+def test_a_long_run_of_dots_costs_no_more_than_a_module_name_is_deep() -> None:
+    """The text is the repo's: one line can be a hundred thousand dotted parts,
+    and looking for the module that owns it must not grow with that."""
+    wanted = _terms()
+    counted = dataclasses.replace(wanted, modules=_Counted(wanted.modules))
+    line = ".".join("a" for _ in range(100_000)) + " and shop.lcma.edge_store.x" + ".y" * 100_000
+
+    record = adrs.read_record("docs/adr/0001-edges.md", f"# Dots\n\n{line}\n", counted)
+
+    assert wanted.depth == 3
+    assert record is not None and dict(record.matched) == {"module": 1}
+    assert _Counted.asked <= 2 * wanted.depth
+
+
+def test_a_camel_case_function_with_an_inner_one_is_not_a_class() -> None:
+    tip = {
+        "modules": {"shop.legacy": {"path": "src/shop/legacy.py"}},
+        "functions": {"shop.legacy.parseRow.inner": {"module": "shop.legacy"}},
+    }
+
+    assert adrs.terms(tip, "shop.legacy", ["src/shop/legacy.py"]).classes == frozenset()
+
+
 def test_a_file_name_two_modules_share_names_neither() -> None:
     text = "# Settings\n\n`config.py` reads the environment; `CliConfig` wraps it\n"
 
@@ -169,7 +203,7 @@ def test_a_record_whose_title_names_the_module_comes_first() -> None:
         "docs/adr/0003-other.md": "# Billing\n\nNothing about edges.\n",
     }
 
-    found = adrs.select(texts, _terms())
+    found = adrs.select(adrs.Library(texts), _terms())
 
     assert found.state == "found"
     assert [r.path for r in found.records] == ["docs/adr/0002-edges.md", "docs/adr/0001-paths.md"]
@@ -182,25 +216,27 @@ def test_more_records_than_are_listed_are_counted() -> None:
         for n in range(adrs.RECORDS_SHOWN + 2)
     }
 
-    found = adrs.select(texts, _terms())
+    found = adrs.select(adrs.Library(texts), _terms())
 
     assert len(found.records) == adrs.RECORDS_SHOWN
     assert found.more == 2
 
 
 def test_no_records_at_all_is_not_the_same_as_none_naming_the_file() -> None:
-    kept = adrs.select({"docs/adr/0001-billing.md": "# Billing\n"}, _terms())
+    kept = adrs.select(adrs.Library({"docs/adr/0001-billing.md": "# Billing\n"}), _terms())
 
-    assert adrs.select({}, _terms()).state == "absent"
+    assert adrs.select(adrs.Library({}), _terms()).state == "absent"
     assert (kept.state, kept.read) == ("none", 1)
-    assert "keeps no decision records" in adrs.payload(adrs.select({}, _terms()))["note"]
+    assert (
+        "keeps no decision records" in adrs.payload(adrs.select(adrs.Library({}), _terms()))["note"]
+    )
     assert "none names this file" in adrs.payload(kept)["note"]
 
 
 def test_the_answer_carries_the_records_as_data() -> None:
     texts = {"docs/adr/0001-edges.md": "---\nstatus: accepted\n---\n# Edges\n\n`EdgeStore`\n"}
 
-    answer = adrs.payload(adrs.select(texts, _terms()))
+    answer = adrs.payload(adrs.select(adrs.Library(texts), _terms()))
 
     assert answer["state"] == "found"
     assert answer["directory"] == "docs/adr/"
@@ -241,16 +277,26 @@ def _head(repo: Path) -> str:
     return git(repo, "rev-parse", "HEAD").strip()
 
 
+def _store(repo: Path, subdir: str = "") -> tuple[RepoStore, RepoEntry]:
+    entry = _entry(repo, subdir)
+    return RepoStore(HubConfig(repos=(entry,), server=ServerConfig())), entry
+
+
+def _find(repo: Path, sha: str = "", module: str = "mini.core", subdir: str = "") -> adrs.Records:
+    """The records naming ``module`` at ``sha`` (the head), asked of a fresh store."""
+    store, entry = _store(repo, subdir)
+    path = MINI["modules"][module]["path"]
+    return store.decision_records(entry, sha or _head(repo), MINI, module, [path])
+
+
 def test_a_record_naming_a_module_is_listed_for_its_file_and_not_for_another(
     tmp_path: Path,
 ) -> None:
     repo, _ = make_measurable_repo(tmp_path)
     commit_files(repo, {RECORD: ABOUT_CORE}, "record a decision")
-    entry = _entry(repo)
-    store = RepoStore(HubConfig(repos=(entry,), server=ServerConfig()))
 
-    core = store.decision_records(entry, _head(repo), MINI, "mini.core", [CORE])
-    api = store.decision_records(entry, _head(repo), MINI, "mini.api", [API])
+    core = _find(repo)
+    api = _find(repo, module="mini.api")
 
     (record,) = core.records
     assert (record.path, record.title, record.status) == (
@@ -267,7 +313,7 @@ def test_a_record_naming_a_module_is_listed_for_its_file_and_not_for_another(
 def test_a_repo_that_keeps_no_records_says_so(tmp_path: Path) -> None:
     repo, _ = make_measurable_repo(tmp_path)
 
-    found = adrs.mentioning(_entry(repo), _head(repo), MINI, "mini.core", [CORE])
+    found = _find(repo)
 
     assert found.state == "absent"
 
@@ -280,8 +326,8 @@ def test_records_are_read_at_the_commit_not_from_the_working_tree(tmp_path: Path
     (repo / "docs" / "adr" / "0002-uncommitted.md").write_text("# Draft\n\n`mini.core`\n")
     (repo / RECORD).unlink()
 
-    then = adrs.mentioning(_entry(repo), before, MINI, "mini.core", [CORE])
-    now = adrs.mentioning(_entry(repo), after, MINI, "mini.core", [CORE])
+    then = _find(repo, before)
+    now = _find(repo, after)
 
     assert then.state == "absent"
     assert [r.path for r in now.records] == [RECORD]
@@ -296,7 +342,7 @@ def test_only_markdown_directly_under_the_directory_is_a_record(tmp_path: Path) 
     }
     commit_files(repo, files, "records and other files")
 
-    found = adrs.mentioning(_entry(repo), _head(repo), MINI, "mini.core", [CORE])
+    found = _find(repo)
 
     assert (found.state, found.read) == ("none", 1)
 
@@ -309,7 +355,7 @@ def test_a_monorepo_instance_reads_its_own_records(tmp_path: Path) -> None:
     }
     commit_files(repo, files, "records in two projects")
 
-    found = adrs.mentioning(_entry(repo, "server"), _head(repo), MINI, "mini.core", [CORE])
+    found = _find(repo, subdir="server")
 
     assert [r.path for r in found.records] == [RECORD]  # as get_source takes it
     assert found.read == 1
@@ -320,7 +366,7 @@ def test_an_oversized_record_is_left_unread_and_said_so(tmp_path: Path) -> None:
     huge = "# Huge\n\n`mini.core`\n" + "x" * adrs.MAX_BYTES
     commit_files(repo, {RECORD: ABOUT_CORE, "docs/adr/0002-huge.md": huge}, "two records")
 
-    found = adrs.mentioning(_entry(repo), _head(repo), MINI, "mini.core", [CORE])
+    found = _find(repo)
 
     assert [r.path for r in found.records] == [RECORD]
     assert (found.read, found.unread) == (1, 1)
@@ -332,13 +378,91 @@ def test_only_the_newest_records_of_a_very_long_list_are_read(
 ) -> None:
     monkeypatch.setattr(adrs, "RECORDS_READ", 2)
     repo, _ = make_measurable_repo(tmp_path)
-    files = {f"docs/adr/000{n}-core.md": f"# Record {n}\n\n`mini.core`\n" for n in (1, 2, 3)}
-    commit_files(repo, files, "three records")
+    # Unpadded numbers: by name alone 10 would sort before 9, and README after both.
+    names = ("8-core.md", "9-core.md", "10-core.md", "README.md")
+    files = {f"docs/adr/{name}": f"# Record {name}\n\n`mini.core`\n" for name in names}
+    commit_files(repo, files, "four records")
 
-    found = adrs.mentioning(_entry(repo), _head(repo), MINI, "mini.core", [CORE])
+    found = _find(repo)
 
-    assert [r.title for r in found.records] == ["Record 2", "Record 3"]
+    assert sorted(r.title for r in found.records) == ["Record 10-core.md", "Record 9-core.md"]
+    assert (found.read, found.unread) == (2, 2)
+
+
+def test_the_records_kept_for_a_commit_fit_a_total_size(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = "# Record\n\n`mini.core`\n"
+    monkeypatch.setattr(adrs, "LIBRARY_BYTES", 2 * len(text))
+    repo, _ = make_measurable_repo(tmp_path)
+    commit_files(repo, {f"docs/adr/000{n}-core.md": text for n in (1, 2, 3)}, "three records")
+
+    found = _find(repo)
+
+    assert [r.path for r in found.records] == ["docs/adr/0002-core.md", "docs/adr/0003-core.md"]
     assert (found.read, found.unread) == (2, 1)
+
+
+def test_a_symbolic_link_is_not_read_as_a_record(tmp_path: Path) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    commit_files(repo, {RECORD: ABOUT_CORE, "notes/mini.core.md": "# Elsewhere\n"}, "a record")
+    (repo / "docs" / "adr" / "0002-link.md").symlink_to("../../notes/mini.core.md")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "a link among the records", "--no-verify")
+
+    found = _find(repo)
+
+    # The link's content is its target, a path that happens to name the module.
+    assert [r.path for r in found.records] == [RECORD]
+    assert (found.read, found.unread) == (1, 1)
+
+
+def test_a_commit_s_records_are_read_once_and_then_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    commit_files(repo, {RECORD: ABOUT_CORE}, "record a decision")
+    first = _head(repo)
+    store, entry = _store(repo)
+    asked: list[str] = []
+    read = adrs.read
+    monkeypatch.setattr(adrs, "read", lambda entry, sha: asked.append(sha) or read(entry, sha))
+
+    core = store.decision_records(entry, first, MINI, "mini.core", [CORE])
+    api = store.decision_records(entry, first, MINI, "mini.api", [API])
+    commit_files(repo, {"docs/adr/0002-api.md": "# Api\n\n`mini.api`\n"}, "another")
+    later = store.decision_records(entry, _head(repo), MINI, "mini.api", [API])
+
+    assert (core.state, api.state, later.state) == ("found", "none", "found")
+    assert asked == [first, _head(repo)]  # the second question read nothing
+
+
+def test_a_kept_read_costs_no_git_call(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    commit_files(repo, {RECORD: ABOUT_CORE}, "record a decision")
+    store, entry = _store(repo)
+    head = _head(repo)
+    store.decision_records(entry, head, MINI, "mini.core", [CORE])
+
+    def no_git(*args: object, **kwargs: object) -> None:
+        raise AssertionError("git was run for a commit already read")
+
+    monkeypatch.setattr("guardrail_hub.gitio.subprocess.run", no_git)
+
+    again = store.decision_records(entry, head, MINI, "mini.core", [CORE])
+
+    assert [r.path for r in again.records] == [RECORD]
+
+
+def test_an_unreadable_repo_is_asked_again_next_time(tmp_path: Path) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    commit_files(repo, {RECORD: ABOUT_CORE}, "record a decision")
+    store, entry = _store(repo)
+
+    failed = store.decision_records(entry, "0" * 40, MINI, "mini.core", [CORE])
+    found = store.decision_records(entry, _head(repo), MINI, "mini.core", [CORE])
+
+    assert (failed.state, found.state) == ("unreadable", "found")
 
 
 def test_a_record_that_is_not_text_is_read_without_failing(tmp_path: Path) -> None:
@@ -349,7 +473,7 @@ def test_a_record_that_is_not_text_is_read_without_failing(tmp_path: Path) -> No
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "a record that is not utf-8", "--no-verify")
 
-    found = adrs.mentioning(_entry(repo), _head(repo), MINI, "mini.core", [CORE])
+    found = _find(repo)
 
     (record,) = found.records
     assert record.mentions[0].text == "`mini.core` here"
@@ -358,7 +482,7 @@ def test_a_record_that_is_not_text_is_read_without_failing(tmp_path: Path) -> No
 def test_a_repo_that_cannot_be_read_is_reported_not_raised(tmp_path: Path) -> None:
     repo, _ = make_measurable_repo(tmp_path)
 
-    found = adrs.mentioning(_entry(repo), "0" * 40, MINI, "mini.core", [CORE])
+    found = _find(repo, "0" * 40)
 
     assert found.state == "unreadable"
     assert found.error

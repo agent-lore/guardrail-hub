@@ -11,7 +11,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
-| `guardrail_hub.adrs` | M | 4 | 6 |
+| `guardrail_hub.adrs` | M | 5 | 6 |
 | `guardrail_hub.archmap` | XS | 1 | 1 |
 | `guardrail_hub.budget_ledger` | S | 0 | 4 |
 | `guardrail_hub.coupling` | XS | 0 | 1 |
@@ -34,8 +34,9 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 - class `Records` — The decision records that name one module, as of one commit.
 - def `status_of` — The status a record states near its top: ``status: accepted`` in front matter, ``- **Status:** Accepted``, or the line under a ``## Status`` heading.
 - def `read_record` — The record at ``path`` if it names the module (None: it does not).
-- def `select` — The records among ``texts`` (by path) that name the module, strongest first.
-- def `mentioning` — The decision records at ``sha`` that name ``module``, written in ``files``.
+- class `Library` — A repo's decision records as of one commit: a function of that commit, so it can be kept for as long as the commit is the one asked about.
+- def `select` — The records of ``library`` that name the module, strongest first.
+- def `read` — The repo's decision records at ``sha``: Markdown files directly under ``DIRECTORY`` of the kit instance. Raises RepoAccessError.
 - def `payload` — What `get_cluster` says about the decision records that name a file.
 
 ### `guardrail_hub.archmap`

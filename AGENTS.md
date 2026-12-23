@@ -192,7 +192,8 @@ figure, here or in the kit.
 **Decision records**: a repo can also record a decision as an architecture
 decision record under `docs/adr/` (where the kit's component pages look too).
 `get_cluster` lists the ones that name the cluster's file
-(`decision_records`), read at the measured commit: by its path, its dotted
+(`decision_records`), read at the measured commit (once per commit: the store
+keeps them until another commit is asked about): by its path, its dotted
 module name, its file name, a class it defines or its own compound name, each
 only where it means this module and no other. Plain words are not matched (a
 module called `store`, a component called `Search`): they name half the prose.

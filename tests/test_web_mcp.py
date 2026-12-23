@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -400,6 +401,30 @@ async def test_a_cluster_lists_the_decision_records_that_name_its_file(hub: Hub)
     )
     assert listed["lines"] == [{"line": 7, "kind": "module", "text": "`mini.core` keeps it."}]
     assert other["decision_records"] is None  # not a file
+
+
+def test_a_record_with_an_unquotable_file_name_does_not_fail_the_tool(hub: Hub) -> None:
+    """A name that is not UTF-8 reaches Python with lone surrogates, which the
+    answer cannot be serialised with: the record is left out, and counted."""
+    directory = hub.repo / "docs" / "adr"
+    directory.mkdir(parents=True)
+    (directory / "0001-plain.md").write_text("# Plain\n\n`mini.core` keeps it.\n")
+    with open(os.fsencode(directory) + b"/0002-\xff\xfe.md", "wb") as odd:
+        odd.write(b"# Odd\n\n`mini.core` again.\n")
+    (directory / "0003-two\nlines.md").write_text("# Split\n\n`mini.core` once more.\n")
+    git(hub.repo, "add", "-A")
+    git(hub.repo, "commit", "-q", "-m", "records with odd names", "--no-verify")
+    hub.store.backfill()
+
+    with _client(hub) as client:
+        params = {"name": "get_cluster", "arguments": {"repo": "mini", "cluster": CORE}}
+        result = _rpc(client, "tools/call", params).json()["result"]
+
+    assert result.get("isError") is not True, result["content"][0]["text"]
+    found = json.loads(result["content"][0]["text"])["decision_records"]
+    assert [record["path"] for record in found["records"]] == ["docs/adr/0001-plain.md"]
+    assert found["read"] == 1
+    assert "2 left unread" in found["note"]
 
 
 async def test_the_dependencies_cluster_names_the_imports_behind_each_edge(hub: Hub) -> None:
