@@ -100,7 +100,8 @@ def marginal(finding: Finding) -> bool:
     )
 
 
-def _instant(stamp: str) -> datetime.datetime | None:
+def instant(stamp: str) -> datetime.datetime | None:
+    """An ISO 8601 stamp as an instant, in UTC where it names no offset (None: it is not one)."""
     try:
         when = datetime.datetime.fromisoformat(stamp)
     except ValueError:
@@ -126,11 +127,6 @@ def _measured(finding: Finding, when: datetime.datetime | None) -> DecisionState
 
 def _fell_since(finding: Finding, filed: datetime.datetime | None) -> bool:
     return filed is not None and finding.fell_at is not None and finding.fell_at >= filed
-
-
-def smaller(finding: Finding, recorded: Recorded) -> bool:
-    """Whether the finding has got smaller at some commit since its task was filed."""
-    return _fell_since(finding, _instant(recorded.filed))
 
 
 def answers(recorded: Recorded, metric: str) -> bool:
@@ -162,7 +158,7 @@ def landed(
             continue
         finding = present.get(key)
         gone = finding is None and key not in at_tip
-        if gone or (finding is not None and smaller(finding, recorded)):
+        if gone or (finding is not None and _fell_since(finding, instant(recorded.filed))):
             shown.add(recorded.task)
     return frozenset(shown - {""})
 
@@ -180,7 +176,7 @@ def _never_landed(
     sight. ``overdue`` is the latest a task can have been completed and be
     past its grace period.
     """
-    done, filed = _instant(recorded.at), _instant(recorded.filed)
+    done, filed = instant(recorded.at), instant(recorded.filed)
     if recorded.verdict != REFACTOR or done is None or filed is None:
         return False
     if done >= overdue or recorded.task in shown:
@@ -236,7 +232,7 @@ def decision_state(
         return "none"
     if not answers(recorded, finding.metric):
         return "inapplicable"
-    state = _measured(finding, _instant(recorded.at))
+    state = _measured(finding, instant(recorded.at))
     if state is None:
         unchanged = recorded.value is not None and finding.value == recorded.value
         state = "stands" if unchanged else "unverified"

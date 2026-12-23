@@ -6,12 +6,15 @@ import dataclasses
 import datetime
 
 import pytest
+from tests import test_findings as measurements
+from tests.test_findings import TODAY, ago
 
-from guardrail_hub import lithos_tasks, outcomes
+from guardrail_hub import findings, lithos_tasks, outcomes
 from guardrail_hub.findings import Coverage, Finding
 from guardrail_hub.lithos_tasks import alert, decision_log, newest
 from guardrail_hub.mcp_answers import recorded
 from guardrail_hub.outcomes import Measured, Outcome, tally
+from guardrail_hub.review import engine
 from guardrail_hub.triage import Recorded
 
 UTC = datetime.UTC
@@ -39,9 +42,17 @@ def _decision(
     return dataclasses.replace(Recorded(at, verdict=verdict, task=task), **more)  # type: ignore[arg-type]
 
 
-def _repo(*rows: Finding, state: str = "current", lapsed: tuple[str, ...] = ()) -> Measured:
-    cover = Coverage("r", state, at_tip=frozenset(row.key for row in rows))  # type: ignore[arg-type]
-    return Measured(cover, {row.key: row for row in rows}, frozenset(lapsed), lambda _metric: 10)
+def _repo(
+    *rows: Finding, state: str = "current", lapsed: tuple[str, ...] = (), smaller: bool = False
+) -> Measured:
+    """A repo measuring ``rows`` and nothing else (``smaller``: than when a task was filed)."""
+    return Measured(
+        Coverage("r", state),  # type: ignore[arg-type]
+        {row.key: row for row in rows},
+        frozenset(lapsed),
+        lambda _metric: 10,
+        lambda *_: smaller,
+    )
 
 
 def _one(decision: Recorded, repo: Measured, key: str = RUN) -> Outcome:
@@ -68,18 +79,22 @@ def test_a_finding_no_longer_measured_is_resolved() -> None:
     assert _one(_decision(verdict="refactor"), _repo()).held == "resolved"
 
 
-def test_a_finding_measured_still_and_outside_the_window_has_not_resolved() -> None:
-    # A dependency older than the window is at the tip and not among the rows.
-    cover = Coverage("r", "current", at_tip=frozenset({RUN}))
+def test_a_finding_smaller_than_when_its_task_was_filed_is_smaller() -> None:
+    decided = _decision(verdict="refactor", filed="2026-06-10T00:00:00Z")
 
-    assert _one(_decision(), Measured(cover)).held == "stands"
+    assert _one(decided, _repo(_finding(), smaller=True)).held == "smaller"
 
 
-def test_a_finding_smaller_since_its_task_was_filed_is_smaller() -> None:
+def test_a_fall_on_the_way_is_not_an_improvement() -> None:
+    # It fell at some commit since the task was filed, and is no smaller now.
     fell = datetime.datetime(2026, 6, 20, tzinfo=UTC)
     decided = _decision(verdict="refactor", filed="2026-06-10T00:00:00Z")
 
-    assert _one(decided, _repo(_finding(fell_at=fell))).held == "smaller"
+    assert _one(decided, _repo(_finding(fell_at=fell))).held == "stands"
+
+
+def test_a_task_that_does_not_say_when_it_was_filed_claims_no_improvement() -> None:
+    assert _one(_decision(), _repo(_finding(), smaller=True)).held == "stands"
 
 
 def test_an_accepted_finding_over_its_exception_s_limit_has_lapsed() -> None:
@@ -87,13 +102,6 @@ def test_an_accepted_finding_over_its_exception_s_limit_has_lapsed() -> None:
 
     assert _one(accepted, _repo(_finding(), lapsed=(RUN,))).held == "lapsed"
     assert _one(_decision(), _repo(_finding(), lapsed=(RUN,))).held == "stands"  # a leave
-
-
-def test_an_accepted_finding_outside_the_window_can_lapse_too() -> None:
-    cover = Coverage("r", "current", at_tip=frozenset({RUN}))
-    repo = Measured(cover, lapsed=frozenset({RUN}))
-
-    assert _one(_decision(verdict="accept"), repo).held == "lapsed"
 
 
 def test_a_refactor_the_measurements_never_showed_has_not_landed() -> None:
@@ -212,6 +220,83 @@ def test_a_refactor_is_not_shown_by_a_repo_the_hub_cannot_judge() -> None:
     assert (here.held, there.held) == ("not_landed", "unknown")
 
 
+# ── Against a repo's measured history ──────────────────────────────────
+
+TODAY_NOON = datetime.datetime.combine(TODAY, datetime.time(12), UTC)
+USES = ("Web", "Store")
+USES_KEY = f"repo|{engine().EDGE_METRIC}|Web -> Store"
+RUN_KEY = "repo|function_complexity|pkg.a.run"
+
+
+def _noon(days_ago: int) -> str:
+    return datetime.datetime.combine(ago(days_ago), datetime.time(12), UTC).isoformat()
+
+
+def _held(key: str, decision: Recorded, *commits: tuple[int, dict[str, object]]) -> str:
+    """What became of ``decision``, in a repo measured at ``commits`` (days ago, metrics)."""
+    history = measurements.history(*((ago(days), metrics) for days, metrics in commits))
+    repo = outcomes.measured(history, findings.coverage("repo", history), TODAY)
+    (outcome,) = tally([(key, decision)], {"repo": repo}, TODAY_NOON).outcomes
+    return outcome.held
+
+
+def _edges(*edges: tuple[str, str]) -> dict[str, object]:
+    return measurements.measured({}, edges=edges)
+
+
+def _complexity(value: int) -> dict[str, object]:
+    return measurements.measured({"pkg.a.run": value})
+
+
+@pytest.mark.parametrize("added", [50, 25])  # either side of the queue's 30-day window
+def test_a_refactor_of_a_dependency_is_judged_however_old_the_dependency(added: int) -> None:
+    promised = _decision(
+        verdict="refactor", filed=_noon(added - 1), at=_noon(added - 5), value=None
+    )
+
+    held = _held(USES_KEY, promised, (60, _edges()), (added, _edges(USES)), (2, _edges(USES)))
+
+    assert held == "not_landed"
+
+
+@pytest.mark.parametrize("added", [50, 25])
+def test_a_dependency_removed_and_put_back_after_its_decision_grew(added: int) -> None:
+    left = _decision(at=_noon(added - 5))
+    commits = [(60, _edges()), (added, _edges(USES)), (10, _edges()), (3, _edges(USES))]
+
+    assert _held(USES_KEY, left, *commits) == "grew"
+
+
+def test_a_dependency_older_than_the_window_that_was_left_stands() -> None:
+    left = _decision(at=_noon(45))
+
+    assert _held(USES_KEY, left, (60, _edges()), (50, _edges(USES)), (2, _edges(USES))) == "stands"
+
+
+@pytest.mark.parametrize(
+    ("values", "held"),
+    [
+        ((15, 22, 18), "stands"),  # it rose while the task was open and came part of the way back
+        ((15, 14, 15), "stands"),  # a dip
+        ((15, 22, 12), "smaller"),
+    ],
+)
+def test_smaller_is_the_value_now_against_the_one_the_task_was_filed_at(
+    values: tuple[int, int, int], held: str
+) -> None:
+    filed_at, between, now = values
+    decided = _decision(verdict="refactor", filed=_noon(35), at=_noon(20))
+    commits = [(40, _complexity(filed_at)), (30, _complexity(between)), (25, _complexity(now))]
+
+    assert _held(RUN_KEY, decided, *commits) == held
+
+
+def test_a_task_filed_before_the_history_starts_claims_no_improvement() -> None:
+    decided = _decision(verdict="refactor", filed=_noon(35), at=_noon(20), value=16)
+
+    assert _held(RUN_KEY, decided, (30, _complexity(18)), (25, _complexity(16))) == "stands"
+
+
 @pytest.mark.parametrize(
     ("value", "band"),
     [
@@ -254,8 +339,12 @@ def test_the_split_counts_verdicts_and_what_became_of_each_per_metric() -> None:
         "function_complexity",
     ]  # the most decided first
     assert (longer.decided, longer.small_sample, longer.left_as_is) == (2, True, 0.5)
-    assert longer.verdicts["refactor"] == outcomes.VerdictCount(1, {"resolved": 1}, {"unrated": 1})
-    assert longer.verdicts["accept"] == outcomes.VerdictCount(1, {"stands": 1}, {"far_over": 1})
+    assert longer.verdicts["refactor"] == outcomes.VerdictCount(
+        1, {"resolved": 1}, {"unrated": 1}, {"useful": 1}
+    )
+    assert longer.verdicts["accept"] == outcomes.VerdictCount(
+        1, {"stands": 1}, {"far_over": 1}, {"unrecorded": 1}
+    )
     assert longer.verdicts["policy"].count == 0
     assert longer.alerts == {"useful": 1, "unrecorded": 1}
     assert by_metric["function_complexity"].verdicts["accept"].over == {"marginal": 1}

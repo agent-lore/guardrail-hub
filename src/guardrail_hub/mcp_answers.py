@@ -651,6 +651,15 @@ def repo_status(
 # ── Decision outcomes ──────────────────────────────────────────────────
 
 NOT_HELD_SHOWN = 50
+OUTCOME_KEYS = (
+    "tasks",
+    "findings",
+    "left_out",
+    "by_metric",
+    "by_repo",
+    "not_held",
+    "not_held_total",
+)
 
 
 def _split_rows(splits: Sequence[outcomes.Split], name: str) -> list[Payload]:
@@ -667,7 +676,7 @@ def outcomes_payload(tally: outcomes.Tally | None, repo: str) -> Payload:
     ``null``, never zero. ``repo`` keeps one repo's decisions.
     """
     if tally is None:
-        return dict.fromkeys(("tasks", "findings", "left_out", "by_metric", "by_repo", "not_held"))
+        return dict.fromkeys(OUTCOME_KEYS)
     kept = [o for o in tally.outcomes if not repo or o.repo == repo]
     shown = outcomes.Tally(tuple(kept))
     return {
@@ -677,4 +686,5 @@ def outcomes_payload(tally: outcomes.Tally | None, repo: str) -> Payload:
         "by_metric": _split_rows(outcomes.split(kept, "metric"), "metric"),
         "by_repo": _split_rows(outcomes.split(kept, "repo"), "repo"),
         "not_held": [dataclasses.asdict(o) for o in shown.not_held[:NOT_HELD_SHOWN]],
+        "not_held_total": len(shown.not_held),
     }

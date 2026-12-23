@@ -28,7 +28,9 @@ from guardrail_hub.findings import (
     Finding,
     FindingHistory,
     exception_reviews,
+    measured_findings,
     measures,
+    smaller_than_at,
     threshold_of,
 )
 
@@ -72,7 +74,7 @@ HELD_ORDER: tuple[Held, ...] = (
 )
 HELD_MEANS: Mapping[Held, str] = {
     "resolved": "no longer a finding: under its threshold, or gone",
-    "smaller": "still a finding, and smaller than when its task was filed",
+    "smaller": "still a finding, and smaller now than when its task was filed",
     "stands": "still a finding, and it has not grown since the decision",
     "grew": "it rose, or came back, after the decision",
     "lapsed": "accepted, and now over the limit its exception file allows",
@@ -102,12 +104,16 @@ class Measured:
     """One repo as the hub measures it now, as much as judging a decision needs."""
 
     coverage: Coverage
-    # The findings at its tip, by key.
+    # Everything measured at its tip, by key: not a window's findings, which
+    # leave out a dependency older than the window (``measured_findings``).
     rows: Mapping[str, Finding] = field(default_factory=dict)
     # The keys whose exception file allows less than the code now measures.
     lapsed: frozenset[str] = frozenset()
     # The repo's review threshold for a metric (None: it has none).
     threshold: Callable[[str], int | None] = lambda _metric: None
+    # Whether a finding (metric, target) measures less now than at the last
+    # commit made by a moment (``smaller_than_at``).
+    smaller_since: Callable[[str, str, datetime.datetime], bool] = lambda *_: False
 
     @property
     def judged(self) -> bool:
@@ -115,10 +121,8 @@ class Measured:
         return self.coverage.state in ("current", "behind")
 
 
-def measured(
-    history: FindingHistory | None, coverage: Coverage, rows: Iterable[Finding]
-) -> Measured:
-    """``Measured`` for one repo, from its history and the findings at its tip."""
+def measured(history: FindingHistory | None, coverage: Coverage, today: datetime.date) -> Measured:
+    """``Measured`` for one repo, from the whole of the history the hub keeps."""
     if history is None or history.error:
         return Measured(coverage)
     tip: Mapping[str, Any] = history.tip
@@ -127,8 +131,13 @@ def measured(
         for review in exception_reviews(history)
         if review.state == "lapsed"
     )
-    by_key = {row.key: row for row in rows}
-    return Measured(coverage, by_key, lapsed, lambda metric: threshold_of(tip, metric))
+    return Measured(
+        coverage,
+        {row.key: row for row in measured_findings(history, today)},
+        lapsed,
+        lambda metric: threshold_of(tip, metric),
+        lambda metric, target, when: smaller_than_at(history, metric, target, when),
+    )
 
 
 @dataclass(frozen=True)
@@ -227,13 +236,25 @@ _HELD_AS: Mapping[triage.DecisionState, Held] = {
 }
 
 
+def _smaller(finding: Finding, recorded: triage.Recorded, there: Measured) -> bool:
+    """Whether the finding ends smaller than its task found it.
+
+    The value now against the last one measured before the task was filed,
+    not any fall in between: on a busy file a value that rose while the task
+    was open and came part of the way back has not improved. Whether the
+    work landed at all is the other question (``triage.landed``), and any
+    fall answers that.
+    """
+    filed = triage.instant(recorded.filed)
+    return filed is not None and there.smaller_since(finding.metric, finding.target, filed)
+
+
 @dataclass(frozen=True)
 class _Judge:
     """What saying what became of one decision needs from all the others."""
 
     newest: Mapping[str, triage.Recorded]
     shown: frozenset[str]
-    at_tip: frozenset[str]
     now: datetime.datetime | None
     grace: datetime.timedelta
 
@@ -243,16 +264,12 @@ class _Judge:
         if not there.judged:
             return "unknown"
         finding = there.rows.get(key)
-        lapsed = recorded.verdict == ACCEPT and key in there.lapsed
-        if finding is None and key not in self.at_tip:
-            return "resolved"
-        if lapsed:
-            return "lapsed"
         if finding is None:
-            # Measured still and outside the window's findings: nothing moved.
-            return "stands"
+            return "resolved"
+        if recorded.verdict == ACCEPT and key in there.lapsed:
+            return "lapsed"
         state = triage.decision_state(finding, self.newest, self.now, self.shown, self.grace)
-        if state == "stands" and triage.smaller(finding, recorded):
+        if state == "stands" and _smaller(finding, recorded, there):
             return "smaller"
         return _HELD_AS.get(state, "unverified")
 
@@ -266,10 +283,9 @@ def _judge(
     newest = _newest(placed)
     judged = [repo for repo in fleet.values() if repo.judged]
     rows = [row for repo in judged for row in repo.rows.values()]
-    at_tip = frozenset[str]().union(*(repo.coverage.at_tip for repo in judged))
     # A repo the hub cannot judge shows nothing: its findings are not gone.
     seen = {k: r for k, r in newest.items() if fleet[k.partition("|")[0]].judged}
-    return _Judge(newest, triage.landed(rows, seen, at_tip), at_tip, now, grace)
+    return _Judge(newest, triage.landed(rows, seen), now, grace)
 
 
 def tally(
@@ -312,11 +328,13 @@ def tally(
 @dataclass(frozen=True)
 class VerdictCount:
     """The findings that got one verdict: how many, what became of them
-    (``held``) and how far over their threshold they were (``over``)."""
+    (``held``), how far over their threshold they were (``over``) and what
+    their outcomes say of the alert (``alerts``)."""
 
     count: int
     held: Mapping[str, int]
     over: Mapping[str, int]
+    alerts: Mapping[str, int]
 
 
 @dataclass(frozen=True)
@@ -352,6 +370,7 @@ def count(name: str, outcomes: Sequence[Outcome]) -> Split:
             len(given),
             _counted((o.held for o in given), HELD_ORDER),
             _counted((o.band for o in given), BAND_ORDER),
+            _counted((o.alert for o in given), ALERT_ORDER),
         )
     alerts = _counted((o.alert for o in outcomes), ALERT_ORDER)
     return Split(name, len(outcomes), len(outcomes) < MIN_SAMPLE, verdicts, alerts)

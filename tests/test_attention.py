@@ -23,6 +23,7 @@ from tests.conftest import (
     mini_architecture,
 )
 
+from guardrail_hub import web_attention
 from guardrail_hub.config import HubConfig, LithosConfig, MeasureConfig, ServerConfig
 from guardrail_hub.errors import LithosError, LithosRefusal
 from guardrail_hub.findings import ExceptionReview, ExceptionState, Finding
@@ -109,9 +110,10 @@ def _hub(
     measure: bool = True,
     lithos_client: LithosTasks | None = None,
     grace_days: int = LithosConfig.refactor_grace_days,
+    source: str = BRANCHY,
 ) -> Hub:
     repo, _ = make_measurable_repo(tmp_path)
-    files = {"src/mini/core.py": BRANCHY}
+    files = {"src/mini/core.py": source}
     if policy:
         files["docs/architecture.toml"] = mini_architecture(with_store=True) + policy
     commit_files(repo, files, "add a router")
@@ -754,6 +756,45 @@ def test_the_decisions_page_counts_outcomes_per_metric_and_lists_what_did_not_ho
     # The route appeared after that decision: it is listed as one that did not hold.
     assert "state-grew" in page.text and "t-grew-0" in page.text
     assert hub.client.get("/decisions", params={"repo": "nope"}).status_code == 404
+
+
+def test_the_decisions_page_counts_every_decision_that_did_not_hold_and_lists_the_newest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hub = _hub(tmp_path, source=BRANCHY + "\n\n" + BRANCHY.replace("route", "relay"))
+    hub.lithos.decided = {
+        f"mini|function_complexity|mini.core.{name}": Decision(
+            f"t-{name}", name, "decision: leave", f"2000-01-0{day}T00:00:00Z", verdict="leave"
+        )
+        for day, name in enumerate(("route", "relay"), start=1)
+    }
+    monkeypatch.setattr(web_attention, "NOT_HELD_SHOWN", 1)
+
+    page = hub.client.get("/decisions").text
+
+    assert 'Decisions that did not hold <span class="muted">(2)</span>' in page
+    assert "Showing the newest 1 of 2." in page
+    assert "t-relay" in page and "t-route" not in page
+
+
+def test_the_decisions_page_shows_what_each_verdict_s_outcomes_say_of_the_alert(
+    hub: Hub,
+) -> None:
+    hub.lithos.decided = {
+        "mini|function_complexity|mini.core.route": Decision(
+            "t-1",
+            "Route",
+            "decision: leave",
+            "2999-01-01T00:00:00Z",
+            verdict="leave",
+            alert="unhelpful",
+        ),
+    }
+
+    page = hub.client.get("/decisions").text
+
+    assert "Was the alert worth raising" in page
+    assert '<th class="num">unhelpful</th>' in page
 
 
 def test_the_decisions_page_says_so_when_nothing_is_decided(hub: Hub) -> None:

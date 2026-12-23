@@ -595,26 +595,28 @@ class HubTools:
         no value recorded, or a metric with no threshold).
 
         `held` is `resolved` (no longer a finding), `smaller` (still one,
-        smaller than when the task was filed), `stands` (unchanged or not
-        grown), `grew` (rose or came back after the decision), `lapsed`
+        smaller now than when the task was filed), `stands` (unchanged or
+        not grown), `grew` (rose or came back after the decision), `lapsed`
         (accepted, and now over its exception's limit), `not_landed` (a
         refactor the measurements never showed), `unverified` (the hub's
         history starts after the decision), `superseded` (a later task
         decided the finding again) or `unknown` (the repo is not measured).
         `not_held` lists the decisions that grew, lapsed or never landed,
-        newest first. `alerts` counts what the outcomes say of the alert
-        itself (a line `alert: useful | justified | unhelpful`), and
-        `unrecorded` where they do not say.
+        the newest 50 of `not_held_total`. `alerts` counts what the outcomes
+        say of the alert itself (a line `alert: useful | justified |
+        unhelpful`; `unrecorded` where they do not say), under each verdict
+        and for the metric or repo as a whole.
 
         How to read it: where most of a metric's findings end in accept or
         leave, the threshold asks a question whose answer is usually "fine
         as it is". Marginal ones are what the triage floor already keeps
         out of the queue; many `over` ones are a case for a higher
         threshold in that repo; `far_over` ones are large cohesive code,
-        which is what an exception file is for. Refactors that are
-        `resolved` or `smaller` with `useful` alerts are a threshold
-        earning its keep. Many `grew` or `not_landed` are a follow-through
-        problem, not a threshold problem. `small_sample` marks a metric or
+        which is what an exception file is for. Refactors whose alerts are
+        rated `useful` are a threshold earning its keep; accepts and leaves
+        rated `unhelpful` are one that is not (a verdict's `alerts` do not
+        say which of its findings held). Many `grew` or `not_landed` are a
+        follow-through problem, not a threshold problem. `small_sample` marks a metric or
         repo with fewer than 10 decided findings: too few to argue from.
         These counts change nothing by themselves. Report what they
         suggest to the person who owns the repo's policy; never edit a
@@ -623,15 +625,18 @@ class HubTools:
         When Lithos cannot be asked, every count is `null` and
         `lithos.state` says why. `left_out` counts the decided findings the
         hub cannot place (a repo it does not know, a metric it does not
-        measure), over the whole fleet whatever `repo` says. A finding a
-        task lists and cannot decide is not a decision, and not counted.
+        measure), over the whole fleet whatever `repo` says; `complete`
+        and `not_current` are about `repo` alone when one is given. A
+        finding a task lists and cannot decide is not a decision, and not
+        counted.
         """
         name = self._entry(repo).name if repo else ""
         lithos, log = await self._lithos.decision_log()
         fleet = await asyncio.to_thread(measured_fleet, self._store)
         tally = outcomes.tally(log, fleet, grace=lithos.grace) if lithos.state == "ok" else None
+        asked = [m.coverage for repo, m in fleet.items() if name in ("", repo)]
         return {
-            **completeness([measured.coverage for measured in fleet.values()]),
+            **completeness(asked),
             "lithos": lithos.payload(),
             **outcomes_payload(tally, name),
         }

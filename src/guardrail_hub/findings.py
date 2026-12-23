@@ -503,23 +503,57 @@ def _classify(series: tuple[int | None, ...], base: int) -> tuple[Status, int] |
     return "standing", _streak_start(series)
 
 
-def repo_findings(
-    history: FindingHistory, days: int, today: datetime.date, churn: Mapping[str, float]
-) -> list[Finding]:
-    """Every finding at the tip, classified against the window's start."""
-    ctx = _Context(
-        history, _base_index(history, today - datetime.timedelta(days=days)), today, churn
-    )
+def _at_tip(ctx: _Context, old_dependencies: bool) -> list[Finding]:
     found = []
-    for identity, series in history.values.items():
+    for identity, series in ctx.history.values.items():
         classified = _classify(series, ctx.base)
         if classified is None:
             continue
         status, since = classified
-        if status == "standing" and identity[0] == engine().EDGE_METRIC:
+        old = status == "standing" and identity[0] == engine().EDGE_METRIC
+        if old and not old_dependencies:
             continue  # an old dependency is the architecture, not a finding
         found.append(_finding(ctx, identity, status, since))
     return found
+
+
+def repo_findings(
+    history: FindingHistory, days: int, today: datetime.date, churn: Mapping[str, float]
+) -> list[Finding]:
+    """Every finding at the tip, classified against the window's start."""
+    base = _base_index(history, today - datetime.timedelta(days=days))
+    return _at_tip(_Context(history, base, today, churn), old_dependencies=False)
+
+
+def measured_findings(history: FindingHistory, today: datetime.date) -> list[Finding]:
+    """Everything measured at the tip, against the whole history kept.
+
+    For judging what was decided about a finding, which no window bounds: a
+    dependency older than every window is still the one a task decided, and
+    still in the code. A queue or a page shows a window's (``repo_findings``).
+    Unranked: churn is not looked up.
+    """
+    return _at_tip(_Context(history, 0, today, {}), old_dependencies=True)
+
+
+def smaller_than_at(
+    history: FindingHistory, metric: str, target: str, when: datetime.datetime
+) -> bool:
+    """Whether the finding measures less at the tip than at the last commit
+    made at or before ``when``.
+
+    A value that dipped after ``when`` and came back is not smaller. False
+    where there is nothing to compare with: the history kept starts after
+    ``when``, or it was not a finding then or is none now.
+    """
+    series = history.values.get((metric, target))
+    if not series:
+        return False
+    then = [i for i in range(len(series)) if _committed_at(history, i) <= when]
+    if not then:
+        return False
+    before, now = series[then[-1]], series[-1]
+    return before is not None and now is not None and now < before
 
 
 # ── Exceptions that need a decision ────────────────────────────────────

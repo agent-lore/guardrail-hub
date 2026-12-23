@@ -376,17 +376,18 @@ async def _board(store: RepoStore, days: int, repo: str) -> AttentionBoard:
 
 
 def measured_fleet(store: RepoStore) -> dict[str, outcomes.Measured]:
-    """Every repo as judging a recorded decision needs it (``outcomes.tally``)."""
-    rows, covered = store.fleet_findings(None, findings.DEFAULT_WINDOW)
-    by_repo: dict[str, list[Finding]] = {}
-    for row in rows:
-        by_repo.setdefault(row.repo, []).append(row)
-    return {
-        entry.name: outcomes.measured(
-            store.findings_history(entry), cover, by_repo.get(entry.name, ())
-        )
-        for entry, cover in zip(store.entries, covered, strict=True)
-    }
+    """Every repo as judging a recorded decision needs it (``outcomes.tally``).
+
+    From each repo's whole history, not a window's findings: a decision is
+    about its finding however old either is.
+    """
+    today = datetime.date.today()
+    fleet = {}
+    for entry in store.entries:
+        history = store.findings_history(entry)
+        cover = findings.coverage(entry.name, history)
+        fleet[entry.name] = outcomes.measured(history, cover, today)
+    return fleet
 
 
 async def _open_tasks(lithos: LithosTasks | None) -> tuple[dict[str, TaskRef], str]:
@@ -538,8 +539,10 @@ async def decisions_page(request: Request, repo: str = "") -> HTMLResponse:
             "by_metric": outcomes.split(kept, "metric"),
             "by_repo": outcomes.split(kept, "repo"),
             "not_held": shown.not_held[:NOT_HELD_SHOWN],
+            "not_held_total": len(shown.not_held),
             "verdicts": outcomes.VERDICT_ORDER,
             "held_order": outcomes.HELD_ORDER,
+            "alert_order": outcomes.ALERT_ORDER,
             "held_titles": outcomes.HELD_MEANS,
             "not_held_states": outcomes.NOT_HELD,
             "band_order": outcomes.BAND_ORDER,

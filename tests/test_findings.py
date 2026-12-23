@@ -578,3 +578,31 @@ def test_a_malformed_policy_becomes_a_per_repo_error() -> None:
     assert "Invalid threshold" in h.error and h.values == {}
     assert [name for name, _ in board.errors] == ["bad"]
     assert [f.target for f in board.offenders] == ["pkg.b"]  # the other repo is unaffected
+
+
+def test_everything_measured_includes_a_dependency_no_window_shows() -> None:
+    core = ("Web", "Core")
+    h = history((ago(400), measured({}, edges=(core,))), (ago(2), measured({}, edges=(core,))))
+
+    assert repo_findings(h, 180, TODAY, {}) == []
+    (old,) = findings.measured_findings(h, TODAY)
+    assert (old.metric, old.target, old.status) == (engine().EDGE_METRIC, "Web -> Core", "standing")
+
+
+def test_smaller_compares_the_tip_with_the_last_commit_before_a_moment() -> None:
+    h = history(
+        (ago(40), measured({"pkg.a.run": 15})),
+        (ago(30), measured({"pkg.a.run": 22})),
+        (ago(20), measured({"pkg.a.run": 18})),
+    )
+
+    def smaller(days_ago: int) -> bool:
+        when = datetime.datetime.combine(ago(days_ago), datetime.time(12), datetime.UTC)
+        return findings.smaller_than_at(h, "function_complexity", "pkg.a.run", when)
+
+    assert smaller(25)  # 22 then, 18 now
+    assert not smaller(35)  # 15 then
+    assert not smaller(50)  # before the history starts: nothing to compare with
+    assert not findings.smaller_than_at(
+        h, "function_complexity", "pkg.a.gone", datetime.datetime.now(datetime.UTC)
+    )

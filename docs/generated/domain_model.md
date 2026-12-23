@@ -88,6 +88,7 @@ classDiagram
   class Measured {
     +lapsed frozenset[str]
     +threshold Callable[[str], int | None]
+    +smaller_since Callable[[str, str, datetime.datetime], bool]
   }
   class Outcome {
     +repo str
@@ -137,6 +138,7 @@ classDiagram
     +count int
     +held Mapping[str, int]
     +over Mapping[str, int]
+    +alerts Mapping[str, int]
   }
   class ModuleHotspot
   <<Models>> ModuleHotspot

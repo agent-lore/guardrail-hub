@@ -157,7 +157,10 @@ or leave by metric and by repo, with `unreadable` for an outcome whose first
 line names no decision (counted, never dropped). Each is compared with what
 the hub measures now (resolved, smaller, stands, grew, lapsed, not landed,
 unverified, superseded by a later task, or unknown where the repo is not
-measured), and placed by how far over its threshold the task recorded it. An
+measured), and placed by how far over its threshold the task recorded it.
+The comparison is with the whole of the history the hub keeps, never a
+window's findings, and "smaller" is the value now against the last one
+measured before the task was filed, not a dip on the way. An
 outcome line `alert: useful | justified | unhelpful` is counted too. The view
 is evidence for a person's policy decision: a metric whose findings mostly end
 in accept or leave has a threshold worth a look. Nothing reads these counts

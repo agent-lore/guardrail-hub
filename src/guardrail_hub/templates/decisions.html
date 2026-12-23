@@ -63,9 +63,23 @@
 <section class="panel">
   <h2>By metric <span class="muted">({{ total.decided }} findings decided by {{ tasks }} task{{ 's' if tasks != 1 else '' }})</span></h2>
   {{ split_table(by_metric, "Metric", false) }}
-  <p class="muted">Whether the alert was worth raising, where the outcome says
-    (<code>alert: useful | justified | unhelpful</code>):
-    {% for name, n in total.alerts.items() %}{{ name }} <strong>{{ n }}</strong>{{ ", " if not loop.last else "." }}{% endfor %}</p>
+</section>
+
+<section class="panel">
+  <h2>Was the alert worth raising <span class="muted">(where the outcome says: <code>alert: useful | justified | unhelpful</code>)</span></h2>
+  <div class="table-scroll"><table class="data-table">
+    <thead>
+      <tr><th>Decision</th>{% for rating in alert_order %}<th class="num">{{ rating }}</th>{% endfor %}</tr>
+    </thead>
+    <tbody>
+    {% for verdict in verdicts if total.verdicts[verdict].count %}
+      <tr>
+        <td>{{ verdict }} <span class="muted">({{ total.verdicts[verdict].count }})</span></td>
+        {% for rating in alert_order %}<td class="num">{{ count(total.verdicts[verdict].alerts.get(rating, 0)) }}</td>{% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
 </section>
 
 <section class="panel">
@@ -110,10 +124,11 @@
 {% endif %}
 
 <section class="panel">
-  <h2>Decisions that did not hold <span class="muted">({{ not_held | length }})</span></h2>
-  {% if not not_held %}
+  <h2>Decisions that did not hold <span class="muted">({{ not_held_total }})</span></h2>
+  {% if not not_held_total %}
   <p class="muted">No decided finding has grown, passed its exception's limit, or waited past its grace period for a refactor.</p>
   {% else %}
+  {% if not_held_total > not_held | length %}<p class="muted">Showing the newest {{ not_held | length }} of {{ not_held_total }}.</p>{% endif %}
   <div class="table-scroll"><table class="data-table">
     <thead><tr><th>Decided</th><th>Repo</th><th>Finding</th><th>Decision</th><th>Now</th><th>Task</th></tr></thead>
     <tbody>
