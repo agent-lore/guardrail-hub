@@ -59,7 +59,7 @@ FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, the 
 - def `read_form` — A urlencoded form body, bounded while it is read; the last value wins.
 - def `draft` — A task for one finding, as the confirm form pre-fills it; its links keep ``days``.
 - def `register` — Add the Attention routes to ``app``; ``bind_host`` is the hub's own address.
-- def `measured_fleet` — Every repo as judging a recorded decision needs it (``outcomes.tally``).
+- def `measured_fleet` — Every repo as judging the decisions about ``decided`` (finding keys) needs it (``outcomes.tally``).
 - def `attention_page`
 - def `decisions_page` — What was decided about findings, per metric and repo, and whether it held.
 - def `attention_json`

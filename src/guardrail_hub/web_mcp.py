@@ -632,9 +632,9 @@ class HubTools:
         """
         name = self._entry(repo).name if repo else ""
         lithos, log = await self._lithos.decision_log()
-        fleet = await asyncio.to_thread(measured_fleet, self._store)
+        fleet = await asyncio.to_thread(measured_fleet, self._store, [key for key, _ in log])
         tally = outcomes.tally(log, fleet, grace=lithos.grace) if lithos.state == "ok" else None
-        asked = [m.coverage for repo, m in fleet.items() if name in ("", repo)]
+        asked = [m.coverage for known, m in fleet.items() if name in ("", known)]
         return {
             **completeness(asked),
             "lithos": lithos.payload(),

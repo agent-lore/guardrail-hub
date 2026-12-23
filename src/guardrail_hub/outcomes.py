@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import datetime
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -30,7 +30,7 @@ from guardrail_hub.findings import (
     exception_reviews,
     measured_findings,
     measures,
-    smaller_than_at,
+    smaller_since,
     threshold_of,
 )
 
@@ -104,15 +104,16 @@ class Measured:
     """One repo as the hub measures it now, as much as judging a decision needs."""
 
     coverage: Coverage
-    # Everything measured at its tip, by key: not a window's findings, which
-    # leave out a dependency older than the window (``measured_findings``).
+    # Every decided finding still measured at its tip, by key: not a window's
+    # findings, which leave out a dependency older than the window
+    # (``measured_findings``). A decided key that is not here is gone.
     rows: Mapping[str, Finding] = field(default_factory=dict)
     # The keys whose exception file allows less than the code now measures.
     lapsed: frozenset[str] = frozenset()
     # The repo's review threshold for a metric (None: it has none).
     threshold: Callable[[str], int | None] = lambda _metric: None
     # Whether a finding (metric, target) measures less now than at the last
-    # commit made by a moment (``smaller_than_at``).
+    # commit made before a moment (``findings.smaller_since``).
     smaller_since: Callable[[str, str, datetime.datetime], bool] = lambda *_: False
 
     @property
@@ -121,8 +122,17 @@ class Measured:
         return self.coverage.state in ("current", "behind")
 
 
-def measured(history: FindingHistory | None, coverage: Coverage, today: datetime.date) -> Measured:
-    """``Measured`` for one repo, from the whole of the history the hub keeps."""
+def measured(
+    history: FindingHistory | None,
+    coverage: Coverage,
+    today: datetime.date,
+    decided: Collection[tuple[str, str]],
+) -> Measured:
+    """``Measured`` for one repo, from the whole of the history the hub keeps.
+
+    ``decided`` is every (metric, target) a task decided there (``decided_in``):
+    only those are looked up, so a repo's undecided dependencies cost nothing.
+    """
     if history is None or history.error:
         return Measured(coverage)
     tip: Mapping[str, Any] = history.tip
@@ -133,10 +143,10 @@ def measured(history: FindingHistory | None, coverage: Coverage, today: datetime
     )
     return Measured(
         coverage,
-        {row.key: row for row in measured_findings(history, today)},
+        {row.key: row for row in measured_findings(history, today, decided)},
         lapsed,
         lambda metric: threshold_of(tip, metric),
-        lambda metric, target, when: smaller_than_at(history, metric, target, when),
+        smaller_since(history),
     )
 
 
@@ -196,6 +206,15 @@ def _parts(key: str) -> tuple[str, str, str] | None:
     return (repo, metric, target) if repo and metric and target else None
 
 
+def decided_in(keys: Iterable[str]) -> dict[str, set[tuple[str, str]]]:
+    """The (metric, target) of each finding key, by repo; a key that is not
+    ``repo|metric|target`` is left out."""
+    found: dict[str, set[tuple[str, str]]] = {}
+    for repo, metric, target in filter(None, map(_parts, keys)):
+        found.setdefault(repo, set()).add((metric, target))
+    return found
+
+
 def _placed(
     log: Iterable[tuple[str, triage.Recorded]], fleet: Mapping[str, Measured]
 ) -> tuple[list[tuple[str, triage.Recorded]], int]:
@@ -246,7 +265,9 @@ def _smaller(finding: Finding, recorded: triage.Recorded, there: Measured) -> bo
     fall answers that.
     """
     filed = triage.instant(recorded.filed)
-    return filed is not None and there.smaller_since(finding.metric, finding.target, filed)
+    if filed is None or "T" not in recorded.filed:  # a day alone is no baseline
+        return False
+    return there.smaller_since(finding.metric, finding.target, filed)
 
 
 @dataclass(frozen=True)

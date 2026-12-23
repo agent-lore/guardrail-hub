@@ -93,8 +93,9 @@ def test_a_fall_on_the_way_is_not_an_improvement() -> None:
     assert _one(decided, _repo(_finding(fell_at=fell))).held == "stands"
 
 
-def test_a_task_that_does_not_say_when_it_was_filed_claims_no_improvement() -> None:
-    assert _one(_decision(), _repo(_finding(), smaller=True)).held == "stands"
+@pytest.mark.parametrize("filed", ["", "2026-06-10"])  # no moment, or a day alone
+def test_a_task_that_does_not_say_when_it_was_filed_claims_no_improvement(filed: str) -> None:
+    assert _one(_decision(filed=filed), _repo(_finding(), smaller=True)).held == "stands"
 
 
 def test_an_accepted_finding_over_its_exception_s_limit_has_lapsed() -> None:
@@ -235,7 +236,9 @@ def _noon(days_ago: int) -> str:
 def _held(key: str, decision: Recorded, *commits: tuple[int, dict[str, object]]) -> str:
     """What became of ``decision``, in a repo measured at ``commits`` (days ago, metrics)."""
     history = measurements.history(*((ago(days), metrics) for days, metrics in commits))
-    repo = outcomes.measured(history, findings.coverage("repo", history), TODAY)
+    _, metric, target = key.split("|", 2)
+    cover = findings.coverage("repo", history)
+    repo = outcomes.measured(history, cover, TODAY, {(metric, target)})
     (outcome,) = tally([(key, decision)], {"repo": repo}, TODAY_NOON).outcomes
     return outcome.held
 

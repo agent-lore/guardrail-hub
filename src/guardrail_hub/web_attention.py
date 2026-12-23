@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import datetime
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
@@ -375,18 +376,20 @@ async def _board(store: RepoStore, days: int, repo: str) -> AttentionBoard:
     return findings.attention_board(rows, days, datetime.date.today())
 
 
-def measured_fleet(store: RepoStore) -> dict[str, outcomes.Measured]:
-    """Every repo as judging a recorded decision needs it (``outcomes.tally``).
+def measured_fleet(store: RepoStore, decided: Iterable[str]) -> dict[str, outcomes.Measured]:
+    """Every repo as judging the decisions about ``decided`` (finding keys)
+    needs it (``outcomes.tally``).
 
     From each repo's whole history, not a window's findings: a decision is
     about its finding however old either is.
     """
     today = datetime.date.today()
+    wanted = outcomes.decided_in(decided)
     fleet = {}
     for entry in store.entries:
         history = store.findings_history(entry)
         cover = findings.coverage(entry.name, history)
-        fleet[entry.name] = outcomes.measured(history, cover, today)
+        fleet[entry.name] = outcomes.measured(history, cover, today, wanted.get(entry.name, ()))
     return fleet
 
 
@@ -506,7 +509,7 @@ async def _tally(deps: _Deps) -> tuple[outcomes.Tally | None, str]:
         log = await deps.lithos.decision_log()
     except LithosError as exc:
         return None, str(exc)
-    fleet = await asyncio.to_thread(measured_fleet, deps.store)
+    fleet = await asyncio.to_thread(measured_fleet, deps.store, [key for key, _ in log])
     said = [(key, recorded(decision)) for key, decision in log]
     return outcomes.tally(said, fleet, grace=deps.grace), ""
 

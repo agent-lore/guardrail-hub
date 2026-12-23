@@ -14,9 +14,11 @@ cached measurements, and this module never touches git or the cache itself.
 
 from __future__ import annotations
 
+import bisect
 import datetime
+import itertools
 import math
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -503,11 +505,13 @@ def _classify(series: tuple[int | None, ...], base: int) -> tuple[Status, int] |
     return "standing", _streak_start(series)
 
 
-def _at_tip(ctx: _Context, old_dependencies: bool) -> list[Finding]:
+def _at_tip(
+    ctx: _Context, old_dependencies: bool, only: Collection[Identity] | None = None
+) -> list[Finding]:
     found = []
     for identity, series in ctx.history.values.items():
         classified = _classify(series, ctx.base)
-        if classified is None:
+        if classified is None or (only is not None and identity not in only):
             continue
         status, since = classified
         old = status == "standing" and identity[0] == engine().EDGE_METRIC
@@ -525,35 +529,65 @@ def repo_findings(
     return _at_tip(_Context(history, base, today, churn), old_dependencies=False)
 
 
-def measured_findings(history: FindingHistory, today: datetime.date) -> list[Finding]:
-    """Everything measured at the tip, against the whole history kept.
+def measured_findings(
+    history: FindingHistory, today: datetime.date, identities: Collection[Identity]
+) -> list[Finding]:
+    """Those of ``identities`` that are measured at the tip, against the
+    whole history kept.
 
     For judging what was decided about a finding, which no window bounds: a
     dependency older than every window is still the one a task decided, and
     still in the code. A queue or a page shows a window's (``repo_findings``).
-    Unranked: churn is not looked up.
+    Only the ones asked for are built, and unranked: churn is not looked up.
     """
-    return _at_tip(_Context(history, 0, today, {}), old_dependencies=True)
+    return _at_tip(_Context(history, 0, today, {}), old_dependencies=True, only=identities)
 
 
-def smaller_than_at(
-    history: FindingHistory, metric: str, target: str, when: datetime.datetime
-) -> bool:
-    """Whether the finding measures less at the tip than at the last commit
-    made at or before ``when``.
+def _day_only(history: FindingHistory, index: int) -> bool:
+    """Whether all that is known of when commit ``index`` was made is its day."""
+    try:
+        datetime.datetime.fromisoformat(history.times.get(history.commits[index][0], ""))
+    except ValueError:
+        return True
+    return False
 
-    A value that dipped after ``when`` and came back is not smaller. False
-    where there is nothing to compare with: the history kept starts after
-    ``when``, or it was not a finding then or is none now.
+
+def smaller_since(history: FindingHistory) -> Callable[[str, str, datetime.datetime], bool]:
+    """A check of whether a finding (metric, target) measures less at the tip
+    than at the last commit made before a moment.
+
+    A value that dipped after that moment and came back is not smaller. The
+    check answers False wherever it has nothing sure to compare with:
+
+    - the history kept starts after the moment, or it was not a finding then
+      or is none now;
+    - the first commit after the moment is known by its day alone, and that
+      day is the moment's: it may have been made before, and be the baseline.
+
+    Commit times are not always in order (a rebase keeps an old one), so the
+    baseline is the commit before the first one made later, not the last one
+    with an earlier time.
     """
-    series = history.values.get((metric, target))
-    if not series:
-        return False
-    then = [i for i in range(len(series)) if _committed_at(history, i) <= when]
-    if not then:
-        return False
-    before, now = series[then[-1]], series[-1]
-    return before is not None and now is not None and now < before
+    reached: list[datetime.datetime] = []  # the latest time up to each commit, on first use
+
+    def smaller(metric: str, target: str, when: datetime.datetime) -> bool:
+        series = history.values.get((metric, target))
+        if not series:
+            return False
+        if not reached:
+            times = (_committed_at(history, i) for i in range(len(history.commits)))
+            reached.extend(itertools.accumulate(times, max))
+        later = bisect.bisect_right(reached, when)
+        if later == 0:
+            return False
+        day = when.astimezone(datetime.UTC).date()
+        unsure = later < len(series) and _day_only(history, later)
+        if unsure and history.commits[later][1] <= day:
+            return False
+        before, now = series[later - 1], series[-1]
+        return before is not None and now is not None and now < before
+
+    return smaller
 
 
 # ── Exceptions that need a decision ────────────────────────────────────
