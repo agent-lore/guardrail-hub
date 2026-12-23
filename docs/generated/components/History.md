@@ -17,7 +17,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 | `guardrail_hub.coverage_notes` | S | 3 | 5 |
 | `guardrail_hub.findings` | L | 7 | 17 |
 | `guardrail_hub.history` | S | 0 | 9 |
-| `guardrail_hub.hotspots` | S | 0 | 2 |
+| `guardrail_hub.hotspots` | S | 0 | 4 |
 | `guardrail_hub.measure` | M | 0 | 4 |
 | `guardrail_hub.outcomes` | M | 5 | 5 |
 | `guardrail_hub.review` | S | 0 | 7 |
@@ -87,6 +87,8 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 
 ### `guardrail_hub.hotspots`
 - def `decay_weight` — Recency weight: 1.0 for the newest commit, halving every 90 days.
+- def `commit_type` — The conventional type a commit subject opens with, or None.
+- def `convention_of` — How many of the mined commits say what kind of change they are.
 - def `mine_hotspots` — Hotspot rows on ``ref``'s first-parent history, hottest first.
 
 ### `guardrail_hub.measure`

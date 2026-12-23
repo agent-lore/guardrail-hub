@@ -187,6 +187,11 @@ classDiagram
     +policy str
     +note str
   }
+  class CommitConvention {
+    +prefixed int
+    +commits int
+    +partial bool
+  }
   class ComponentRow {
     +name str
     +tier str
@@ -220,6 +225,11 @@ classDiagram
     +role str
     +status DriftStatus
     +detail str
+  }
+  class FixChurn {
+    +churn float
+    +commits int
+    +share float
   }
   class MainlineCommit {
     +sha str
@@ -282,6 +292,8 @@ classDiagram
     +fetch_error str
   }
   DriftReport "1" --> "0..*" FileDrift : files
+  FixChurn "1" --> "1" CommitConvention : convention
+  ModuleHotspot "1" --> "1" FixChurn : fixes
   RepoSnapshot "1" --> "0..*" BudgetStatus : budgets
   RepoSnapshot "1" --> "0..*" ComponentRow : components
   RepoSnapshot "1" --> "1" RepoEntry : entry

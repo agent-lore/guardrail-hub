@@ -18,7 +18,8 @@ Two jobs:
    the canonical analyzer (cached locally, so repos never commit a metrics
    snapshot), and serves metric trends, cross-repo
    comparisons, budget traffic-lights, rendered diagrams, a kit-drift panel,
-   per-repo hotspots (mainline churn x complexity), and a fleet-wide budget
+   per-repo hotspots (mainline churn x complexity, and how much of the churn
+   was fixes), and a fleet-wide budget
    ledger (every ratchet raise/lower, mined from architecture.toml history).
    With Lithos configured, a Decisions page counts what the completed finding
    tasks decided (refactor, accept, policy, leave) per metric and repo, and

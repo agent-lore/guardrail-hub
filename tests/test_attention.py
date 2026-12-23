@@ -151,6 +151,10 @@ def test_page_ranks_the_new_finding_with_its_commit_and_a_task_action(hub: Hub) 
     assert "/attention/task?repo=mini&amp;metric=function_complexity" in page.text
     for days in (7, 30, 90, 180):
         assert f">{days} days<" in page.text
+    # A hotspot's fix commits, marked where the repo's subjects rarely name a kind.
+    hotspots = page.text[page.text.index("Hotspots across the fleet") :].split("</section>")[0]
+    assert "<code>mini.core</code>" in hotspots and "Fix commits" in hotspots
+    assert "commits read in this repo name their kind" in hotspots and ">partial<" in hotspots
 
 
 def test_json_carries_the_same_board(hub: Hub) -> None:

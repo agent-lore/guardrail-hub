@@ -113,12 +113,12 @@
 </section>
 
 <section class="panel">
-  <h2>Hotspots across the fleet <span class="muted">(recent churn × complexity)</span></h2>
+  <h2>Hotspots across the fleet <span class="muted">(recent churn × complexity; fix commits are evidence, not part of the score)</span></h2>
   {% if not board.hotspots %}
   <p class="muted">No churn recorded yet.</p>
   {% else %}
   <div class="table-scroll"><table class="data-table attention-table">
-    <thead><tr><th>Repo</th><th>Module</th><th>Component</th><th class="num">Commits</th><th class="num">Max complexity</th><th class="num">Score</th></tr></thead>
+    <thead><tr><th>Repo</th><th>Module</th><th>Component</th><th class="num">Commits</th><th class="num">Fix commits</th><th class="num">Max complexity</th><th class="num">Score</th></tr></thead>
     <tbody>
     {% for h in board.hotspots %}
       <tr>
@@ -126,6 +126,7 @@
         <td><code>{{ h.hotspot.module }}</code></td>
         <td>{{ h.hotspot.component }}</td>
         <td class="num">{{ h.hotspot.commits }}</td>
+        <td class="num">{{ h.hotspot.fixes.commits }}{% if h.hotspot.fixes.convention.partial %} <span class="muted" title="{{ h.hotspot.fixes.convention.prefixed }} of {{ h.hotspot.fixes.convention.commits }} commits read in this repo name their kind, so its fixes are undercounted">partial</span>{% endif %}</td>
         <td class="num">{{ h.hotspot.max_complexity }}</td>
         <td class="num">{{ '%.2f' | format(h.hotspot.score) }}</td>
       </tr>
