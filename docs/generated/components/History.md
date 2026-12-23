@@ -93,7 +93,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 - def `cache_file` — Where one commit's outcome is cached for the current kit version.
 - def `load` — The cached outcome for ``sha``, or None when it has not been measured.
 - def `measure` — Measure one commit and cache the outcome. Never raises for repo-side problems.
-- def `pending` — How many of the newest ``limit`` mainline commits of ``ref`` have no cached outcome yet: the ones ``backfill`` would measure.
+- def `pending` — How many of the newest ``limit`` mainline commits of ``ref`` no pass has reached yet: no cached outcome, and no note of a failed attempt.
 - def `backfill` — Measure the newest ``limit`` mainline commits of ``ref`` not yet cached.
 
 ### `guardrail_hub.outcomes`

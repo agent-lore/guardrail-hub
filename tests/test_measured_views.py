@@ -23,7 +23,7 @@ from tests.conftest import (
     mini_architecture,
 )
 
-from guardrail_hub import gitio, measure, repo_scan, review
+from guardrail_hub import gitio, kit, measure, repo_scan, review
 from guardrail_hub.cli import main
 from guardrail_hub.config import HubConfig, MeasureConfig, ServerConfig
 from guardrail_hub.history import series as history_series
@@ -445,9 +445,10 @@ def test_backfill_requested_during_a_pass_is_coalesced_into_one_more_round(
     store.backfill()
 
     assert nested == [0, 0, 0]  # none of them waited or ran its own pass
-    # The running pass went round once more, not three times. A pass asks for
-    # each repo's commits three times over: the newest, the recent, then all.
-    assert len(rounds) == 2 * 3
+    # The running pass gave way after the repo it was in, then went round once
+    # more, not three times. A whole pass asks for each repo's commits three
+    # times over: the newest, the recent, then all.
+    assert len(rounds) == 1 + 3
 
 
 def test_scan_reports_a_failed_head_measurement_as_a_badge(tmp_path: Path) -> None:
@@ -608,12 +609,108 @@ def test_a_pass_measures_every_repo_s_newest_commit_before_any_repo_s_history(
     assert main([*cli, "--new"]) == 0
 
 
-def test_a_forced_pass_measures_each_commit_once(tmp_path: Path) -> None:
+@pytest.mark.parametrize("cached", [0, 1, 3])
+def test_a_forced_pass_measures_each_commit_once_whatever_is_cached(
+    tmp_path: Path, cached: int
+) -> None:
     repo, shas = make_measurable_repo(tmp_path)
-    store = RepoStore(_config(repo, tmp_path / "cache"))
-    store.backfill()
+    config = _config(repo, tmp_path / "cache")
+    for sha in shas[len(shas) - cached :]:  # the newest ones, as a pass leaves them
+        measure.measure(config.measure.dir, config.repos[0], sha)
     again: list[str] = []
 
-    assert store.backfill(force=True, on_result=lambda _repo, sha, _outcome: again.append(sha)) == 3
+    count = RepoStore(config).backfill(
+        force=True, on_result=lambda _repo, sha, _outcome: again.append(sha)
+    )
 
-    assert sorted(again) == sorted(shas)
+    # The rounds of a pass overlap (the newest, the recent, then all): none repeats another.
+    assert (count, sorted(again)) == (3, sorted(shas))
+
+
+# An analyzer that dies on any tree from before the project had its store
+# module (a failure of the machine, as the hub reads it: tried again, never
+# cached), and is the real one otherwise.
+_DIES_BEFORE_THE_STORE = """
+import pathlib, runpy, sys
+root = pathlib.Path(sys.argv[sys.argv.index("--root") + 1])
+if not (root / "src" / "mini" / "store.py").exists():
+    sys.exit("analyzer ran out of memory")
+runpy.run_path({real!r}, run_name="__main__")
+"""
+
+
+def test_a_commit_that_cannot_be_measured_is_tried_each_pass_and_holds_nothing_provisional(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, (_, adopted, grown) = make_measurable_repo(tmp_path)
+    config = _config(repo, tmp_path / "cache")
+    cache, entry = config.measure.dir, config.repos[0]
+    config_file = tmp_path / "config.toml"
+    config_file.write_text(
+        f'[[repos]]\nname = "mini"\npath = "{repo}"\n[measure]\ndir = "{cache}"\n',
+        encoding="utf-8",
+    )
+    new_findings = ["findings", "--config", str(config_file), "--new"]
+    real_kit = kit.kit_root()
+    broken = tmp_path / "kit" / "scripts" / "measure.py"
+    broken.parent.mkdir(parents=True)
+    script = _DIES_BEFORE_THE_STORE.format(real=str(real_kit / "scripts" / "measure.py"))
+    broken.write_text(script, encoding="utf-8")
+    monkeypatch.setattr(measure, "kit_root", lambda: tmp_path / "kit")
+    tried: list[tuple[str, str]] = []
+
+    def note(_repo: str, sha: str, outcome: str) -> None:
+        tried.append((sha, outcome))
+
+    measure.measure(cache, entry, grown)
+    store = RepoStore(config)
+    assert store.findings_coverage(entry).pending == 2  # no pass has been through yet
+    assert main(new_findings) == 3
+
+    assert store.backfill(on_result=note) == 2
+
+    # Tried once, though all three rounds of the pass cover it, and not cached as a verdict.
+    assert [t for t in tried if t[0] == adopted] == [(adopted, "analyzer ran out of memory")]
+    assert measure.load(cache, entry, adopted) is None
+    # The pass has been everywhere, so nothing is still to come: here, and in
+    # a process that never ran a pass (the findings command).
+    covered = store.findings_coverage(entry)
+    assert (covered.state, covered.pending, covered.provisional()) == ("current", 0, "")
+    assert main(new_findings) == 0
+    # Every later pass tries it again...
+    assert store.backfill(on_result=note) == 1
+    assert tried[-1] == (adopted, "analyzer ran out of memory")
+    # ...and the day it works, it is an ordinary measured commit.
+    monkeypatch.setattr(measure, "kit_root", lambda: real_kit)
+    assert store.backfill(on_result=note) == 1
+    assert tried[-1] == (adopted, "measured")
+    files = measure.cache_file(cache, entry, adopted).parent.iterdir()
+    assert {path.name.split(".", 1)[1] for path in files} == {"json.gz"}
+
+
+def test_a_refresh_during_a_pass_has_its_new_commit_measured_before_more_history(
+    tmp_path: Path,
+) -> None:
+    config, shas = _fleet(tmp_path)
+    first = config.repos[0]
+    store = RepoStore(config)
+    landed: list[tuple[str, str]] = []
+
+    def fetch_during_the_second(repo: str, sha: str, _outcome: str) -> None:
+        landed.append((repo, sha))
+        if len(landed) == 2:  # the pass is in b: a refresh brings a its next commit
+            commit_files(first.path, {"src/mini/more.py": "MORE = 1\n"}, "more")
+            assert store.backfill() == 0
+
+    count = store.backfill(on_result=fetch_during_the_second)
+
+    newest = git(first.path, "rev-parse", "HEAD").strip()
+    # The pass gave way after the repo it was in and began again at the newest
+    # commits. Had it not, c's newest and then a's history would come first.
+    assert landed[:4] == [
+        ("a", shas["a"][-1]),
+        ("b", shas["b"][-1]),
+        ("a", newest),
+        ("c", shas["c"][-1]),
+    ]
+    assert count == 10 and len(set(landed)) == 10  # everything, each commit once

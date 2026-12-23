@@ -103,7 +103,10 @@ leaves the fleet `current` within minutes. Until a repo's history is measured
 its tip findings are right and its window statuses are not: a finding older
 than the oldest commit measured so far reads as standing, and every answer
 names such repos as `provisional` with the count still to measure
-(`coverage.history_pending`). `guardrail-hub measure` runs the pass
+(`coverage.history_pending`). A commit the hub cannot measure for a reason
+outside the commit (the analyzer times out on it) is tried again by every
+pass and is not counted there: the count is what no pass has reached.
+`guardrail-hub measure` runs the pass
 in the foreground (`--pre-adoption` also measures commits from before the kit,
 using today's `architecture.toml` for the component split only — its policy
 and recorded outcomes are never attributed to the older commit, and views name
