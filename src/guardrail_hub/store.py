@@ -446,12 +446,13 @@ class RepoStore:
         """
         return coverage_notes.for_files(entry, measured, paths)
 
-    def tests_published(self, entry: RepoEntry) -> coverage_notes.Published:
-        """Whether the repo publishes test coverage, as of the commit its
-        findings describe (its tip where nothing is measured). Not cached,
-        for the reason ``tests_coverage`` gives."""
+    def tests_published(self, entry: RepoEntry, measured: str) -> coverage_notes.Published:
+        """Whether the repo publishes test coverage, as of ``measured``: the
+        commit the caller's findings describe, so one answer is about one
+        commit ("": nothing is measured, and the tip is asked about). Not
+        cached, for the reason ``tests_coverage`` gives."""
         try:
-            at = self.findings_coverage(entry).measured or _tip(entry)
+            at = measured or _tip(entry)
         except RepoAccessError as exc:
             return coverage_notes.Published("invalid", error=str(exc))
         return coverage_notes.published(entry, at)

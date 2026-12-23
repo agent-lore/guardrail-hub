@@ -159,8 +159,10 @@ PublishedState = Literal["published", "missing", "invalid"]
 class Published:
     """Whether a repo's CI publishes test coverage, as of one commit.
 
-    ``missing``: no note on the last ``LOOKBACK`` mainline commits, which is
-    what a repo that never opted in looks like. No totals are kept: a
+    ``missing``: this copy of the repo holds no note on the last ``LOOKBACK``
+    mainline commits. A repo that never opted in looks like that, and so
+    does one whose notes were never fetched here: a plain clone or fetch
+    skips them, and only a hub-managed clone asks for them. No totals are kept: a
     repo-wide figure would be a number to aim at, and a refactor needs the
     figures of the code it touches.
     """
@@ -186,8 +188,9 @@ def published(entry: RepoEntry, at: str) -> Published:
         return Published("invalid", error=str(exc))
     if report is None:
         return Published("missing")
-    if report.error:
-        return Published("invalid", report.commit, report.behind, error=report.error)
+    if report.error or not report.files:
+        why = report.error or "the note reports no file"
+        return Published("invalid", report.commit, report.behind, error=why)
     return Published(
         "published", report.commit, report.behind, report.tool, report.tests, len(report.files)
     )

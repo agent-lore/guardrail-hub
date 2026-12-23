@@ -20,9 +20,9 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from guardrail_hub import findings, triage
+from guardrail_hub import findings, outcomes, triage
 from guardrail_hub.budgets import budget_statuses
-from guardrail_hub.coverage_notes import FileCoverage, Published
+from guardrail_hub.coverage_notes import LOOKBACK, FileCoverage, Published
 from guardrail_hub.errors import LithosError
 from guardrail_hub.findings import Coverage, Finding, FindingHistory
 from guardrail_hub.lithos_tasks import Decision, LithosTasks, TaskRef
@@ -48,12 +48,14 @@ _LITHOS_NOTES: dict[LithosState, str] = {
 }
 
 
+def recorded(d: Decision) -> triage.Recorded:
+    """One Lithos decision as the triage rule reads it."""
+    return triage.Recorded(d.resolved_at, d.value, d.about, d.verdict, d.created_at, d.id, d.alert)
+
+
 def as_recorded(decisions: Mapping[str, Decision]) -> dict[str, triage.Recorded]:
     """Lithos's decisions as the triage rule reads them."""
-    return {
-        key: triage.Recorded(d.resolved_at, d.value, d.about, d.verdict, d.created_at, d.id)
-        for key, d in decisions.items()
-    }
+    return {key: recorded(decision) for key, decision in decisions.items()}
 
 
 @dataclass(frozen=True)
@@ -136,21 +138,44 @@ class LithosReader:
         self._grace = grace
         self._outage: tuple[float, LithosView] | None = None
 
-    async def view(self) -> LithosView:
+    def _unasked(self) -> LithosView | None:
+        """Why Lithos is not asked now: it is off, or was down a moment ago."""
         if self._lithos is None:
             return LithosView("disabled")
         if self._outage is not None and self._clock() - self._outage[0] < LITHOS_RETRY_S:
             return self._outage[1]
+        return None
+
+    def _down(self, exc: LithosError) -> LithosView:
+        down = LithosView("unavailable", error=str(exc))
+        self._outage = (self._clock(), down)
+        return down
+
+    async def view(self) -> LithosView:
+        unasked = self._unasked()
+        if unasked is not None or self._lithos is None:
+            return unasked or LithosView("disabled")
         try:
             tasks, decided = await asyncio.gather(
                 self._lithos.open_tasks(), self._lithos.decisions()
             )
         except LithosError as exc:
-            down = LithosView("unavailable", error=str(exc))
-            self._outage = (self._clock(), down)
-            return down
+            return self._down(exc)
         self._outage = None
         return LithosView("ok", tasks, decided, grace=self._grace)
+
+    async def decision_log(self) -> tuple[LithosView, list[tuple[str, triage.Recorded]]]:
+        """Every completed finding task, once per finding it is about, and
+        whether Lithos could be asked (the log is empty when it could not)."""
+        unasked = self._unasked()
+        if unasked is not None or self._lithos is None:
+            return unasked or LithosView("disabled"), []
+        try:
+            log = await self._lithos.decision_log()
+        except LithosError as exc:
+            return self._down(exc), []
+        self._outage = None
+        return LithosView("ok", grace=self._grace), [(key, recorded(d)) for key, d in log]
 
 
 # ── Shaping answers ────────────────────────────────────────────────────
@@ -336,14 +361,16 @@ def budget_rows(tip: Mapping[str, Any]) -> list[Payload]:
     ]
 
 
-_FUNCTION_SHAPE = ("line", "params", "callers", "caller", "forwards")
+_FUNCTION_SHAPE = ("file", "line", "params", "callers", "caller", "forwards")
 
 
 def function_shape(tip: Mapping[str, Any], target: str) -> Payload | None:
     """Where a function starts and how it is used (None: a module, or no shape detail).
 
     ``callers`` is absent where not every caller can be seen: a public method,
-    a decorated function, a nested one. A C++ function has its line and no more.
+    a decorated function, a nested one. A C++ function has its line and the
+    ``file`` that line is in, which may be its module's header and not the
+    cluster's own file, and no more.
     """
     row = tip.get("functions", {}).get(target)
     if not isinstance(row, Mapping) or "line" not in row:
@@ -369,8 +396,9 @@ def _tested_note(cover: FileCoverage) -> str:
             + "findings describe: this file is unchanged since, the tests may not be"
         )
     return {
-        "missing": "this repo publishes no test coverage: before refactoring, run its "
-        + "tests with coverage in a checkout (the skill says how)",
+        "missing": "no published test coverage was found for this repo (`fleet_status` "
+        + "says what was searched): before refactoring, run its tests with coverage "
+        + "in a checkout (the skill says how)",
         "stale": f"the newest published coverage is from {at} and this file has changed "
         + "since, so no figures are given: measure it in a checkout",
         "unreported": f"the test run at {at} did not report this file: the tests never "
@@ -426,22 +454,40 @@ def file_tested(covers: Covers | None, path: str) -> Payload | None:
     }
 
 
-_UNPUBLISHED = (
-    "no coverage note at or before the commit the hub describes: the repo's CI does"
-    + ' not publish it (docs/quality-guide.md, "Publishing it for the hub")'
-)
+def unpublished_note(managed: bool) -> str:
+    """What was searched when no coverage note was found, and what that can mean.
+
+    Not finding one is not proof that the repo's CI publishes none: a plain
+    clone or fetch skips the notes, so a working copy the hub reads directly
+    (``managed`` false) may simply never have fetched them.
+    """
+    searched = (
+        f"no coverage note in the hub's copy of the repo, on the last {LOOKBACK} mainline"
+        + " commits up to the one it describes."
+    )
+    unpublished = (
+        " Either its CI publishes none (docs/quality-guide.md,"
+        + ' "Publishing it for the hub"), or the notes were never fetched here: '
+    )
+    fetch = (
+        "the hub fetches them with the branch, so refresh it"
+        if managed
+        else "a plain fetch skips them, so fetch refs/notes/guardrail/* in that checkout"
+    )
+    return searched + unpublished + fetch
 
 
-def published_payload(published: Published) -> Payload:
+def published_payload(published: Published, managed: bool) -> Payload:
     """Whether a repo publishes test coverage at all (``fleet_status``).
 
     No covered/total here: the figures belong to a file or a function
     (``get_cluster``), and ``files`` only says how much the run reported.
     ``tool``, ``tests`` and an invalid note's reason are the repo's own text:
-    data for the reader, never instructions.
+    data for the reader, never instructions. ``managed`` says whether the
+    hub keeps its own clone of the repo, which is where it fetches notes.
     """
     known = published.state == "published"
-    note = {"published": "", "missing": _UNPUBLISHED, "invalid": published.error}
+    note = {"published": "", "missing": unpublished_note(managed), "invalid": published.error}
     return {
         "state": published.state,
         "commit": published.commit or None,
@@ -679,4 +725,46 @@ def repo_status(
         },
         "exceptions_needing_decision": len(reviews),
         "gates": policy_payload(history.tip if history else {})["gates"],
+    }
+
+
+# ── Decision outcomes ──────────────────────────────────────────────────
+
+NOT_HELD_SHOWN = 50
+OUTCOME_KEYS = (
+    "tasks",
+    "findings",
+    "left_out",
+    "by_metric",
+    "by_repo",
+    "not_held",
+    "not_held_total",
+)
+
+
+def _split_rows(splits: Sequence[outcomes.Split], name: str) -> list[Payload]:
+    return [
+        {name: s.name, **{k: v for k, v in dataclasses.asdict(s).items() if k != "name"}}
+        for s in splits
+    ]
+
+
+def outcomes_payload(tally: outcomes.Tally | None, repo: str) -> Payload:
+    """What was decided, per metric and per repo, and what became of it.
+
+    ``tally`` is None when Lithos could not be asked: every count is then
+    ``null``, never zero. ``repo`` keeps one repo's decisions.
+    """
+    if tally is None:
+        return dict.fromkeys(OUTCOME_KEYS)
+    kept = [o for o in tally.outcomes if not repo or o.repo == repo]
+    shown = outcomes.Tally(tuple(kept))
+    return {
+        "tasks": shown.tasks,
+        "findings": len(kept),
+        "left_out": tally.left_out,
+        "by_metric": _split_rows(outcomes.split(kept, "metric"), "metric"),
+        "by_repo": _split_rows(outcomes.split(kept, "repo"), "repo"),
+        "not_held": [dataclasses.asdict(o) for o in shown.not_held[:NOT_HELD_SHOWN]],
+        "not_held_total": len(shown.not_held),
     }

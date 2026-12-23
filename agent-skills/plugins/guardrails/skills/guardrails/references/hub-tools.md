@@ -30,7 +30,7 @@ When `lithos.state` is not `ok`, every `task`, `prior_decision`, `open_tasks` an
 
 One row per repo: `coverage`, `checkout`, `findings` (`open`, `accepted`, `new`, `worsened`, `marginal`), `clusters` (`act`, `watch`, `decided`), `exceptions_needing_decision`, `gates`, `lithos_project`, `test_coverage`. Start here.
 
-`test_coverage` says whether the repo's CI publishes what its tests run, by the newest note at or before the measured commit: `state` is `published` (with the `commit` the tests ran on, `commits_behind`, the `tool`, which `tests` ran where the repo says, and how many `files` the run reported), `missing` (its CI publishes none, so every `get_cluster` there answers `missing`: unknown, never untested) or `invalid` (`note` says why). It carries no covered or total: the figures belong to a file or a function, in `get_cluster`.
+`test_coverage` says whether the repo's CI publishes what its tests run, by the newest note at or before the measured commit: `state` is `published` (with the `commit` the tests ran on, `commits_behind`, the `tool`, which `tests` ran where the repo says, and how many `files` the run reported), `missing` (no note in the hub's copy of the repo on the last 200 mainline commits, so every `get_cluster` there answers `missing`: unknown, never untested) or `invalid` (`note` says why). `missing` is what a repo whose CI publishes none looks like, and equally one whose notes were never fetched into that copy: a plain clone or fetch skips them, and the hub fetches them only for a clone it manages (`checkout.managed`). Before telling anyone a repo needs a CI change, check its remote: `git ls-remote origin 'refs/notes/guardrail/*'`. It carries no covered or total: the figures belong to a file or a function, in `get_cluster`.
 
 ## work_queue(repo="", days=30, limit=20, after="", include_watch=False, include_decided=False)
 
@@ -55,13 +55,13 @@ The evidence for one decision.
 
 - `targets[]`: per function, module or dependency, its `findings[]`. Each finding has `value`, `threshold`, `over` (ratio), `status`, `before` (value at the start of the window), `trend`, `since_sha` and `since_date` (the commit it appeared at or first grew at), `grew_at` (when the value last rose or the finding appeared, UTC; `null` when the history the hub keeps shows neither), `history_from` (the oldest commit that history reaches), `accepted`, `exception_limit`, `exception_reason`, `task`, `prior_decision`, `decision_state`.
 - `module`: `component`, `tier`, `lines`, `sloc`, `functions`, `max_complexity`, `imported_by_other_components`, `imports_from_other_components`. Imports inside the same component are not listed.
-- `targets[].function`: for a function, its `line` in the file, `params`, and `callers` (how many places in the source name it, with `caller` when there is exactly one). `callers` is absent where they cannot all be seen: a public method, a decorated function, a nested one. `forwards: true` marks a function that only passes its arguments on. `null` for a module, and for a commit measured before kit 1.8.0.
+- `targets[].function`: for a function, its `line`, `params`, and `callers` (how many places in the source name it, with `caller` when there is exactly one). `callers` is absent where they cannot all be seen: a public method, a decorated function, a nested one. `forwards: true` marks a function that only passes its arguments on. `line` is a line of `source.path` unless the function has a `file`: a C++ function is written in one file of its module, which may be the header, and `file` is that one. Read it with `get_source(repo, file, source.revision)`; the cluster's id and `source.path` stay the module's first file. `null` for a module, and for a commit measured before kit 1.8.0.
 - `module.shape`: how scattered the module already is. `functions_judged` (those whose every caller can be seen), `single_caller_functions`, `forwarding_functions`, `max_parameters`, `imported_by_modules`. Context for a decision to split further, never a finding: most functions in any codebase have one caller. `null` for a commit measured before kit 1.8.0.
 - `hotspot`: decay-weighted `churn`, `commits`, and a `score` (churn density times complexity). `null` when the hub has no hotspot row for the module.
 - `co_changes[]`: modules in *other* components that change in the same commits, with `strength` (1.0: always together).
 - `exceptions[]`: exceptions on this cluster's targets, with `state`.
 - `policy`: `limits`, `gates`, `policies`, `budgets`.
-- `test_coverage`: what the repo's own test run says about the file, from the coverage its CI attaches to mainline commits. `state` is `measured` (with `file`: `lines` and `branches`, each `covered` and `total`), `missing` (the repo publishes none), `stale` (the file changed since the tests ran at `commit`), `unreported` (that run did not load the file) or `invalid`. `commit` and `tool` say where the figures came from, and `commits_behind` how many mainline commits before the measured one. `tests` is the repo's own word for which tests ran (`null`: it did not say): a run may leave out suites the repo has, so zero covered lines means those tests do not run the code, not that none do. Only `measured` carries figures; every other state means unknown, never untested. `null` for a cluster that is not a file. A module written in several files (a C++ source and its header) lists the others under `other_files`, each with its own `path`, `state`, `file` counts and `note`: a header nothing instantiates in the test build is `unreported`.
+- `test_coverage`: what the repo's own test run says about the file, from the coverage its CI attaches to mainline commits. `state` is `measured` (with `file`: `lines` and `branches`, each `covered` and `total`), `missing` (none found for the repo: see `fleet_status`), `stale` (the file changed since the tests ran at `commit`), `unreported` (that run did not load the file) or `invalid`. `commit` and `tool` say where the figures came from, and `commits_behind` how many mainline commits before the measured one. `tests` is the repo's own word for which tests ran (`null`: it did not say): a run may leave out suites the repo has, so zero covered lines means those tests do not run the code, not that none do. Only `measured` carries figures; every other state means unknown, never untested. `null` for a cluster that is not a file. A module written in several files (a C++ source and its header) lists the others under `other_files`, each with its own `path`, `state`, `file` counts and `note`: a header nothing instantiates in the test build is `unreported`.
 - `targets[].test_coverage`: the same counts for one function, from the same `commit` as the file's and counted in the file the function is written in (for C++ that may be the header), or `null`: a module, a function the run did not report, any state but `measured`, or a name defined more than once in the file (overloads, a property and its setter) that the repo's coverage report does not tell apart by line. When `commits_behind` is not 0 the file is unchanged since but the tests may not be: treat the figure as a lead and measure in a checkout before relying on it.
 - `test_evidence`: the repo-wide branch-coverage or mutation figure a repo may commit (`missing` is the usual answer).
 - `source`: the `path` and `revision` to give `get_source`.
@@ -102,9 +102,44 @@ Every exception at the tip with `state`: `ok`, `lapsed`, `near_limit`, `retired`
 
 `limits` (thresholds), `gates` (`enforce_new`, `enforce_worsened`, `enforce_new_edges`: what blocks a pull request there), `policies`, `seam_modules` (the files the repo declares as one module each, whose shared private names are not counted as reaches; empty for most repos), `budgets[]` (each repo-wide count the repo ratchets, with `limit`, measured `actual`, `policy` and `state`: `ok` or `held` at its count, `slack` when the count fell and the budget should follow it down, `breach`, or `unknown` for a key that is not measured or that the kit removed; `note` then says which keys to delete), and `kit`: the canonical and installed kit versions and `drifted_files`. Drifted kit files are fixed by re-applying the kit, never by editing them. The kit is read from the hub's checkout as it stands, not from the measured commit: `kit.read_from` gives its `branch`, `head` and whether it is `dirty`, and when `managed` is false that is someone's working copy, so drift there may be an unmerged branch.
 
+## decision_outcomes(repo="")
+
+Not a step of triage: what the decisions made so far say about the guardrails themselves. Read it when someone asks whether a threshold is worth having, and when you write up a triage wave.
+
+It counts every finding a completed Lithos task decided, `by_metric` and `by_repo` (one task that decided five findings counts five times; `tasks` is the number of tasks). Each row has `decided`, `small_sample` (fewer than 10 decided findings: too few to argue from), `alerts` (what the outcomes' `alert:` lines say, and `unrecorded`, over all its verdicts), and under `verdicts` one entry each for `refactor`, `accept`, `policy`, `leave` and `unreadable`:
+
+- `count`. `unreadable` is an outcome whose first line names no decision the hub can read: counted, never dropped.
+- `held`: what became of those findings, by what the hub measures now.
+- `over`: how far over its threshold the task recorded the finding: `under` (at or below it, which is what a refactor's corrected record says), `marginal` (within 25%), `over` (up to double), `far_over`, `unrated` (no value recorded, or a metric with no threshold).
+- `alerts`: what the outcomes of that verdict's findings say of the alert. It does not say which of them held: `held` and `alerts` are counted separately.
+
+| `held` | Meaning |
+|---|---|
+| `resolved` | no longer a finding: under its threshold, or gone |
+| `smaller` | still a finding, and smaller now than at the last commit measured before its task was filed. A value that dipped and came back, or rose while the task was open, is not smaller |
+| `stands` | still a finding, and it has not grown since the decision |
+| `grew` | it rose, or came back, after the decision |
+| `lapsed` | accepted, and now over the limit its exception file allows |
+| `not_landed` | a decision to refactor that the measurements never showed (see `decision_state`) |
+| `unverified` | the hub's history starts after the decision, so it cannot tell |
+| `superseded` | a later task decided the same finding again |
+| `unknown` | the repo is not measured, or its policy cannot be applied |
+
+`not_held` lists the decisions that are `grew`, `lapsed` or `not_landed`, newest first, each with its `task`: at most 50, and `not_held_total` says how many there are. A decision is judged against the whole of the history the hub keeps, so a dependency older than every window of the work queue is still judged. A finding a task lists and cannot decide (`inapplicable`) is not counted. `left_out` counts the decided findings the hub cannot place: a repo it does not know, or a metric it does not measure. It counts the whole fleet whatever `repo` is, while `complete` and `not_current` are about `repo` alone when one is given. When Lithos cannot be asked every count is `null`.
+
+Reading it:
+
+- Most of a metric's findings end in `accept` or `leave`: the threshold asks a question whose answer is usually "fine as it is". Look at `over` before concluding anything. `marginal` ones are what the triage floor already keeps out of the queue. Many at `over` are a case for a higher threshold in that repo. `far_over` ones are large cohesive code, which is what an exception file is for, and say nothing against the threshold.
+- `verdicts.refactor.alerts` mostly `useful`: the threshold is earning its keep. `accept` and `leave` mostly `unhelpful`: it is not. Read `held` beside it, without joining the two: the counts cannot say that the refactors rated useful are the ones that held.
+- Many `grew` or `not_landed`: a follow-through problem. Changing the threshold would not fix it.
+- Many `unreadable`: the outcomes are not in the form the skill asks for, and the rest of the counts are weaker for it.
+- `small_sample`: say so and stop. Ten findings in one file decided by one task are one judgment, not ten.
+
+The counts change nothing by themselves, and you do not act on them: report what they suggest to the person who owns the repo's policy. Never edit a threshold, a gate or a budget because of this view.
+
 ## get_source(repo, path, revision="", start=1, limit=400)
 
-Lines of a text file at one commit, at most 1000 a call. Pass `source.path` and `source.revision` from `get_cluster`, on every page, so you read the code its findings describe. `measured` in the answer is the commit the hub describes now: if it differs from `revision`, the hub has moved on, so fetch the cluster again before deciding. With no `revision` you get the measured commit; if `coverage` is `unmeasured`, the default branch. Paths are relative to the project root; anything outside it is refused. Use it to read; make changes in a checkout.
+Lines of a text file at one commit, at most 1000 a call. Pass `source.path` and `source.revision` from `get_cluster`, on every page, so you read the code its findings describe; for a target whose `function` names a `file`, pass that file with the same revision. `measured` in the answer is the commit the hub describes now: if it differs from `revision`, the hub has moved on, so fetch the cluster again before deciding. With no `revision` you get the measured commit; if `coverage` is `unmeasured`, the default branch. Paths are relative to the project root; anything outside it is refused. Use it to read; make changes in a checkout.
 
 ## Errors
 

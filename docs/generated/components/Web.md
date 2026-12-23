@@ -3,7 +3,7 @@
 
 # Web
 
-FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, the Attention page with its Lithos task actions, and the read-only MCP endpoint (/mcp) agents triage findings through.
+FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, the Attention page with its Lithos task actions, the Decisions page, and the read-only MCP endpoint (/mcp) agents triage findings through.
 
 **Tier:** Entrypoints
 
@@ -11,14 +11,15 @@ FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, the 
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
-| `guardrail_hub.mcp_answers` | M | 2 | 25 |
+| `guardrail_hub.mcp_answers` | L | 2 | 28 |
 | `guardrail_hub.web` | M | 0 | 3 |
-| `guardrail_hub.web_attention` | M | 0 | 10 |
+| `guardrail_hub.web_attention` | M | 0 | 12 |
 | `guardrail_hub.web_mcp` | L | 1 | 4 |
 
 ## Public API
 
 ### `guardrail_hub.mcp_answers`
+- def `recorded` — One Lithos decision as the triage rule reads it.
 - def `as_recorded` — Lithos's decisions as the triage rule reads them.
 - class `LithosView` — The open tasks and recorded decisions about findings, or why they are unknown.
 - class `LithosReader` — Asks Lithos what it holds about findings, and backs off after an outage.
@@ -34,6 +35,7 @@ FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, the 
 - def `function_shape` — Where a function starts and how it is used (None: a module, or no shape detail).
 - def `module_files` — The files a module is written in, ``path`` first: one for Python, a source and its headers for C++ (any function of the module lists them).
 - def `file_tested` — What the repo's own test run says about a cluster's file (None: not a file).
+- def `unpublished_note` — What was searched when no coverage note was found, and what that can mean.
 - def `published_payload` — Whether a repo publishes test coverage at all (``fleet_status``).
 - def `function_tested` — How much of one function the tests run (None: a module, or no figures).
 - def `module_shape` — How scattered the module already is (None: the measurement has no shape detail).
@@ -46,6 +48,7 @@ FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, the 
 - def `kit_source` — The checkout a kit comparison read: the hub's clone, or a working copy as it stands.
 - def `checkout_payload` — How fresh the hub's copy of a repo is: findings are current as of this fetch.
 - def `repo_status` — One repo's line in ``fleet_status`` (the tool adds its checkout).
+- def `outcomes_payload` — What was decided, per metric and per repo, and what became of it.
 
 ### `guardrail_hub.web`
 - def `create_app`
@@ -59,7 +62,9 @@ FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, the 
 - def `read_form` — A urlencoded form body, bounded while it is read; the last value wins.
 - def `draft` — A task for one finding, as the confirm form pre-fills it; its links keep ``days``.
 - def `register` — Add the Attention routes to ``app``; ``bind_host`` is the hub's own address.
+- def `measured_fleet` — Every repo as judging the decisions about ``decided`` (finding keys) needs it (``outcomes.tally``).
 - def `attention_page`
+- def `decisions_page` — What was decided about findings, per metric and repo, and whether it held.
 - def `attention_json`
 - def `task_form`
 - def `task_create`

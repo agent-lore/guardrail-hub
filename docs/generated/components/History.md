@@ -3,7 +3,7 @@
 
 # History
 
-The time-series layer: the hub's own per-commit measurements (canonical analyzer, cached), the metric history built from them, plus the hotspot derivation, the budget-change ledger, change-coupling mining, findings over time (when each finding appeared, how it moved, which exceptions need a decision), triage (findings grouped into one decision per file, with a floor under which nothing is queued), and the test coverage a repo's CI publishes as git notes, joined to the measured commit.
+The time-series layer: the hub's own per-commit measurements (canonical analyzer, cached), the metric history built from them, plus the hotspot derivation, the budget-change ledger, change-coupling mining, findings over time (when each finding appeared, how it moved, which exceptions need a decision), triage (findings grouped into one decision per file, with a floor under which nothing is queued), decision outcomes (what the completed finding tasks decided, per metric and repo, and whether each decision held), and the test coverage a repo's CI publishes as git notes, joined to the measured commit.
 
 **Tier:** Core
 
@@ -15,12 +15,13 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 | `guardrail_hub.budget_ledger` | S | 0 | 4 |
 | `guardrail_hub.coupling` | XS | 0 | 1 |
 | `guardrail_hub.coverage_notes` | S | 3 | 5 |
-| `guardrail_hub.findings` | L | 7 | 13 |
+| `guardrail_hub.findings` | L | 7 | 17 |
 | `guardrail_hub.history` | S | 0 | 9 |
 | `guardrail_hub.hotspots` | S | 0 | 2 |
 | `guardrail_hub.measure` | M | 0 | 4 |
+| `guardrail_hub.outcomes` | M | 5 | 5 |
 | `guardrail_hub.review` | S | 0 | 7 |
-| `guardrail_hub.triage` | M | 2 | 7 |
+| `guardrail_hub.triage` | M | 2 | 9 |
 
 ## Public API
 
@@ -57,8 +58,12 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 - def `metric_of` — The metric in a finding's fleet key (``repo|metric|target``); "" when it is not one.
 - def `cycle_members` — The components or modules of a cycle finding's target.
 - def `build_history` — Walk the mainline once (oldest first); None when nothing is measured yet.
+- def `measures` — Whether ``metric`` is one the hub reports findings for (a key from Lithos is untrusted).
+- def `threshold_of` — The repo's review threshold for ``metric``; None where the metric has none, or is not one the kit judges (a key from Lithos is untrusted).
 - def `score` — Rank: how far over, times how busy the code is, times how recent.
 - def `repo_findings` — Every finding at the tip, classified against the window's start.
+- def `measured_findings` — Those of ``identities`` that are measured at the tip, against the whole history kept.
+- def `smaller_since` — A check of whether a finding (metric, target) measures less at the tip than at the last commit made before a moment.
 - def `suggested_limit` — The limit the kit suggests for an exception whose value is ``value``.
 - def `limit_margin` — The room, in percent, a suggested limit leaves above the value (the kit's).
 - def `exception_reviews` — Accepted exceptions that have lapsed, are near their limit, or are stale.
@@ -90,6 +95,18 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 - def `measure` — Measure one commit and cache the outcome. Never raises for repo-side problems.
 - def `backfill` — Measure the newest ``limit`` mainline commits of ``ref`` not yet cached.
 
+### `guardrail_hub.outcomes`
+- class `Measured` — One repo as the hub measures it now, as much as judging a decision needs.
+- def `measured` — ``Measured`` for one repo, from the whole of the history the hub keeps.
+- class `Outcome` — One finding one completed task decided.
+- class `Tally` — Every decided finding the hub can place.
+- def `decided_in` — The (metric, target) of each finding key, by repo; a key that is not ``repo|metric|target`` is left out.
+- def `tally` — Each finding each completed task decided, and what became of it.
+- class `VerdictCount` — The findings that got one verdict: how many, what became of them (``held``), how far over their threshold they were (``over``) and what their outcomes say of the alert (``alerts``).
+- class `Split` — The decided findings of one metric, or of one repo.
+- def `count` — ``outcomes`` counted as one group called ``name``.
+- def `split` — The outcomes counted per metric or per repo, the most decided first.
+
 ### `guardrail_hub.review`
 - def `verify_source`
 - def `read_revision`
@@ -102,6 +119,8 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 ### `guardrail_hub.triage`
 - class `Recorded` — A finding's newest recorded decision, as much as the rule needs.
 - def `marginal` — Standing and barely over: not worth a refactor or an exception on its own.
+- def `instant` — An ISO 8601 stamp as an instant, in UTC where it names no offset (None: it is not one).
+- def `answers` — Whether the recorded decision can be about a finding of ``metric``.
 - def `landed` — The tasks whose work the measurements show.
 - def `decision_state` — Whether the finding's recorded decision still describes the code.
 - def `settled` — A recorded decision about the finding still stands (see ``decision_state``).

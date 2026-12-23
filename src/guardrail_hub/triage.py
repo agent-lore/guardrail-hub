@@ -75,6 +75,8 @@ class Recorded:
     ``verdict`` is what the task says was decided ("" where it does not say),
     and ``filed`` when the task was created: a refactor is looked for from then.
     ``task`` is the task's id: one task can decide several findings in a file.
+    ``alert`` is whether the task says the alert was worth raising ("" where
+    it does not): no rule here reads it, and the count of outcomes does.
     """
 
     at: str
@@ -83,6 +85,7 @@ class Recorded:
     verdict: str = ""
     filed: str = ""
     task: str = ""
+    alert: str = ""
 
 
 _STATUS_ORDER: dict[Status, int] = {"new": 0, "worsened": 1, "standing": 2}
@@ -97,7 +100,8 @@ def marginal(finding: Finding) -> bool:
     )
 
 
-def _instant(stamp: str) -> datetime.datetime | None:
+def instant(stamp: str) -> datetime.datetime | None:
+    """An ISO 8601 stamp as an instant, in UTC where it names no offset (None: it is not one)."""
     try:
         when = datetime.datetime.fromisoformat(stamp)
     except ValueError:
@@ -125,7 +129,7 @@ def _fell_since(finding: Finding, filed: datetime.datetime | None) -> bool:
     return filed is not None and finding.fell_at is not None and finding.fell_at >= filed
 
 
-def _answers(recorded: Recorded, metric: str) -> bool:
+def answers(recorded: Recorded, metric: str) -> bool:
     """Whether the recorded decision can be about a finding of ``metric``."""
     return not recorded.about or one_question(metric, metric_of(recorded.about))
 
@@ -150,11 +154,11 @@ def landed(
     present = {f.key: f for f in findings}
     shown = set()
     for key, recorded in decided.items():
-        if not _answers(recorded, metric_of(key)):
+        if not answers(recorded, metric_of(key)):
             continue
         finding = present.get(key)
         gone = finding is None and key not in at_tip
-        if gone or (finding is not None and _fell_since(finding, _instant(recorded.filed))):
+        if gone or (finding is not None and _fell_since(finding, instant(recorded.filed))):
             shown.add(recorded.task)
     return frozenset(shown - {""})
 
@@ -172,7 +176,7 @@ def _never_landed(
     sight. ``overdue`` is the latest a task can have been completed and be
     past its grace period.
     """
-    done, filed = _instant(recorded.at), _instant(recorded.filed)
+    done, filed = instant(recorded.at), instant(recorded.filed)
     if recorded.verdict != REFACTOR or done is None or filed is None:
         return False
     if done >= overdue or recorded.task in shown:
@@ -226,9 +230,9 @@ def decision_state(
     recorded = decided.get(finding.key)
     if recorded is None:
         return "none"
-    if not _answers(recorded, finding.metric):
+    if not answers(recorded, finding.metric):
         return "inapplicable"
-    state = _measured(finding, _instant(recorded.at))
+    state = _measured(finding, instant(recorded.at))
     if state is None:
         unchanged = recorded.value is not None and finding.value == recorded.value
         state = "stands" if unchanged else "unverified"

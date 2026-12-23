@@ -599,7 +599,9 @@ h1 {
 }
 
 .state-new,
-.state-lapsed {
+.state-lapsed,
+.state-grew,
+.state-not_landed {
   background: #f6dcd6;
   color: var(--breach);
 }
@@ -616,6 +618,10 @@ h1 {
 .state-accepted {
   background: #ece7dc;
   color: var(--muted);
+}
+
+.count-alarm {
+  color: var(--breach);
 }
 
 svg.spark polyline {

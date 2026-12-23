@@ -21,7 +21,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from collections.abc import AsyncIterator, Callable, Iterator, Mapping
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Mapping
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -52,6 +52,14 @@ _VERDICT = re.compile(r"[\s*`_>#-]*decision[\s*`_]*:[\s*`_]*([a-z]+)(?![\w-])", 
 _EMPHASIS = " \t*`_"
 # The format copied without picking one: another of the choices after a separator.
 _CHOICE = re.compile(r"[|/][\s*`_]*(?:" + "|".join(VERDICTS) + r")(?![\w-])", re.IGNORECASE)
+# Whether the alert was worth raising, on a line of its own in the outcome
+# (`alert: useful`): the judgment the skill's pull-request template asks for.
+ALERTS = ("useful", "justified", "unhelpful")
+_ALERT = re.compile(
+    r"[\s*`_>#-]*alert(?:\s+was)?[\s*`_]*:[\s*`_]*(" + "|".join(ALERTS) + r")(?![\w-])",
+    re.IGNORECASE,
+)
+_ALERT_CHOICE = re.compile(r"[|/][\s*`_]*(?:" + "|".join(ALERTS) + r")(?![\w-])", re.IGNORECASE)
 _AGENT_ID_CODES = frozenset({"agent_not_registered", "agent_id_case_mismatch", "invalid_agent_id"})
 
 
@@ -91,6 +99,9 @@ class Decision:
     verdict: str = ""
     # When the task was filed (an ISO timestamp, "" where Lithos gave none).
     created_at: str = ""
+    # Whether the alert was worth raising, in the completer's judgment: one of
+    # ``ALERTS``, or "" where the outcome does not say.
+    alert: str = ""
 
 
 class LithosTasks(Protocol):
@@ -99,6 +110,8 @@ class LithosTasks(Protocol):
     async def open_tasks(self) -> dict[str, TaskRef]: ...
 
     async def decisions(self) -> dict[str, Decision]: ...
+
+    async def decision_log(self) -> list[tuple[str, Decision]]: ...
 
     async def create(self, draft: TaskDraft) -> TaskRef: ...
 
@@ -160,9 +173,9 @@ def _finding_tasks(payload: Mapping[str, Any]) -> Iterator[tuple[str, dict[str, 
             continue
         key = metadata.get(FINDING_KEY)
         if isinstance(key, str) and isinstance(task.get("id"), str) and task["id"]:
-            yield key, task
-            for other in _covered(metadata):
-                yield other, task
+            # Each finding once, however often the task lists it.
+            for about in dict.fromkeys([key, *_covered(metadata)]):
+                yield about, task
 
 
 def _baseline(task: Mapping[str, Any], key: str) -> int | None:
@@ -189,6 +202,21 @@ def verdict(outcome: str) -> str:
     return "" if rest[:1].isalnum() or _CHOICE.match(rest) else found.group(1).lower()
 
 
+def alert(outcome: str) -> str:
+    """Whether the outcome says the alert was worth raising, or "" (free, untrusted text).
+
+    The first line that opens with ``alert:`` (or "Alert was:", as the
+    pull-request template words it) and names exactly one answer.
+    """
+    for line in outcome.splitlines():
+        found = _ALERT.match(line)
+        if found is not None:
+            rest = line[found.end() :]
+            picked = _ALERT_CHOICE.search(rest) is None
+            return found.group(1).lower() if picked else ""
+    return ""
+
+
 def baselines(measured: Mapping[str, int | None]) -> dict[str, dict[str, int]]:
     """The metadata that records what each finding measures now (empty: nothing to record)."""
     values = {key: value for key, value in measured.items() if value is not None}
@@ -203,23 +231,42 @@ def finding_tasks(payload: Mapping[str, Any]) -> dict[str, TaskRef]:
     }
 
 
-def finding_decisions(payload: Mapping[str, Any]) -> dict[str, Decision]:
-    """The newest completed task per finding key."""
-    found: dict[str, Decision] = {}
-    for key, task in _finding_tasks(payload):
-        decision = Decision(
-            id=task["id"],
-            title=str(task.get("title", "")),
-            outcome=str(task.get("outcome") or "")[:MAX_OUTCOME],
-            resolved_at=str(task.get("resolved_at") or ""),
-            value=_baseline(task, key),
-            about=str(task["metadata"].get(FINDING_KEY) or ""),
-            verdict=verdict(str(task.get("outcome") or "")),
-            created_at=str(task.get("created_at") or ""),
+def decision_log(payload: Mapping[str, Any]) -> list[tuple[str, Decision]]:
+    """Every completed task, once per finding key it is about."""
+    return [
+        (
+            key,
+            Decision(
+                id=task["id"],
+                title=str(task.get("title", "")),
+                outcome=str(task.get("outcome") or "")[:MAX_OUTCOME],
+                resolved_at=str(task.get("resolved_at") or ""),
+                value=_baseline(task, key),
+                about=str(task["metadata"].get(FINDING_KEY) or ""),
+                verdict=verdict(str(task.get("outcome") or "")),
+                created_at=str(task.get("created_at") or ""),
+                alert=alert(str(task.get("outcome") or "")),
+            ),
         )
-        if key not in found or decision.resolved_at > found[key].resolved_at:
+        for key, task in _finding_tasks(payload)
+    ]
+
+
+def newest(log: Iterable[tuple[str, Decision]]) -> dict[str, Decision]:
+    """The newest completed task per finding key. Of two completed at the same
+    moment, the one filed later, so the answer does not depend on the order listed."""
+    found: dict[str, Decision] = {}
+    for key, decision in log:
+        held = found.get(key)
+        age = (decision.resolved_at, decision.created_at, decision.id)
+        if held is None or age > (held.resolved_at, held.created_at, held.id):
             found[key] = decision
     return found
+
+
+def finding_decisions(payload: Mapping[str, Any]) -> dict[str, Decision]:
+    """The newest completed task per finding key."""
+    return newest(decision_log(payload))
 
 
 def task_arguments(draft: TaskDraft, agent: str) -> dict[str, Any]:
@@ -338,6 +385,11 @@ class McpLithosTasks:
         """What was decided about each finding: its newest completed task."""
         arguments = {"status": "completed", "tags": [FINDING_TAG]}
         return finding_decisions(await self._call("lithos_task_list", arguments))
+
+    async def decision_log(self) -> list[tuple[str, Decision]]:
+        """Every completed finding task, once per finding it is about."""
+        arguments = {"status": "completed", "tags": [FINDING_TAG]}
+        return decision_log(await self._call("lithos_task_list", arguments))
 
     async def create(self, draft: TaskDraft) -> TaskRef:
         arguments = task_arguments(draft, self._config.agent)

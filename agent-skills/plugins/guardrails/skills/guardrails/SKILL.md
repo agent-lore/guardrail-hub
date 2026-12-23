@@ -63,7 +63,7 @@ Two kinds of cluster are not in the queue. Leave both alone:
 
 If the repo keeps them, read `CONTEXT.md` (its domain vocabulary: name things with it) and `docs/adr/` for the area. An ADR is a decision already made, exactly like `prior_decision`, and it stays in force until someone revises it. Do not propose what it declined as if it were new. If the friction is real (the condition it names has come true, or there is evidence it did not have), say so explicitly: name the ADR, describe the concrete friction, and propose reopening it as its own decision for a person to make.
 
-Then read the code itself, its tests, and `git log -p` for the file. When reading through the hub, pass the cluster's `source.revision` to `get_source` so the code is the code the findings describe. The numbers say where to look, not what to do.
+Then read the code itself, its tests, and `git log -p` for the file. When reading through the hub, pass the cluster's `source.revision` to `get_source` so the code is the code the findings describe. A C++ function may be written in its module's header: where a target's `function` has a `file`, its `line` is in that file, not in `source.path`. The numbers say where to look, not what to do.
 
 ### 4. Decide, and say why
 
@@ -121,10 +121,13 @@ decision: refactor | accept | policy | leave
 why: <the reason, in terms of the code>
 evidence: <pull request or commit>
 revisit: <what would change this decision>
+alert: useful | justified | unhelpful
 """)
 ```
 
 The first line is read by the hub, so write exactly one of the four words after `decision:`. A `refactor` is a promise that the code will change: complete that task after the pull request merges, not when you open it. If none of the findings the task decided has got smaller or gone 14 days after the task was completed (a hub setting, 14 by default), the hub reports the decision as `not_landed` and puts the file back in the queue. Any other first line is taken as it always was: the decision stands until the finding grows.
+
+The `alert:` line is your judgment of the finding itself, with exactly one of the three words: `useful` (it pointed at a real seam or a real problem), `justified` (the code is right as it is and the finding was still a fair question), `unhelpful` (noise: nothing a reader of this code needed to be asked). It is the same answer as "Alert was" in the pull request. The hub counts these per metric (`decision_outcomes`), which is how the people who set the thresholds learn which ones prompt good decisions. Answer honestly, including `unhelpful`.
 
 Afterwards the cluster should be gone from `work_queue`. If it is still there, `undecided_findings` says how many findings your task did not cover and `worst` names the first of them: `get_cluster` shows `decision_state` per finding. `inapplicable` means the task was filed for a finding that asks a different question (a size finding's task covering a private reach, or the reverse): decide that finding in a task of its own. `grew` means the history shows the finding rising, or coming back, after the task was completed. `not_landed` means the task said `decision: refactor`, was completed longer ago than that grace period, and no finding that task decided has got smaller or gone since the task was filed. The hub knows only that the measurements show no reduction or removal: the pull request may be closed, still open, or merged without moving those numbers. Open the task (`prior_decision.id`) and its pull request before deciding again, and do not redo work that is waiting for review or already merged. `unverified` means the hub's history starts after an older decision and the finding no longer measures what that task recorded, so it cannot tell whether the code grew before the decision or after it: read the code and record the decision again.
 
@@ -164,6 +167,7 @@ A repo may also get periodic architecture reviews that look for **deepening** op
 | Has this been decided before? Is there a task? | `get_cluster` or `get_finding`: `prior_decision`, `task` |
 | What blocks a pull request in this repo? | `repo_policy(repo)`: `gates` |
 | Which exceptions need attention? | `list_exceptions(needs_decision=True)` |
+| Are the thresholds prompting good decisions? | `decision_outcomes(repo="")` |
 | What did the measured code look like? | `get_source(repo, path)` |
 | What does my branch change? | `make metrics-diff` in the repo |
 | Will CI block my branch? | `make metrics-diff CHECK=1` in the repo |

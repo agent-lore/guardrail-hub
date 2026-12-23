@@ -16,15 +16,17 @@ import pytest
 from tests.conftest import clone_of, commit_files, git, make_measurable_repo
 
 from guardrail_hub import checkouts, coverage_notes, gitio
-from guardrail_hub.config import CheckoutsConfig
+from guardrail_hub.config import CheckoutsConfig, HubConfig, ServerConfig
 from guardrail_hub.kit import kit_root
 from guardrail_hub.mcp_answers import (
     file_tested,
+    function_shape,
     function_tested,
     module_files,
     published_payload,
 )
 from guardrail_hub.models import RepoEntry
+from guardrail_hub.store import RepoStore
 
 CORE = "src/mini/core.py"
 API = "src/mini/api.py"
@@ -278,6 +280,8 @@ def test_a_cpp_function_is_counted_in_the_file_of_its_module_it_is_written_in(
         "lines": {"covered": 1, "total": 1}
     }
     assert function_tested(tip, "mini.core.mini::Parser::lost()", covers) is None
+    # Its line is a line of the header: the answer says so, or the reader opens the wrong file.
+    assert function_shape(tip, f"mini.core.{size}") == {"file": header, "line": 4}
     assert module is not None and module["state"] == "measured"
     assert module["other_files"] == [
         {
@@ -445,7 +449,7 @@ def test_a_repo_whose_ci_publishes_says_where_the_newest_run_was(repo: Path) -> 
 
     assert (found.state, found.commit, found.behind) == ("published", ran_on, 1)
     assert (found.tool, found.tests, found.files) == ("coverage.py 7.18.0", "pytest tests/unit", 2)
-    assert published_payload(found) == {
+    assert published_payload(found, managed=False) == {
         "state": "published",
         "commit": ran_on,
         "commits_behind": 1,
@@ -459,10 +463,49 @@ def test_a_repo_whose_ci_publishes_says_where_the_newest_run_was(repo: Path) -> 
 def test_a_repo_that_never_opted_in_publishes_nothing(repo: Path) -> None:
     found = coverage_notes.published(_entry(repo), _head(repo))
 
-    shown = published_payload(found)
+    shown = published_payload(found, managed=False)
     assert found == coverage_notes.Published("missing")
     assert (shown["state"], shown["commit"], shown["files"]) == ("missing", None, None)
-    assert "not publish it" in shown["note"]
+    # Not finding a note is not proof that none is published: say what was searched.
+    assert shown["note"].startswith(
+        "no coverage note in the hub's copy of the repo, on the last 200"
+    )
+    assert "a plain fetch skips them, so fetch refs/notes/guardrail/*" in shown["note"]
+    assert "refresh it" in published_payload(found, managed=True)["note"]
+
+
+def test_notes_the_working_copy_never_fetched_are_found_once_it_does(tmp_path: Path) -> None:
+    origin = make_measurable_repo(tmp_path / "origin")[0]
+    _attach(origin, _head(origin), _note())
+    work = clone_of(origin, tmp_path / "work")  # a plain clone brings no notes
+
+    before = coverage_notes.published(_entry(work), _head(origin))
+    git(work, "fetch", "-q", "origin", "refs/notes/guardrail/*:refs/notes/guardrail/*")
+
+    assert before.state == "missing"
+    assert coverage_notes.published(_entry(work), _head(origin)).state == "published"
+
+
+def test_a_note_that_reports_no_file_is_not_a_repo_that_publishes(repo: Path) -> None:
+    _attach(repo, _head(repo), json.dumps({"format": 1, "tool": "another tool", "files": {}}))
+
+    found = coverage_notes.published(_entry(repo), _head(repo))
+
+    assert (found.state, found.error) == ("invalid", "the note reports no file")
+
+
+def test_the_store_answers_for_the_commit_the_caller_s_findings_describe(repo: Path) -> None:
+    first = _head(repo)
+    _attach(repo, first, _note(tests="the first run"))
+    commit_files(repo, {API: "X = 1\n"}, "a newer commit, with a note of its own")
+    _attach(repo, _head(repo), _note(tests="the second run"))
+    store = RepoStore(HubConfig(repos=(_entry(repo),), server=ServerConfig()))
+
+    at_first = store.tests_published(_entry(repo), first)
+    at_tip = store.tests_published(_entry(repo), "")  # nothing measured: the tip
+
+    assert (at_first.commit, at_first.behind, at_first.tests) == (first, 0, "the first run")
+    assert (at_tip.commit, at_tip.tests) == (_head(repo), "the second run")
 
 
 def test_a_note_that_is_not_evidence_is_invalid_and_says_why(repo: Path) -> None:
@@ -475,7 +518,7 @@ def test_a_note_that_is_not_evidence_is_invalid_and_says_why(repo: Path) -> None
         _head(repo),
         "the note is not JSON",
     )
-    assert published_payload(found)["note"] == "the note is not JSON"
+    assert published_payload(found, managed=False)["note"] == "the note is not JSON"
 
 
 def test_a_repo_that_cannot_be_read_is_invalid_not_an_exception(tmp_path: Path) -> None:

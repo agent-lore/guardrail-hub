@@ -82,7 +82,7 @@ State the decision so a reviewer can disagree with it:
 
 Take the numbers from the `make metrics-diff` report. If the report has a **What this change adds** section, quote what it says about your new functions and say, for each helper with one caller, why it stays: that is the question a reviewer will ask. A repo on a kit older than 1.8.0 prints no such section; list the new functions and their callers yourself. For an **accept**, replace the evidence table with the exception's reason and its revisit condition, and say what you considered and rejected.
 
-The "Alert was" line matters: it is how the people running the guardrails learn whether a gate is prompting good decisions or producing noise. Answer it honestly, including "unhelpful".
+The "Alert was" line matters: it is how the people running the guardrails learn whether a gate is prompting good decisions or producing noise. Answer it honestly, including "unhelpful". Give the same answer on the `alert:` line when you complete the finding's task: the hub cannot read pull requests, and counts what the task outcomes say.
 
 ## Pace
 

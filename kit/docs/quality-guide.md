@@ -368,8 +368,8 @@ write:
 ```bash
 cmake -B build/coverage -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="--coverage -O0"
 cmake --build build/coverage && ctest --test-dir build/coverage
-gcovr --root . --filter src/ --lcov .guardrail/coverage.info build/coverage
-python scripts/coverage_evidence.py normalize .guardrail/coverage.info \
+gcovr --root . --filter src/ --lcov build/coverage/coverage.info build/coverage
+python scripts/coverage_evidence.py normalize build/coverage/coverage.info \
     --tool "gcovr <version>" --tests "ctest, host build"
 python scripts/coverage_evidence.py show src/<file>.cpp src/<file>.h
 ```
@@ -380,10 +380,21 @@ the first line the metrics snapshot gives it, and a lambda's lines count
 towards the function it is written in. A tracefile does not say what wrote
 it: name the tool with `--tool`.
 
+A tracefile names files as the build saw them, usually by full path. Run
+`normalize` in the checkout the coverage build ran in: in CI that is the same
+job, and the same container. One made elsewhere names no file of this
+project, and `normalize` refuses it instead of writing evidence that says
+nothing was measured. The file it writes names files from the project root,
+so that one can go anywhere.
+
 Read the figures with the build in mind:
 
 - A function with no instrumented line gets no figures: an inline function
   or a template the test build never used, or code that build compiles out.
+- Two functions written on one line share that line's count, which does not
+  say which of them ran. Neither gets figures unless it has a line of its
+  own. A function that begins on the line another ends cannot be told from
+  one written inside it, and is counted as that.
 - A file the test build does not compile is not in the report, which the hub
   shows as unknown, never as untested.
 - GCC counts the branches it adds for exception handling. gcovr's
