@@ -232,6 +232,8 @@ class FileDrift:
     role: str
     status: DriftStatus
     detail: str = ""
+    # The same in logic, with other comments, docstrings or literal splits: not drift.
+    text_differs: bool = False
 
 
 @dataclass(frozen=True)
@@ -246,3 +248,8 @@ class DriftReport:
     @property
     def clean(self) -> bool:
         return all(f.status in ("same", "extra") for f in self.files)
+
+    @property
+    def written_differently(self) -> tuple[str, ...]:
+        """Kit files the same in logic whose text is not the canonical kit's."""
+        return tuple(f.path for f in self.files if f.text_differs)

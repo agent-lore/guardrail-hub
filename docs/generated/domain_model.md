@@ -220,6 +220,7 @@ classDiagram
     +role str
     +status DriftStatus
     +detail str
+    +text_differs bool
   }
   class MainlineCommit {
     +sha str

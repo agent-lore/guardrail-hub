@@ -37,6 +37,14 @@
   {% else %}
   <p class="muted">All {{ report.files | length }} kit files match the canon.</p>
   {% endif %}
+  {% if report.written_differently %}
+  <p class="muted">
+    {{ report.written_differently | length }} of them match in logic and are written
+    differently (comments, docstrings or where a literal is split). That is not drift:
+    <code>guardrail-hub upgrade --repo {{ report.repo }} --dry-run</code> says which the
+    upgrade would replace.
+  </p>
+  {% endif %}
 </section>
 {% endfor %}
 {% endblock %}
