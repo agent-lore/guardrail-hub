@@ -33,6 +33,7 @@ from mcp.types import ToolAnnotations
 
 from guardrail_hub import __version__, findings, triage
 from guardrail_hub.config import ServerConfig
+from guardrail_hub.coverage_notes import FileCoverage
 from guardrail_hub.drift import compare_repo
 from guardrail_hub.errors import RepoAccessError
 from guardrail_hub.findings import Coverage, Finding, FindingHistory
@@ -56,9 +57,11 @@ from guardrail_hub.mcp_answers import (
     cycle_evidence,
     dependency_evidence,
     exception_rows,
+    file_tested,
     finding_detail,
     finding_row,
     function_shape,
+    function_tested,
     kit_source,
     module_evidence,
     paged,
@@ -332,7 +335,12 @@ class HubTools:
         with one caller, functions that only forward; context, never a
         finding), how often it changes (`hotspot`) and what it changes
         together with (`co_changes`); the repo's thresholds and gates; and
-        whether coverage or mutation evidence exists for the measured commit.
+        `test_coverage`: what the repo's own tests run, from the coverage its
+        CI attached to `commit`. Covered and total lines and branches for the
+        file, and per target for each function, only while `state` is
+        `measured`. `missing`, `stale` (the file changed since) and
+        `unreported` mean unknown, never untested: measure in a checkout
+        first. `test_evidence` is a repo-wide figure a repo may commit.
         `source` names the revision to pass to `get_source`.
 
         Some findings are what a `[budgets]` ratchet counts, and take no
@@ -354,6 +362,7 @@ class HubTools:
             raise _absent(f"no cluster {cluster!r} in {repo!r}", evidence.covered)
         tip = evidence.history.tip
         names = set(found.targets)
+        tested = await self._tested(evidence, found)
         return {
             "repo": repo,
             "cluster": found.id,
@@ -366,6 +375,7 @@ class HubTools:
                 {
                     "target": target,
                     "function": function_shape(tip, target),
+                    "test_coverage": function_tested(tip, target, tested),
                     "findings": [finding_detail(f, lithos) for f in rows],
                 }
                 for target, rows in found.targets.items()
@@ -377,10 +387,19 @@ class HubTools:
             ],
             **await self._surroundings(evidence.entry, found, tip),
             "policy": policy_payload(tip),
+            "test_coverage": file_tested(tested),
             "test_evidence": dict(tip.get("quality") or {}),
             "source": {"path": found.path, "revision": evidence.covered.measured},
             "links": {"repo_page": f"{self._url}repos/{repo}"},
         }
+
+    async def _tested(self, evidence: _Evidence, cluster: Cluster) -> FileCoverage | None:
+        """The published test coverage of a cluster's file (None: it is not a file)."""
+        if cluster.id != cluster.path:
+            return None
+        measured = evidence.covered.measured
+        read = self._store.tests_coverage
+        return await asyncio.to_thread(read, evidence.entry, measured, cluster.path)
 
     async def _surroundings(
         self, entry: RepoEntry, cluster: Cluster, tip: Mapping[str, Any]

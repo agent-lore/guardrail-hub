@@ -3,8 +3,11 @@
   "1a373ad86fe1c6f9",
   "24689edbaeb42395",
   "2e539bf0bd3d7edd",
+  "67431dffa7996b87",
+  "9fbb4d9c51cc9551",
   "a0ecfb814eda00c8",
   "ab2685ed2413634e",
+  "ad348cc7bfde492d",
   "bb17dbc21fa55215",
   "c33bf276bdcfcf52",
   "c4cfa64dd712084d",
@@ -12,6 +15,11 @@
   "cf34e5ba78710ab0",
   "f93c957533b4d7f2",
   "ff4131084aa12463"
+ ],
+ "scripts/coverage_evidence.py": [
+  "4513b4cee13eb0e3",
+  "4c502571ae113e1f",
+  "6ca8bd6176142898"
  ],
  "scripts/measure.py": [
   "83855e9ce9a8de07"
@@ -60,6 +68,7 @@
   "5be02b1be1cac2ac",
   "634a2828b1a32286",
   "7bf4fc9c9a29aaa4",
+  "7f9ba3a778df2602",
   "abb76d87f0fcce65",
   "b35573524569108e",
   "b8b5d463e3716c2c",
@@ -98,7 +107,8 @@
  ],
  "tests/guardrail/_measurement.py": [
   "016d2d83f5117388",
-  "07dbe45fd7254639"
+  "07dbe45fd7254639",
+  "29c7d8d591eeb29f"
  ],
  "tests/guardrail/_metrics_render.py": [
   "3ab0125c36a9fbcd",
@@ -121,6 +131,7 @@
   "b126db9b1928e028",
   "ba41f07dd2fc82d3",
   "cacc80705f5aec4f",
+  "eaeaa406673007f4",
   "eda885014642684e",
   "f073f5a4575e20b6",
   "f9067744667e748f"
@@ -191,6 +202,11 @@
  ],
  "tests/guardrail/test_tool_catalog.py": [
   "a80231840a3a6f90"
+ ],
+ "tests/test_coverage_evidence.py": [
+  "57240f7cbd29b476",
+  "8cc03377fa515b7f",
+  "ddf1e334faa0ac1a"
  ],
  "tests/test_measure.py": [
   "465b9d0490f22415",

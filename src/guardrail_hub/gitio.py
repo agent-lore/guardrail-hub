@@ -22,6 +22,9 @@ _TIMEOUT_S = 30
 _FETCH_TIMEOUT_S = 120
 _OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _CLONE_TIMEOUT_S = 600
+# Where a repo's CI publishes evidence about a commit without committing it:
+# git notes, one ref per kind of evidence and kit instance (see ``coverage_notes``).
+EVIDENCE_NOTES = "refs/notes/guardrail/"
 
 
 def _access_error(repo: Path, args: tuple[str, ...], exc: Exception) -> RepoAccessError:
@@ -152,6 +155,28 @@ def fetch(repo: Path, branch: str, remote: str = "origin") -> None:
         f"+refs/heads/{branch}:refs/remotes/{remote}/{branch}",
         timeout=_FETCH_TIMEOUT_S,
     )
+
+
+def fetch_evidence(repo: Path, remote: str = "origin") -> None:
+    """Make the local evidence notes refs the remote's: fetched, replaced, pruned.
+
+    A wildcard refspec, so a remote that publishes none is not an error, and
+    ``--prune`` so a ref the remote withdrew stops being read here. Only for
+    a clone the hub owns: it discards notes that exist only locally.
+    """
+    refs = f"+{EVIDENCE_NOTES}*:{EVIDENCE_NOTES}*"
+    options = ("--quiet", "--no-tags", "--prune")
+    _git(repo, "fetch", *options, remote, refs, timeout=_FETCH_TIMEOUT_S)
+
+
+def note_blobs(repo: Path, ref: str) -> dict[str, str]:
+    """``{commit id: note blob id}`` for every commit with a note on ``ref``.
+
+    Empty when the ref does not exist: git lists nothing for it.
+    """
+    listing = _git(repo, "notes", "--ref", ref, "list")
+    pairs = (line.split() for line in listing.splitlines())
+    return {pair[1]: pair[0] for pair in pairs if len(pair) == 2}
 
 
 def checkout_reset(repo: Path, branch: str, remote: str = "origin") -> None:
@@ -340,6 +365,13 @@ def blob_bytes(repo: Path, oid: str) -> bytes:
     if not _OBJECT_ID.fullmatch(oid):
         raise RepoAccessError("invalid object id")
     return _git_bytes(repo, "cat-file", "blob", oid)
+
+
+def blob_size(repo: Path, oid: str) -> int:
+    """A blob's size in bytes, known before any of it is read."""
+    if not _OBJECT_ID.fullmatch(oid):
+        raise RepoAccessError("invalid object id")
+    return int(_git(repo, "cat-file", "-s", oid).strip())
 
 
 def tree_files(repo: Path, sha: str, prefix: str) -> list[str]:

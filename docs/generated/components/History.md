@@ -3,7 +3,7 @@
 
 # History
 
-The time-series layer: the hub's own per-commit measurements (canonical analyzer, cached), the metric history built from them, plus the hotspot derivation, the budget-change ledger, change-coupling mining, findings over time (when each finding appeared, how it moved, which exceptions need a decision), and triage (findings grouped into one decision per file, with a floor under which nothing is queued).
+The time-series layer: the hub's own per-commit measurements (canonical analyzer, cached), the metric history built from them, plus the hotspot derivation, the budget-change ledger, change-coupling mining, findings over time (when each finding appeared, how it moved, which exceptions need a decision), triage (findings grouped into one decision per file, with a floor under which nothing is queued), and the test coverage a repo's CI publishes as git notes, joined to the measured commit.
 
 **Tier:** Core
 
@@ -14,6 +14,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 | `guardrail_hub.archmap` | XS | 1 | 1 |
 | `guardrail_hub.budget_ledger` | S | 0 | 4 |
 | `guardrail_hub.coupling` | XS | 0 | 1 |
+| `guardrail_hub.coverage_notes` | S | 2 | 4 |
 | `guardrail_hub.findings` | M | 7 | 13 |
 | `guardrail_hub.history` | S | 0 | 9 |
 | `guardrail_hub.hotspots` | S | 0 | 2 |
@@ -35,6 +36,14 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 
 ### `guardrail_hub.coupling`
 - def `mine_coupling` — Top cross-component co-change pairs on ``ref``'s first-parent history.
+
+### `guardrail_hub.coverage_notes`
+- class `Report` — The newest published coverage at or before a measured commit.
+- class `FileCoverage` — What is known about the tests' coverage of one file at the measured commit.
+- def `notes_ref` — The ref one kit instance's coverage is published on (the kit's naming).
+- def `parse` — A note's content as a report, or one that says why it is not evidence.
+- def `newest` — The newest note on the mainline at or before ``measured`` (None: there is none).
+- def `for_files` — Coverage of each of ``paths`` (relative to the kit instance) at ``measured``.
 
 ### `guardrail_hub.findings`
 - class `FindingHistory` — One repo's findings over its measured mainline commits, oldest first.

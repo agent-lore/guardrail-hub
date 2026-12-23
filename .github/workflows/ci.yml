@@ -73,4 +73,50 @@ jobs:
         with:
           node-version: "22"
 
-      - run: make test
+      # The Python tests run under coverage: evidence for whoever refactors a
+      # function next, never a gate. No step fails on a coverage figure.
+      - run: make coverage
+
+      - run: node --test tests/test_charts.cjs
+
+      - name: Test coverage of the functions this change touched
+        if: github.event_name == 'pull_request'
+        # Context for the reviewer: a note that cannot be read must not fail the run.
+        continue-on-error: true
+        run: |
+          uv run python scripts/coverage_evidence.py compare \
+            --base-rev "${{ github.event.pull_request.base.sha }}" --fetch origin \
+            >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: coverage-evidence
+          path: .guardrail/coverage.json
+          include-hidden-files: true
+          if-no-files-found: error
+
+  # Attaches the counts to the mainline commit as a git note (nothing is
+  # committed to the tree). The only job that may write, and it runs no tests.
+  coverage-note:
+    name: Publish test coverage
+    if: github.event_name == 'push'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+
+      - run: uv sync --locked
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: coverage-evidence
+          path: .guardrail
+
+      - run: uv run python scripts/coverage_evidence.py publish

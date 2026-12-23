@@ -4,18 +4,22 @@
 
 Restructuring a long function you did not write, with tests that may not reach its branches, is the riskiest thing this skill asks of you. The guardrails measure structure; they cannot tell you the behavior held.
 
-1. **Find what exercises the code.** Read the tests that call the function, directly or through its callers.
-2. **Measure coverage of the lines you will move**, if the repo already has a coverage tool configured (look for `pytest-cov` or `coverage` in its dev dependencies). Do not add one without asking.
+1. **Find what exercises the code.** Read the tests that call the function, directly or through its callers. The hub may already know how much they run: `get_cluster` → `test_coverage`, and `test_coverage` on each function target, give covered and total lines and branches while `state` is `measured`. Any other state means unknown, not untested.
+2. **Measure coverage of the lines you will move**, in your checkout, if the hub gave no figures or you want them for the working tree. Only if the repo already has a coverage tool configured (look for `coverage` or `pytest-cov` in its dev dependencies): do not add one without asking. With kit 1.9.6 or newer, and coverage.py 7.6 or newer, the kit keeps the counts per function:
    ```bash
-   uv run pytest --cov=<package> --cov-report=term-missing tests/<relevant tests>
+   uv run coverage run --branch -m pytest tests/<relevant tests>
+   uv run coverage json -o .guardrail/coverage-report.json
+   python scripts/coverage_evidence.py normalize .guardrail/coverage-report.json --out before.json
+   python scripts/coverage_evidence.py show --file before.json src/<package>/<file>.py
    ```
+   A repo may wrap the first three in a target of its own (`make coverage`). Running only the relevant tests understates what the whole suite covers, so say which tests you ran. On an older kit, `uv run pytest --cov=<package> --cov-branch --cov-report=term-missing` gives the uncovered lines of the file.
 3. **If branches you will move are not covered, write characterization tests first**: tests that record what the code does today, including behavior that looks odd. Write them through the interface callers use, not against the lines you are about to move, so they survive the move. Commit them alone and see them pass *before* the refactor.
 4. **Then refactor**, and do not touch those tests in the same commit. A test that had to change is telling you the behavior changed.
 5. **After a merge of shallow modules**, tests that called the merged-away pieces directly no longer have a subject. Replace them with tests at the new interface, see those pass, and only then delete the old ones, in a commit of its own. Do not keep both layers.
 
 If the behavior cannot be pinned (it depends on a live service, hardware or timing you cannot fake), say so and choose **accept** or **leave**. An untested rewrite is worse than a long function.
 
-`test_evidence` in the hub's `get_cluster` says whether coverage or mutation evidence was recorded for the measured commit. `missing` is common and means nobody recorded it, not that the tests are absent.
+Quote the figure from before your first commit in the pull request, and the one after the characterization tests: `python scripts/coverage_evidence.py compare --base before.json` lists the functions whose counts moved, and marks as `not reported` any that the tests no longer load at all: look at those first. A coverage figure says a line ran, not that any test would notice it breaking, so it tells you where tests are missing and never that they are enough.
 
 ## Scope
 

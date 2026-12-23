@@ -11,8 +11,8 @@ In a monorepo the kit lives in a project subdirectory (the hub lists such a repo
 | `docs/architecture.toml` | components, tiers, domain scan, `[review]` thresholds and gates, `[policies]`, `[budgets]` | Components and domain lists when the structure changes. Thresholds, gates and budgets: never to pass a check |
 | `docs/architecture-exceptions/*.toml` | one accepted finding per file | Yes: this is where an "accept" goes (`exceptions.md`) |
 | `docs/generated/` | diagrams, component pages, index, generated from the code | Never by hand. Regenerate and commit |
-| `.guardrail/` | the local metrics snapshot (`metrics.md`, `metrics.json`) | Never committed; it ignores itself |
-| `tests/guardrail/`, `scripts/measure.py`, `scripts/metrics_diff.py`, `scripts/metrics_history.py`, `scripts/quality.py` | the kit itself | Never. A difference from the canonical kit is drift |
+| `.guardrail/` | the local metrics snapshot (`metrics.md`, `metrics.json`) and, where measured, per-function test coverage (`coverage.json`) | Never committed; it ignores itself |
+| `tests/guardrail/`, `scripts/measure.py`, `scripts/metrics_diff.py`, `scripts/metrics_history.py`, `scripts/quality.py`, `scripts/coverage_evidence.py` (kit 1.9.6) | the kit itself | Never. A difference from the canonical kit is drift |
 | `docs/quality-guide.md` | the kit's own guide to policies, exceptions and evidence | Read it for detail this file leaves out |
 
 ## Commands
@@ -35,6 +35,15 @@ python scripts/measure.py --rev <commit> --out base.json   # measure a revision
 python scripts/measure.py --out head.json                  # measure the working tree
 python scripts/metrics_diff.py base.json head.json --check # compare, enforcing the gates
 python scripts/metrics_diff.py base.json head.json --json  # the same review as JSON
+```
+
+Test coverage per function, from a coverage.py JSON report (kit 1.9.6; evidence only, nothing gates on it):
+
+```bash
+python scripts/coverage_evidence.py normalize <report.json>      # keep the counts in .guardrail/coverage.json
+python scripts/coverage_evidence.py show src/<package>/<file>.py  # covered/total lines and branches per function
+python scripts/coverage_evidence.py show --rev origin/main --fetch origin <file>  # what CI published for a commit
+python scripts/coverage_evidence.py compare --base before.json   # the functions whose counts a change moved
 ```
 
 ## What blocks, and what only reports

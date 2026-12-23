@@ -3,7 +3,7 @@
 
 # Gitio
 
-The one git subprocess seam (rev-parse, status, first-parent log, show, clone/fetch).
+The one git subprocess seam (rev-parse, status, first-parent log, show, clone/fetch, notes).
 
 **Tier:** Core
 
@@ -11,7 +11,7 @@ The one git subprocess seam (rev-parse, status, first-parent log, show, clone/fe
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
-| `guardrail_hub.gitio` | M | 0 | 22 |
+| `guardrail_hub.gitio` | M | 0 | 25 |
 
 ## Public API
 
@@ -26,6 +26,8 @@ The one git subprocess seam (rev-parse, status, first-parent log, show, clone/fe
 - def `set_remote_url`
 - def `clone` — Full single-branch clone of ``branch`` into ``dest``.
 - def `fetch` — Fetch one branch with an explicit refspec.
+- def `fetch_evidence` — Make the local evidence notes refs the remote's: fetched, replaced, pruned.
+- def `note_blobs` — ``{commit id: note blob id}`` for every commit with a note on ``ref``.
 - def `checkout_reset` — Hard-repoint the local ``branch`` (and worktree) at the remote-tracking tip.
 - def `first_parent_log` — ``(short sha, YYYY-MM-DD)`` per first-parent commit of ``ref`` touching any path given.
 - def `show_file` — File content at a commit. Raises RepoAccessError when absent at that commit.
@@ -36,6 +38,7 @@ The one git subprocess seam (rev-parse, status, first-parent log, show, clone/fe
 - def `resolve_commit` — Resolve a revision without allowing it to become a git option.
 - def `tree_blobs` — ``(path, blob id)`` for each file listed at ``sha`` under ``paths``.
 - def `blob_bytes` — A blob's raw content by object id (as ``tree_blobs`` reports it).
+- def `blob_size` — A blob's size in bytes, known before any of it is read.
 - def `tree_files`
 - def `file_size`
 

@@ -508,6 +508,7 @@ def _mcp_metrics() -> dict[str, Any]:
 # The kit's own script tests, installed next to a project's tests: tooling,
 # not the project's test suite (mirrored in _measurement's scope record).
 _KIT_TEST_FILES = {
+    "test_coverage_evidence.py",
     "test_measure.py",
     "test_metrics_diff.py",
     "test_metrics_history.py",

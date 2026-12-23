@@ -29,13 +29,13 @@ Cli        = "The guardrail-hub console script: serve, apply, upgrade, drift, me
 Web        = "FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, the Attention page with its Lithos task actions, and the read-only MCP endpoint (/mcp) agents triage findings through."
 Store      = "In-process cache over the scanners, keyed on checkout state (HEAD sha + mtimes)."
 RepoScan   = "Worktree scanner: one registered checkout -> RepoSnapshot with badges, never a crash."
-History    = "The time-series layer: the hub's own per-commit measurements (canonical analyzer, cached), the metric history built from them, plus the hotspot derivation, the budget-change ledger, change-coupling mining, findings over time (when each finding appeared, how it moved, which exceptions need a decision), and triage (findings grouped into one decision per file, with a floor under which nothing is queued)."
+History    = "The time-series layer: the hub's own per-commit measurements (canonical analyzer, cached), the metric history built from them, plus the hotspot derivation, the budget-change ledger, change-coupling mining, findings over time (when each finding appeared, how it moved, which exceptions need a decision), triage (findings grouped into one decision per file, with a floor under which nothing is queued), and the test coverage a repo's CI publishes as git notes, joined to the measured commit."
 Budgets    = "[budgets] declarations vs measured metrics, by the kit's ratchet rule -> ok/held/slack/breach/unknown traffic lights."
 Drift      = "AST-normalized comparison of a repo's kit copy against the canonical kit."
 Installer  = "guardrail-hub apply and upgrade: writes the kit into a repo that has none, and brings an installed kit up to the canonical one (working copy only)."
 Kit        = "Access to the canonical kit: files, manifest roster, version, and its policy engine (the rules the hub shares with each repo's own checks)."
 DocsRender = "Markdown rendering for generated docs: mermaid fences, escape-link rewriting, containment."
-Gitio      = "The one git subprocess seam (rev-parse, status, first-parent log, show, clone/fetch)."
+Gitio      = "The one git subprocess seam (rev-parse, status, first-parent log, show, clone/fetch, notes)."
 Checkouts  = "Hub-managed default-branch clones of registered repos: resolve entry paths, clone, fetch + hard-reset refresh."
 Lithos     = "The one Lithos seam: list the open and the completed finding tasks and create one, over MCP (the hub's only write to an outside service)."
 Config     = "XDG-discovered TOML registry of monitored checkouts + server settings, env-overridable."
@@ -48,7 +48,7 @@ Cli        = ["guardrail_hub.cli", "guardrail_hub.__main__"]
 Web        = ["guardrail_hub.web", "guardrail_hub.web_attention", "guardrail_hub.web_mcp", "guardrail_hub.mcp_answers"]
 Store      = ["guardrail_hub.store"]
 RepoScan   = ["guardrail_hub.repo_scan"]
-History    = ["guardrail_hub.history", "guardrail_hub.measure", "guardrail_hub.hotspots", "guardrail_hub.budget_ledger", "guardrail_hub.coupling", "guardrail_hub.archmap", "guardrail_hub.review", "guardrail_hub.findings", "guardrail_hub.triage"]
+History    = ["guardrail_hub.history", "guardrail_hub.measure", "guardrail_hub.hotspots", "guardrail_hub.budget_ledger", "guardrail_hub.coupling", "guardrail_hub.archmap", "guardrail_hub.review", "guardrail_hub.findings", "guardrail_hub.triage", "guardrail_hub.coverage_notes"]
 Budgets    = ["guardrail_hub.budgets"]
 Drift      = ["guardrail_hub.drift"]
 Installer  = ["guardrail_hub.installer", "guardrail_hub.upgrade"]
@@ -98,6 +98,7 @@ include_modules = [
     "guardrail_hub.models",
     "guardrail_hub.findings",  # Finding, ExceptionReview: what needs a decision, and why
     "guardrail_hub.triage",  # Cluster: the findings one decision covers
+    "guardrail_hub.coverage_notes",  # FileCoverage: what a repo's tests run of one file
 ]
 exclude_modules = [
     "guardrail_hub.config",

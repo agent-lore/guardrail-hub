@@ -35,6 +35,7 @@ dev = [
   "pre-commit>=3.7",
   "import-linter>=2.12",
   "httpx>=0.27",
+  "coverage>=7.18",
 ]
 
 [project.scripts]
@@ -98,6 +99,7 @@ forbidden_modules = [
   "guardrail_hub.measure",
   "guardrail_hub.findings",
   "guardrail_hub.triage",
+  "guardrail_hub.coverage_notes",
   "guardrail_hub.lithos_tasks",
   "guardrail_hub.checkouts",
   "guardrail_hub.store",
@@ -130,6 +132,7 @@ source_modules = [
   "guardrail_hub.measure",
   "guardrail_hub.findings",
   "guardrail_hub.triage",
+  "guardrail_hub.coverage_notes",
   "guardrail_hub.lithos_tasks",
   "guardrail_hub.checkouts",
   "guardrail_hub.store",
@@ -147,6 +150,14 @@ forbidden_modules = [
   "guardrail_hub.cli",
   "guardrail_hub.__main__",
 ]
+
+# Evidence, not a target: `make coverage` keeps per-function counts so that an
+# agent knows whether the tests run a function before it refactors it. Nothing
+# fails on these numbers and no threshold is set here.
+[tool.coverage.run]
+branch = true
+source = ["src/guardrail_hub"]
+relative_files = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
