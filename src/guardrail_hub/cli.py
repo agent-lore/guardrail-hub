@@ -221,10 +221,18 @@ def _cmd_findings(args: argparse.Namespace) -> int:
     return _INCOMPLETE if incomplete else 0
 
 
+# What the JSON says of each repo. The fields are named, so one the hub adds
+# for its own use does not reach whoever archives this output.
+_REPO_FIELDS = ("repo", "state", "measured", "measured_date", "head", "error")
+
+
 def _findings_json(rows: list[Any], covered: list[Any]) -> str:
     document = {
         "complete": all(c.complete for c in covered),
-        "repos": [{**dataclasses.asdict(c), "note": c.describe()} for c in covered],
+        "repos": [
+            {**{name: getattr(c, name) for name in _REPO_FIELDS}, "note": c.describe()}
+            for c in covered
+        ],
         "findings": [dataclasses.asdict(f) for f in rows],
     }
     return json.dumps(document, default=str, indent=2) + "\n"

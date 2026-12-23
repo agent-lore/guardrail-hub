@@ -144,6 +144,9 @@ def test_cli_lists_ranked_findings_as_text_and_json(
     document = json.loads(capsys.readouterr().out)
     assert document["complete"] is True
     assert [(r["repo"], r["state"]) for r in document["repos"]] == [("mini", "current")]
+    # The fields a consumer may rely on, and nothing the hub keeps for itself.
+    public = {"repo", "state", "measured", "measured_date", "head", "error", "note"}
+    assert set(document["repos"][0]) == public
     rows = {row["target"]: row for row in document["findings"]}
     assert set(rows) == {"mini.core.route", "Api -> Store"}
     row = rows["mini.core.route"]
