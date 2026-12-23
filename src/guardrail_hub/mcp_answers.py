@@ -343,7 +343,7 @@ def function_shape(tip: Mapping[str, Any], target: str) -> Payload | None:
     """Where a function starts and how it is used (None: a module, or no shape detail).
 
     ``callers`` is absent where not every caller can be seen: a public method,
-    a decorated function, a nested one.
+    a decorated function, a nested one. A C++ function has its line and no more.
     """
     row = tip.get("functions", {}).get(target)
     if not isinstance(row, Mapping) or "line" not in row:
@@ -379,36 +379,66 @@ def _tested_note(cover: FileCoverage) -> str:
     }[cover.state]
 
 
-def file_tested(cover: FileCoverage | None) -> Payload | None:
+def module_files(tip: Mapping[str, Any], module: str, path: str) -> list[str]:
+    """The files a module is written in, ``path`` first: one for Python, a
+    source and its headers for C++ (any function of the module lists them)."""
+    for row in tip.get("functions", {}).values():
+        if isinstance(row, Mapping) and row.get("module") == module:
+            listed = row.get("paths")
+            others = [p for p in listed if isinstance(p, str)] if isinstance(listed, list) else []
+            return [path, *(p for p in others if p != path)]
+    return [path]
+
+
+Covers = Mapping[str, FileCoverage]
+
+
+def _file_counts(cover: FileCoverage) -> Payload | None:
+    return _run_counts(cover.counts) if cover.state == "measured" else None
+
+
+def file_tested(covers: Covers | None, path: str) -> Payload | None:
     """What the repo's own test run says about a cluster's file (None: not a file).
 
     Counts, never a percentage, and only while the file is as the tests ran
     it: ``state`` says which, and ``commit`` and ``tool`` where they came from.
+    ``covers`` holds every file of the cluster's module: the others (a C++
+    module's header) follow under ``other_files``, each with its own state.
     """
-    if cover is None:
+    cover = None if covers is None else covers.get(path)
+    if covers is None or cover is None:
         return None
+    others = [
+        {"path": other, "state": c.state, "file": _file_counts(c), "note": _tested_note(c)}
+        for other, c in covers.items()
+        if other != path
+    ]
     return {
         "state": cover.state,
         "commit": cover.commit or None,
         "commits_behind": cover.behind if cover.commit else None,
         "tool": cover.tool or None,
-        "file": _run_counts(cover.counts) if cover.state == "measured" else None,
+        "file": _file_counts(cover),
         "note": _tested_note(cover),
+        **({"other_files": others} if others else {}),
     }
 
 
-def function_tested(
-    tip: Mapping[str, Any], target: str, cover: FileCoverage | None
-) -> Payload | None:
+def function_tested(tip: Mapping[str, Any], target: str, covers: Covers | None) -> Payload | None:
     """How much of one function the tests run (None: a module, or no figures).
 
     The kit numbers a name defined more than once in a module (``pick``,
     ``pick#2``); the coverage report tells such definitions apart by the line
-    each starts on, and so does ``FileCoverage.function``.
+    each starts on, and so does ``FileCoverage.function``. A C++ function is
+    looked for in the file it is written in (``file``), which may be the
+    module's header.
     """
     functions = tip.get("functions", {})
     row = functions.get(target)
-    if cover is None or cover.state != "measured" or not isinstance(row, Mapping):
+    if covers is None or not isinstance(row, Mapping):
+        return None
+    cover = covers.get(str(row.get("file") or row.get("path") or ""))
+    if cover is None or cover.state != "measured":
         return None
     module = str(row.get("module") or "")
     name, _, again = target[len(module) + 1 :].partition("#")

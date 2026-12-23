@@ -352,6 +352,36 @@ committed). `show` prints them. Set `relative_files = true` under
 `[tool.coverage.run]`, and name the package in `source` so that a file the
 tests never load is reported with zeroes instead of being left out.
 
+### A C++ project
+
+A project with `language = "cpp"` measures coverage with its compiler, so
+`normalize` takes an lcov tracefile, which gcovr, lcov and llvm-cov can all
+write:
+
+```bash
+cmake -B build/coverage -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="--coverage -O0"
+cmake --build build/coverage && ctest --test-dir build/coverage
+gcovr --root . --filter src/ --lcov .guardrail/coverage.info build/coverage
+python scripts/coverage_evidence.py normalize .guardrail/coverage.info --tool "gcovr <version>"
+python scripts/coverage_evidence.py show src/<file>.cpp src/<file>.h
+```
+
+Only the tracefile's line and branch records are read. Which lines are which
+function comes from the kit's own analyzer, so a function has the name and
+the first line the metrics snapshot gives it, and a lambda's lines count
+towards the function it is written in. A tracefile does not say what wrote
+it: name the tool with `--tool`.
+
+Read the figures with the build in mind:
+
+- A function with no instrumented line gets no figures: an inline function
+  or a template the test build never used, or code that build compiles out.
+- A file the test build does not compile is not in the report, which the hub
+  shows as unknown, never as untested.
+- GCC counts the branches it adds for exception handling. gcovr's
+  `--exclude-throw-branches` leaves them out; say in `--tool` if you use it,
+  because the totals are not comparable with a run that does not.
+
 To see what a change did, keep the counts from before and compare:
 
 ```bash

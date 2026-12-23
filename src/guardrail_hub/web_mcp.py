@@ -65,6 +65,7 @@ from guardrail_hub.mcp_answers import (
     function_tested,
     kit_source,
     module_evidence,
+    module_files,
     paged,
     policy_payload,
     queue_page,
@@ -352,7 +353,8 @@ class HubTools:
         file, and per target for each function, only while `state` is
         `measured`. `missing`, `stale` (the file changed since) and
         `unreported` mean unknown, never untested: measure in a checkout
-        first. `test_evidence` is a repo-wide figure a repo may commit.
+        first. A C++ module's header is under `other_files`, state and all.
+        `test_evidence` is a repo-wide figure a repo may commit.
         `source` names the revision to pass to `get_source`.
 
         Some findings are what a `[budgets]` ratchet counts, and take no
@@ -399,19 +401,22 @@ class HubTools:
             ],
             **await self._surroundings(evidence.entry, found, tip),
             "policy": policy_payload(tip),
-            "test_coverage": file_tested(tested),
+            "test_coverage": file_tested(tested, found.path),
             "test_evidence": dict(tip.get("quality") or {}),
             "source": {"path": found.path, "revision": evidence.covered.measured},
             "links": {"repo_page": f"{self._url}repos/{repo}"},
         }
 
-    async def _tested(self, evidence: _Evidence, cluster: Cluster) -> FileCoverage | None:
-        """The published test coverage of a cluster's file (None: it is not a file)."""
-        if cluster.id != cluster.path:
+    async def _tested(
+        self, evidence: _Evidence, cluster: Cluster
+    ) -> dict[str, FileCoverage] | None:
+        """The published test coverage of each file of a cluster's module
+        (None: the cluster is not a file)."""
+        if cluster.id != cluster.path or evidence.history is None:
             return None
-        measured = evidence.covered.measured
+        files = module_files(evidence.history.tip, cluster.module, cluster.path)
         read = self._store.tests_coverage
-        return await asyncio.to_thread(read, evidence.entry, measured, cluster.path)
+        return await asyncio.to_thread(read, evidence.entry, evidence.covered.measured, files)
 
     async def _surroundings(
         self, entry: RepoEntry, cluster: Cluster, tip: Mapping[str, Any]

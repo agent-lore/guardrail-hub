@@ -18,7 +18,7 @@ from tests.conftest import clone_of, commit_files, git, make_measurable_repo
 from guardrail_hub import checkouts, coverage_notes, gitio
 from guardrail_hub.config import CheckoutsConfig
 from guardrail_hub.kit import kit_root
-from guardrail_hub.mcp_answers import file_tested, function_tested
+from guardrail_hub.mcp_answers import file_tested, function_tested, module_files
 from guardrail_hub.models import RepoEntry
 
 CORE = "src/mini/core.py"
@@ -214,9 +214,11 @@ def test_a_method_s_figures_are_found_by_its_name_within_the_module(repo: Path) 
     _attach(
         repo, _head(repo), _note({CORE: {"lines": [5, 8], "functions": {"Parser.parse": counts}}})
     )
-    tip = {"functions": {"mini.core.Parser.parse": {"module": "mini.core", "line": 9}}}
+    tip = {
+        "functions": {"mini.core.Parser.parse": {"module": "mini.core", "path": CORE, "line": 9}}
+    }
 
-    found = _coverage(repo)
+    found = {CORE: _coverage(repo)}
 
     assert function_tested(tip, "mini.core.Parser.parse", found) == {
         "lines": {"covered": 0, "total": 3},
@@ -226,12 +228,50 @@ def test_a_method_s_figures_are_found_by_its_name_within_the_module(repo: Path) 
     assert function_tested(tip, "mini.core.Parser.parse", None) is None
 
 
+def test_a_cpp_function_is_counted_in_the_file_of_its_module_it_is_written_in(
+    repo: Path,
+) -> None:
+    header, size = "src/mini/core.h", "mini::Parser::size() const"
+    inline = {"lines": [1, 1], "functions": {size: {"line": 4, "lines": [1, 1]}}}
+    _attach(repo, _head(repo), _note({CORE: COUNTS, header: inline}))
+    row = {"module": "mini.core", "path": CORE, "paths": [CORE, header]}
+    tip = {
+        "functions": {
+            f"mini.core.{size}": {**row, "file": header, "line": 4},
+            "mini.core.mini::Parser::lost()": {**row, "file": "src/mini/lost.h", "line": 2},
+        }
+    }
+
+    files = module_files(tip, "mini.core", CORE)
+    covers = coverage_notes.for_files(_entry(repo), _head(repo), files)
+    module = file_tested(covers, CORE)
+
+    assert files == [CORE, header]
+    assert function_tested(tip, f"mini.core.{size}", covers) == {
+        "lines": {"covered": 1, "total": 1}
+    }
+    assert function_tested(tip, "mini.core.mini::Parser::lost()", covers) is None
+    assert module is not None and module["state"] == "measured"
+    assert module["other_files"] == [
+        {
+            "path": header,
+            "state": "measured",
+            "file": {"lines": {"covered": 1, "total": 1}},
+            "note": "",
+        }
+    ]
+    assert module_files({"functions": {}}, "mini.core", CORE) == [CORE]
+    one_file = file_tested({CORE: covers[CORE]}, CORE)
+    assert one_file is not None and "other_files" not in one_file
+
+
 def test_figures_from_an_older_commit_say_how_old_and_stale_ones_are_withheld(repo: Path) -> None:
     tested = _head(repo)
     _attach(repo, tested, _note({CORE: COUNTS, API: COUNTS}))
     commit_files(repo, {CORE: "def double(x: int) -> int:\n    return x + x\n"}, "rewrite")
 
-    older, stale = file_tested(_coverage(repo, API)), file_tested(_coverage(repo))
+    older = file_tested({API: _coverage(repo, API)}, API)
+    stale = file_tested({CORE: _coverage(repo)}, CORE)
 
     assert older is not None and stale is not None
     assert (older["state"], older["commits_behind"]) == ("measured", 1)
@@ -239,9 +279,9 @@ def test_figures_from_an_older_commit_say_how_old_and_stale_ones_are_withheld(re
     assert (stale["state"], stale["file"], stale["commit"]) == ("stale", None, tested)
     assert (
         function_tested(
-            {"functions": {"mini.core.double": {"module": "mini.core"}}},
+            {"functions": {"mini.core.double": {"module": "mini.core", "path": CORE}}},
             "mini.core.double",
-            _coverage(repo),
+            {CORE: _coverage(repo)},
         )
         is None
     )
@@ -264,19 +304,19 @@ REPEATED = {
 }
 TIP = {
     "functions": {
-        "mini.core.pick": {"module": "mini.core", "line": 5},
-        "mini.core.pick#2": {"module": "mini.core", "line": 7},
-        "mini.core.pick#3": {"module": "mini.core", "line": 8},
-        "mini.core.Box.v": {"module": "mini.core", "line": 19},
-        "mini.core.Box.v#2": {"module": "mini.core", "line": 23},
-        "mini.core.once": {"module": "mini.core", "line": 30},
+        "mini.core.pick": {"module": "mini.core", "path": CORE, "line": 5},
+        "mini.core.pick#2": {"module": "mini.core", "path": CORE, "line": 7},
+        "mini.core.pick#3": {"module": "mini.core", "path": CORE, "line": 8},
+        "mini.core.Box.v": {"module": "mini.core", "path": CORE, "line": 19},
+        "mini.core.Box.v#2": {"module": "mini.core", "path": CORE, "line": 23},
+        "mini.core.once": {"module": "mini.core", "path": CORE, "line": 30},
     }
 }
 
 
 def _tested(repo: Path, version: str) -> dict[str, Any]:
     _attach(repo, _head(repo), _note({CORE: {"lines": [5, 8], "functions": REPEATED[version]}}))
-    found = _coverage(repo)
+    found = {CORE: _coverage(repo)}
     return {
         target.removeprefix("mini.core."): function_tested(TIP, target, found)
         for target in TIP["functions"]

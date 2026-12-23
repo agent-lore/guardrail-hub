@@ -4,6 +4,7 @@
   "24689edbaeb42395",
   "2e539bf0bd3d7edd",
   "67431dffa7996b87",
+  "9c977b86bc5b4022",
   "9fbb4d9c51cc9551",
   "a0ecfb814eda00c8",
   "ab2685ed2413634e",
@@ -22,7 +23,8 @@
   "4c502571ae113e1f",
   "6ca8bd6176142898",
   "81509cf2fb1571d9",
-  "bf988ee6da460b73"
+  "bf988ee6da460b73",
+  "c1b6d9b161ce5e8f"
  ],
  "scripts/measure.py": [
   "83855e9ce9a8de07"
@@ -131,6 +133,7 @@
   "283cb53ecd7307bc",
   "2bf6e08b17101b66",
   "60acb64c6cbdb89a",
+  "a7715fa0a6bb0cb7",
   "b126db9b1928e028",
   "ba41f07dd2fc82d3",
   "cacc80705f5aec4f",
@@ -209,6 +212,7 @@
  "tests/test_coverage_evidence.py": [
   "57240f7cbd29b476",
   "8cc03377fa515b7f",
+  "bf77c3a6a01bca7b",
   "ddf1e334faa0ac1a",
   "e2059b9467d045ec",
   "f993466ed465cd48",

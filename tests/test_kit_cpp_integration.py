@@ -121,10 +121,17 @@ def test_metrics_merge_pairs_and_language_sections(cpp_project: Path) -> None:
     assert metrics["seams"]["cross_module_private_refs"] == 0
     assert metrics["seams"]["tests_private_detail"] == []
     # callers are resolved for Python only: no function is judged, none has a
-    # line or a parameter count; who imports a module is language-blind
+    # parameter count; who imports a module is language-blind
     assert metrics["shape"]["functions_judged"] == 0
     assert metrics["shape"]["single_caller_functions"] == 0
-    assert not any("callers" in f or "line" in f for f in metrics["functions"].values())
+    assert not any("callers" in f or "params" in f for f in metrics["functions"].values())
+    # a module is a source and its header: each function says which it is in
+    run = metrics["functions"]["agent.core.engine.Engine::run()"]
+    assert (run["path"], run["paths"]) == (
+        "src/core/engine.cpp",
+        ["src/core/engine.cpp", "src/core/engine.h"],
+    )
+    assert (run["file"], run["line"]) == ("src/core/engine.cpp", 4)
     assert all("importers" in module for module in metrics["modules"].values())
     assert metrics["size"]["components"]["Core"]["modules"] == 1
     # complexity comes from lizard for cpp: Engine::run + main are the only
@@ -134,6 +141,42 @@ def test_metrics_merge_pairs_and_language_sections(cpp_project: Path) -> None:
     assert metrics["complexity"]["components"]["Core"]["max_function"] == (
         "agent.core.engine.Engine::run()"
     )
+
+
+def test_a_tracefile_becomes_coverage_of_the_functions_the_snapshot_names(
+    cpp_project: Path,
+) -> None:
+    # What a C++ test run leaves (gcovr --lcov): lines and how often each ran.
+    tracefile = "SF:src/core/engine.cpp\nDA:4,2\nend_of_record\nSF:src/app/main.cpp\nDA:3,0\nend_of_record\n"
+    (cpp_project / "coverage.info").write_text(tracefile, encoding="utf-8")
+    command = [sys.executable, "scripts/coverage_evidence.py", "normalize", "coverage.info"]
+
+    done = subprocess.run(
+        [*command, "--out", "evidence.json", "--tool", "gcovr 8.9"],
+        cwd=cpp_project,
+        capture_output=True,
+        text=True,
+    )
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    evidence = json.loads((cpp_project / "evidence.json").read_text(encoding="utf-8"))
+    metrics = json.loads((cpp_project / ".guardrail" / "metrics.json").read_text(encoding="utf-8"))
+    assert evidence["tool"] == "gcovr 8.9"
+    assert evidence["files"] == {
+        "src/app/main.cpp": {
+            "lines": [0, 1],
+            "functions": {"main()": {"line": 3, "lines": [0, 1]}},
+        },
+        "src/core/engine.cpp": {
+            "lines": [1, 1],
+            "functions": {"Engine::run()": {"line": 4, "lines": [1, 1]}},
+        },
+    }
+    # The same name and the same first line as the snapshot's: that is the join.
+    for path, entry in evidence["files"].items():
+        for name, counts in entry["functions"].items():
+            (row,) = [f for t, f in metrics["functions"].items() if t.endswith("." + name)]
+            assert (row["file"], row["line"]) == (path, counts["line"])
 
 
 def test_domain_model_artifact_is_omitted_for_cpp(cpp_project: Path) -> None:
