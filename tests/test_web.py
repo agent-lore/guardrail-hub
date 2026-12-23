@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import time
 from pathlib import Path
@@ -67,6 +68,31 @@ def test_repo_detail(client: TestClient) -> None:
     assert "Budgets" in response.text
     assert "cross_component_module_edges" in response.text
     assert "Kit drift" in response.text
+
+
+def test_a_repo_that_publishes_no_test_coverage_says_so(client: TestClient) -> None:
+    assert "no coverage published" in client.get("/").text
+    assert "<strong>Test coverage</strong>:" in client.get("/repos/fixture").text
+    assert "none published at or before" in client.get("/repos/fixture").text
+
+
+def test_a_repo_whose_ci_publishes_test_coverage_shows_where_and_which_tests(
+    client: TestClient, tmp_path: Path
+) -> None:
+    repo = tmp_path / "repo"
+    head = git(repo, "rev-parse", "HEAD").strip()
+    evidence = {"format": 1, "tool": '"><script>x()</script>', "tests": "pytest -m 'not slow'"}
+    note = repo / ".git" / "note.json"
+    note.write_text(json.dumps({**evidence, "files": {"src/a.py": {"lines": [1, 2]}}}))
+    git(repo, "notes", "--ref", "refs/notes/guardrail/coverage", "add", "--file", str(note))
+
+    overview, page = client.get("/").text, client.get("/repos/fixture").text
+
+    assert f"coverage at {head[:7]}" in overview
+    assert f"published by the repo's CI at <code>{head[:7]}</code>" in page
+    # The label is the repo's text: escaped, never markup.
+    assert "running <code>pytest -m &#39;not slow&#39;</code>; 1 file reported." in page
+    assert "<script>x()" not in overview and "<script>x()" not in page
 
 
 def test_repo_detail_missing_repo_renders(client: TestClient) -> None:

@@ -86,6 +86,15 @@ classDiagram
   class FleetHotspot {
     +repo str
   }
+  class Published {
+    +state PublishedState
+    +commit str
+    +behind int
+    +tool str
+    +tests str
+    +files int
+    +error str
+  }
   class Recorded {
     +at str
     +value int | None

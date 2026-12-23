@@ -18,7 +18,12 @@ from tests.conftest import clone_of, commit_files, git, make_measurable_repo
 from guardrail_hub import checkouts, coverage_notes, gitio
 from guardrail_hub.config import CheckoutsConfig
 from guardrail_hub.kit import kit_root
-from guardrail_hub.mcp_answers import file_tested, function_tested, module_files
+from guardrail_hub.mcp_answers import (
+    file_tested,
+    function_tested,
+    module_files,
+    published_payload,
+)
 from guardrail_hub.models import RepoEntry
 
 CORE = "src/mini/core.py"
@@ -426,3 +431,54 @@ def test_a_notes_ref_the_origin_withdrew_stops_being_read(tmp_path: Path) -> Non
 
     assert published == "measured"
     assert coverage_notes.for_files(managed, _head(origin), [CORE])[CORE].state == "missing"
+
+
+# ── Whether a repo publishes at all ────────────────────────────────────
+
+
+def test_a_repo_whose_ci_publishes_says_where_the_newest_run_was(repo: Path) -> None:
+    ran_on = _head(repo)
+    _attach(repo, ran_on, _note({CORE: COUNTS, API: COUNTS}, tests="pytest tests/unit"))
+    commit_files(repo, {API: "X = 1\n"}, "a commit CI has not reported on yet")
+
+    found = coverage_notes.published(_entry(repo), _head(repo))
+
+    assert (found.state, found.commit, found.behind) == ("published", ran_on, 1)
+    assert (found.tool, found.tests, found.files) == ("coverage.py 7.18.0", "pytest tests/unit", 2)
+    assert published_payload(found) == {
+        "state": "published",
+        "commit": ran_on,
+        "commits_behind": 1,
+        "tool": "coverage.py 7.18.0",
+        "tests": "pytest tests/unit",
+        "files": 2,
+        "note": "",
+    }
+
+
+def test_a_repo_that_never_opted_in_publishes_nothing(repo: Path) -> None:
+    found = coverage_notes.published(_entry(repo), _head(repo))
+
+    shown = published_payload(found)
+    assert found == coverage_notes.Published("missing")
+    assert (shown["state"], shown["commit"], shown["files"]) == ("missing", None, None)
+    assert "not publish it" in shown["note"]
+
+
+def test_a_note_that_is_not_evidence_is_invalid_and_says_why(repo: Path) -> None:
+    _attach(repo, _head(repo), "not json")
+
+    found = coverage_notes.published(_entry(repo), _head(repo))
+
+    assert (found.state, found.commit, found.error) == (
+        "invalid",
+        _head(repo),
+        "the note is not JSON",
+    )
+    assert published_payload(found)["note"] == "the note is not JSON"
+
+
+def test_a_repo_that_cannot_be_read_is_invalid_not_an_exception(tmp_path: Path) -> None:
+    found = coverage_notes.published(_entry(tmp_path / "nowhere"), "HEAD")
+
+    assert found.state == "invalid" and found.error

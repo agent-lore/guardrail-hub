@@ -28,7 +28,9 @@ When `lithos.state` is not `ok`, every `task`, `prior_decision`, `open_tasks` an
 
 ## fleet_status(days=30)
 
-One row per repo: `coverage`, `checkout`, `findings` (`open`, `accepted`, `new`, `worsened`, `marginal`), `clusters` (`act`, `watch`, `decided`), `exceptions_needing_decision`, `gates`, `lithos_project`. Start here.
+One row per repo: `coverage`, `checkout`, `findings` (`open`, `accepted`, `new`, `worsened`, `marginal`), `clusters` (`act`, `watch`, `decided`), `exceptions_needing_decision`, `gates`, `lithos_project`, `test_coverage`. Start here.
+
+`test_coverage` says whether the repo's CI publishes what its tests run, by the newest note at or before the measured commit: `state` is `published` (with the `commit` the tests ran on, `commits_behind`, the `tool`, which `tests` ran where the repo says, and how many `files` the run reported), `missing` (its CI publishes none, so every `get_cluster` there answers `missing`: unknown, never untested) or `invalid` (`note` says why). It carries no covered or total: the figures belong to a file or a function, in `get_cluster`.
 
 ## work_queue(repo="", days=30, limit=20, after="", include_watch=False, include_decided=False)
 

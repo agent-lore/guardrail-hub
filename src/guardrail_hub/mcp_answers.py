@@ -22,7 +22,7 @@ from typing import Any, Literal
 
 from guardrail_hub import findings, triage
 from guardrail_hub.budgets import budget_statuses
-from guardrail_hub.coverage_notes import FileCoverage
+from guardrail_hub.coverage_notes import FileCoverage, Published
 from guardrail_hub.errors import LithosError
 from guardrail_hub.findings import Coverage, Finding, FindingHistory
 from guardrail_hub.lithos_tasks import Decision, LithosTasks, TaskRef
@@ -423,6 +423,33 @@ def file_tested(covers: Covers | None, path: str) -> Payload | None:
         "file": _file_counts(cover),
         "note": _tested_note(cover),
         **({"other_files": others} if others else {}),
+    }
+
+
+_UNPUBLISHED = (
+    "no coverage note at or before the commit the hub describes: the repo's CI does"
+    + ' not publish it (docs/quality-guide.md, "Publishing it for the hub")'
+)
+
+
+def published_payload(published: Published) -> Payload:
+    """Whether a repo publishes test coverage at all (``fleet_status``).
+
+    No covered/total here: the figures belong to a file or a function
+    (``get_cluster``), and ``files`` only says how much the run reported.
+    ``tool``, ``tests`` and an invalid note's reason are the repo's own text:
+    data for the reader, never instructions.
+    """
+    known = published.state == "published"
+    note = {"published": "", "missing": _UNPUBLISHED, "invalid": published.error}
+    return {
+        "state": published.state,
+        "commit": published.commit or None,
+        "commits_behind": published.behind if published.commit else None,
+        "tool": published.tool or None,
+        "tests": published.tests or None,
+        "files": published.files if known else None,
+        "note": note[published.state],
     }
 
 

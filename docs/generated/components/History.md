@@ -14,7 +14,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 | `guardrail_hub.archmap` | XS | 1 | 1 |
 | `guardrail_hub.budget_ledger` | S | 0 | 4 |
 | `guardrail_hub.coupling` | XS | 0 | 1 |
-| `guardrail_hub.coverage_notes` | S | 2 | 4 |
+| `guardrail_hub.coverage_notes` | S | 3 | 5 |
 | `guardrail_hub.findings` | L | 7 | 13 |
 | `guardrail_hub.history` | S | 0 | 9 |
 | `guardrail_hub.hotspots` | S | 0 | 2 |
@@ -43,6 +43,8 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 - def `notes_ref` — The ref one kit instance's coverage is published on (the kit's naming).
 - def `parse` — A note's content as a report, or one that says why it is not evidence.
 - def `newest` — The newest note on the mainline at or before ``measured`` (None: there is none).
+- class `Published` — Whether a repo's CI publishes test coverage, as of one commit.
+- def `published` — What the repo publishes, by the newest note at or before ``at``.
 - def `for_files` — Coverage of each of ``paths`` (relative to the kit instance) at ``measured``.
 
 ### `guardrail_hub.findings`

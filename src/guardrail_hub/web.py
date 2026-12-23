@@ -23,6 +23,7 @@ from fastapi.templating import Jinja2Templates
 from guardrail_hub import docs_render, web_attention, web_mcp
 from guardrail_hub.budget_ledger import raise_counts
 from guardrail_hub.config import HubConfig, LithosConfig, load_config
+from guardrail_hub.coverage_notes import Published
 from guardrail_hub.drift import compare_repo
 from guardrail_hub.errors import RepoAccessError
 from guardrail_hub.findings import RepoSummary
@@ -126,6 +127,14 @@ async def _summaries(store: RepoStore) -> dict[str, RepoSummary | None]:
     return {entry.name: summary for entry, summary in zip(store.entries, found, strict=True)}
 
 
+async def _published(store: RepoStore) -> dict[str, Published]:
+    """Whether each repo publishes test coverage, for its overview card."""
+    found = await asyncio.gather(
+        *(asyncio.to_thread(store.tests_published, e) for e in store.entries)
+    )
+    return {entry.name: tests for entry, tests in zip(store.entries, found, strict=True)}
+
+
 def _measure_in_background(app: FastAPI, store: RepoStore, name: str | None = None) -> None:
     """Measure newly fetched commits off the request path (a no-op when disabled)."""
     if store.measuring:
@@ -215,6 +224,7 @@ def create_app(
                 "worst_level": _worst_level,
                 "gates": _gates,
                 "summaries": await _summaries(store),
+                "published": await _published(store),
             },
         )
 
@@ -246,6 +256,7 @@ def create_app(
                 "quality": quality,
                 "findings": await asyncio.to_thread(store.repo_findings, entry),
                 "coverage": await asyncio.to_thread(store.findings_coverage, entry),
+                "tests": await asyncio.to_thread(store.tests_published, entry),
                 "history_points": points,
                 "coupling": coupling,
                 "ledger": list(reversed(ledger))[:10],

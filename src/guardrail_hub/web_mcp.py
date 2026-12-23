@@ -68,6 +68,7 @@ from guardrail_hub.mcp_answers import (
     module_files,
     paged,
     policy_payload,
+    published_payload,
     queue_page,
     repo_status,
 )
@@ -235,7 +236,11 @@ class HubTools:
         findings block that repo's pull requests (`gates`). `checkout.fetched_at`
         is when the hub last fetched the repo: `current` means current as of
         that fetch, so a merge since then is not in any answer until the hub
-        is refreshed from its dashboard. `complete` is false
+        is refreshed from its dashboard. `test_coverage.state` says whether
+        the repo's CI publishes what its tests run: `published` (with the
+        `commit` they ran on, the `tool`, which `tests` and how many `files`
+        they reported), `missing` or `invalid`. Only a publishing repo has
+        figures in `get_cluster`. `complete` is false
         when any repo is not current (`not_current` says which and why): its
         numbers describe an older commit, or nothing at all.
         """
@@ -247,6 +252,9 @@ class HubTools:
         snapshots = await asyncio.gather(
             *(asyncio.to_thread(self._store.snapshot, e) for e in self._store.entries)
         )
+        published = await asyncio.gather(
+            *(asyncio.to_thread(self._store.tests_published, e) for e in self._store.entries)
+        )
         by_repo: dict[str, list[Finding]] = {c.repo: [] for c in covered}
         for row in rows:
             by_repo[row.repo].append(row)
@@ -254,9 +262,10 @@ class HubTools:
             {
                 **repo_status(entry, history, by_repo.get(entry.name, []), cover, lithos),
                 "checkout": checkout_payload(snapshot.status),
+                "test_coverage": published_payload(tests),
             }
-            for entry, history, cover, snapshot in zip(
-                self._store.entries, histories, covered, snapshots, strict=True
+            for entry, history, cover, snapshot, tests in zip(
+                self._store.entries, histories, covered, snapshots, published, strict=True
             )
         ]
         return {

@@ -162,8 +162,12 @@ clone fetches those refs with the branch, and `get_cluster`
 reports them as `test_coverage`: figures only for a file unchanged since the
 commit the tests ran on, otherwise `stale`, `missing` or `unreported`, which
 all mean unknown. A module of several files (a C++ source and its header) is
-looked up file by file, and a function in the file it is written in. No
-threshold or gate reads a coverage figure, here or in the kit.
+looked up file by file, and a function in the file it is written in.
+`fleet_status`, each repo's card and its page say whether the repo publishes
+at all (and at which commit, by which tool, running which tests), so "no
+figures" is never mistaken for "no tests"; they give no repo-wide total,
+which would be a number to aim at. No threshold or gate reads a coverage
+figure, here or in the kit.
 
 ## Layout
 

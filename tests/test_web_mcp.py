@@ -154,7 +154,27 @@ async def test_fleet_status_counts_what_is_open_and_says_which_commit(hub: Hub) 
         "enforce_worsened": False,
         "enforce_new_edges": False,
     }
+    assert mini["test_coverage"]["state"] == "missing"
     assert status["lithos"]["state"] == "ok"
+
+
+async def test_fleet_status_says_which_repos_publish_what_their_tests_run(hub: Hub) -> None:
+    note = hub.repo / ".git" / "note.json"
+    evidence = {"format": 1, "tool": "coverage.py 7.18.0", "tests": "pytest tests/unit"}
+    note.write_text(json.dumps({**evidence, "files": {CORE: {"lines": [30, 110]}}}))
+    git(hub.repo, "notes", "--ref", "refs/notes/guardrail/coverage", "add", "--file", str(note))
+
+    (mini,) = (await hub.tools.fleet_status())["repos"]
+
+    assert mini["test_coverage"] == {
+        "state": "published",
+        "commit": hub.head,
+        "commits_behind": 0,
+        "tool": "coverage.py 7.18.0",
+        "tests": "pytest tests/unit",
+        "files": 1,
+        "note": "",
+    }
 
 
 async def test_the_queue_is_one_cluster_per_file_ranked_worst_first(hub: Hub) -> None:
