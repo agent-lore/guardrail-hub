@@ -128,6 +128,36 @@ def test_a_new_dependency_is_a_finding_but_an_old_one_is_the_architecture() -> N
     assert [(f.target, f.status, f.value) for f in rows] == [("Web -> Store", "new", None)]
 
 
+def test_a_dependency_older_than_the_window_is_not_a_refactor_that_landed() -> None:
+    # One task decided two new dependencies as a refactor, 19 days ago. Neither
+    # went away, and the older of the two is older than a 30-day window.
+    core, store, cache = ("Web", "Core"), ("Web", "Store"), ("Web", "Cache")
+    commits = [
+        (ago(60), measured({}, edges=(core,))),
+        (ago(40), measured({}, edges=(core, store))),
+        (ago(22), measured({}, edges=(core, store, cache))),
+    ]
+    filed = datetime.datetime.combine(ago(20), datetime.time(), datetime.UTC)
+    done = filed + datetime.timedelta(days=1)
+    task = triage.Recorded(done.isoformat(), verdict="refactor", filed=filed.isoformat(), task="t")
+    edge = engine().EDGE_METRIC
+    decided = {f"repo|{edge}|Web -> {name}": task for name in ("Store", "Cache")}
+    now = datetime.datetime.combine(TODAY, datetime.time(), datetime.UTC)
+
+    def bands(h: findings.FindingHistory, days: int) -> list[str]:
+        rows = repo_findings(h, days, TODAY, {})
+        at_tip = findings.coverage("repo", h).at_tip
+        return [c.band for c in triage.cluster_findings(rows, decided, now, at_tip=at_tip)]
+
+    unmerged = history(*commits)
+    merged = history(*commits, (ago(1), measured({}, edges=(core, cache))))
+
+    assert [len(repo_findings(unmerged, days, TODAY, {})) for days in (90, 30)] == [2, 1]
+    assert bands(unmerged, 90) == bands(unmerged, 30) == ["act"]
+    # Taking the older dependency out is the refactor: the task landed, in either window.
+    assert bands(merged, 90) == bands(merged, 30) == ["decided"]
+
+
 def ratchets(
     component_cycles: tuple[tuple[str, ...], ...] = (),
     module_cycles: tuple[tuple[str, ...], ...] = (),

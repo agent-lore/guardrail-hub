@@ -9,6 +9,7 @@ cache and runs in worker threads so one slow ``git`` never blocks the loop.
 from __future__ import annotations
 
 import asyncio
+import datetime
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -450,8 +451,9 @@ def create_app(
         _measure_in_background(request.app, store, name)
         return RedirectResponse(request.headers.get("referer", f"/repos/{name}"), status_code=303)
 
-    web_attention.register(app, store, templates, lithos, config.server.host)
-    web_mcp.register(app, store, lithos, config.server)
+    grace = datetime.timedelta(days=config.lithos.refactor_grace_days)
+    web_attention.register(app, store, templates, lithos, config.server.host, grace)
+    web_mcp.register(app, store, lithos, config.server, grace)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app
 

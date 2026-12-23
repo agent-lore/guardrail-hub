@@ -6,6 +6,7 @@ Lithos is always a fake here: no test talks to a real Lithos.
 
 from __future__ import annotations
 
+import datetime
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -22,6 +23,7 @@ from tests.conftest import (
     mini_architecture,
 )
 
+from guardrail_hub import triage
 from guardrail_hub.config import HubConfig, LithosConfig, MeasureConfig, ServerConfig
 from guardrail_hub.errors import LithosError
 from guardrail_hub.lithos_tasks import (
@@ -100,7 +102,13 @@ class Hub:
     head: str
 
 
-def _hub(root: Path, *, project: str = "mini-project", lithos: bool = True) -> Hub:
+def _hub(
+    root: Path,
+    *,
+    project: str = "mini-project",
+    lithos: bool = True,
+    grace: datetime.timedelta = triage.REFACTOR_GRACE,
+) -> Hub:
     repo, _ = make_measurable_repo(root)
     files = {
         CORE: ROUTE + "\n\n" + SPRAWL,
@@ -116,7 +124,7 @@ def _hub(root: Path, *, project: str = "mini-project", lithos: bool = True) -> H
     store = RepoStore(config)
     store.backfill()
     fake = FakeLithos()
-    tools = HubTools(store, fake if lithos else None, URL)
+    tools = HubTools(store, fake if lithos else None, URL, grace)
     return Hub(tools, fake, store, config, repo, git(repo, "rev-parse", "HEAD").strip())
 
 
@@ -584,6 +592,28 @@ async def test_a_refactor_decided_and_never_merged_returns_to_the_queue_and_says
     assert found["finding"]["prior_decision"]["id"] == "t-5"
     assert found["finding"]["prior_decision"]["verdict"] == "refactor"
     assert "pull request 12" in found["finding"]["prior_decision"]["outcome"]
+
+
+async def test_the_grace_period_the_hub_was_given_decides_when_a_refactor_is_overdue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00+00:00")
+    hub = _hub(tmp_path, grace=datetime.timedelta(days=3650))
+    for metric in ("function_complexity", "function_length"):
+        hub.lithos.decided[f"mini|{metric}|mini.core.sprawl"] = Decision(
+            id="t-5",
+            title="Split sprawl",
+            outcome="decision: refactor",
+            resolved_at="2026-02-02T00:00:00Z",
+            verdict="refactor",
+            created_at="2026-02-01T00:00:00Z",
+        )
+
+    queue = await hub.tools.work_queue()
+    found = await hub.tools.get_finding("mini", "function_complexity", "mini.core.sprawl")
+
+    assert (queue["clusters"], queue["decided"]) == ([], 1)
+    assert found["finding"]["decision_state"] == "stands"
 
 
 async def test_a_cluster_with_a_standing_decision_leaves_the_queue_and_the_counts(

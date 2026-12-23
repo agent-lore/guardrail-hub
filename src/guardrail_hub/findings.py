@@ -665,6 +665,10 @@ class Coverage:
     measured_date: datetime.date | None = None
     head: str = ""  # the newest mainline commit
     error: str = ""
+    # The key of everything measured at ``measured``. A window's findings leave
+    # some of it out (a dependency older than the window), so a key missing
+    # from them is gone from the code only when it is missing here too.
+    at_tip: frozenset[str] = frozenset()
 
     @property
     def complete(self) -> bool:
@@ -688,7 +692,12 @@ def coverage(repo: str, history: FindingHistory | None) -> Coverage:
     state: CoverageState = (
         "invalid" if history.error else "current" if history.current else "behind"
     )
-    return Coverage(repo, state, sha, date, history.head or sha, history.error)
+    at_tip = frozenset(
+        f"{repo}|{metric}|{target}"
+        for (metric, target), series in history.values.items()
+        if series[-1] is not None
+    )
+    return Coverage(repo, state, sha, date, history.head or sha, history.error, at_tip)
 
 
 def find(board_findings: Iterable[Finding], key: str) -> Finding | None:

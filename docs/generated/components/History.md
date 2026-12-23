@@ -15,7 +15,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 | `guardrail_hub.budget_ledger` | S | 0 | 4 |
 | `guardrail_hub.coupling` | XS | 0 | 1 |
 | `guardrail_hub.coverage_notes` | S | 2 | 4 |
-| `guardrail_hub.findings` | M | 7 | 13 |
+| `guardrail_hub.findings` | L | 7 | 13 |
 | `guardrail_hub.history` | S | 0 | 9 |
 | `guardrail_hub.hotspots` | S | 0 | 2 |
 | `guardrail_hub.measure` | M | 0 | 4 |

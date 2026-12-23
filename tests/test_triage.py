@@ -364,6 +364,48 @@ def test_one_task_is_one_decision_however_many_findings_it_covers() -> None:
     )
 
 
+def test_a_finding_the_task_cannot_decide_is_no_evidence_that_its_refactor_landed() -> None:
+    # A task filed for the complexity also lists the module's private reach,
+    # which it cannot decide. The reach fell; the complexity never moved.
+    complexity = _finding(history_from=HISTORY)
+    reach = _finding(
+        metric="private_reach", target="pkg.mod", value=2, threshold=None,
+        history_from=HISTORY, fell_at=FILED + datetime.timedelta(days=3),
+    )  # fmt: skip
+    task = dataclasses.replace(_refactor()[complexity.key], about=complexity.key)
+    one_task = {complexity.key: task, reach.key: task}
+
+    shown = landed([complexity, reach], one_task)
+
+    assert shown == frozenset()
+    assert decision_state(reach, one_task, MUCH_LATER, shown) == "inapplicable"
+    assert decision_state(complexity, one_task, MUCH_LATER, shown) == "not_landed"
+    # The same when the reach went away altogether.
+    assert landed([complexity], one_task) == frozenset()
+
+
+def test_what_is_still_measured_outside_the_window_has_not_gone() -> None:
+    length = _finding(metric="function_length", value=200, threshold=75, history_from=HISTORY)
+    one_task = {**_refactor(), length.key: _refactor()[_finding().key]}
+
+    assert landed([length], one_task) == {"t-1"}
+    assert landed([length], one_task, at_tip={_finding().key}) == frozenset()
+
+
+def test_the_grace_period_is_the_one_given() -> None:
+    unchanged = _finding(history_from=HISTORY)
+    a_week, a_quarter = datetime.timedelta(days=7), datetime.timedelta(days=90)
+    after_ten_days = DONE + datetime.timedelta(days=10)
+
+    assert decision_state(unchanged, _refactor(), after_ten_days) == "stands"
+    assert decision_state(unchanged, _refactor(), after_ten_days, grace=a_week) == "not_landed"
+    assert decision_state(unchanged, _refactor(), MUCH_LATER, grace=a_quarter) == "stands"
+    assert settled(unchanged, _refactor(), MUCH_LATER, grace=a_quarter)
+    (short,) = cluster_findings([unchanged], _refactor(), after_ten_days, grace=a_week)
+    (long,) = cluster_findings([unchanged], _refactor(), MUCH_LATER, grace=a_quarter)
+    assert (short.band, long.band) == ("act", "decided")
+
+
 def test_a_refactor_the_hub_could_not_have_seen_keeps_standing() -> None:
     history_starts_later = _finding(history_from=FILED + datetime.timedelta(days=5))
     reaches_back = _finding(history_from=HISTORY)

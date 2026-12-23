@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from guardrail_hub import triage
 from guardrail_hub.config import (
     DEFAULT_PORT,
     HubConfig,
@@ -310,6 +311,18 @@ def test_lithos_is_off_without_its_table_and_on_with_it(tmp_path: Path) -> None:
     )
 
 
+def test_the_grace_period_for_a_refactor_is_fourteen_days_unless_the_config_says(
+    tmp_path: Path,
+) -> None:
+    default = load_config(_write(tmp_path / "a.toml", MINIMAL + "\n[lithos]\n"))
+    longer = load_config(
+        _write(tmp_path / "b.toml", MINIMAL + "\n[lithos]\nrefactor_grace_days = 30\n")
+    )
+
+    assert default.lithos.refactor_grace_days == triage.REFACTOR_GRACE.days == 14
+    assert longer.lithos.refactor_grace_days == 30
+
+
 @pytest.mark.parametrize(
     "agent", ["Guardrail-Hub", "guardrail_hub", "-hub", "hub-", "guardrail hub", "", "a" * 65]
 )
@@ -346,6 +359,9 @@ def test_repo_lithos_project_is_an_optional_slug(tmp_path: Path) -> None:
         ("lithos = 3\n" + MINIMAL, "[lithos] must be a table"),
         (MINIMAL + '\n[lithos]\nurl = "ftp://x"\n', "http(s) URL"),
         (MINIMAL + "\n[lithos]\ntimeout_s = 0\n", "at least 1"),
+        (MINIMAL + "\n[lithos]\nrefactor_grace_days = 0\n", "'refactor_grace_days' must be"),
+        (MINIMAL + "\n[lithos]\nrefactor_grace_days = 1000000\n", "from 1 to 3650"),
+        (MINIMAL + '\n[lithos]\nrefactor_grace_days = "14"\n', "refactor_grace_days"),
     ],
 )
 def test_invalid_lithos_config_raises(tmp_path: Path, content: str, fragment: str) -> None:

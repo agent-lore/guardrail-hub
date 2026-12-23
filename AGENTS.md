@@ -136,7 +136,8 @@ that task: the hub reads the newest completed task per finding back as
 `prior_decision`, and a cluster whose open findings are all decided leaves the
 work queue until one of them grows again. A decision to refactor (the
 outcome's first line, `decision: refactor`) must also show: if nothing its
-task decided has got smaller or gone 14 days after the task was completed,
+task decided has got smaller or gone 14 days after the task was completed
+(`[lithos] refactor_grace_days` changes the 14),
 the decision is `not_landed` and the cluster returns to the queue. While the hub's history reaches back
 to a decision, the measurements alone say whether the finding grew since.
 Beyond it the hub has only the value the task recorded

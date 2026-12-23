@@ -50,6 +50,8 @@ MAX_OUTCOME = 1000  # a decision's outcome, as much of it as the hub passes on
 VERDICTS = ("refactor", "accept", "policy", "leave")
 _VERDICT = re.compile(r"[\s*`_>#-]*decision[\s*`_]*:[\s*`_]*([a-z]+)(?![\w-])", re.IGNORECASE)
 _EMPHASIS = " \t*`_"
+# The format copied without picking one: another of the choices after a separator.
+_CHOICE = re.compile(r"[|/][\s*`_]*(?:" + "|".join(VERDICTS) + r")(?![\w-])", re.IGNORECASE)
 _AGENT_ID_CODES = frozenset({"agent_not_registered", "agent_id_case_mismatch", "invalid_agent_id"})
 
 
@@ -181,9 +183,10 @@ def verdict(outcome: str) -> str:
     if found is None or found.group(1).lower() not in VERDICTS:
         return ""
     # The word stands alone or is followed by punctuation ("leave - one table").
-    # More words after it ("refactor was rejected") are a sentence, not a verdict.
+    # More words after it ("refactor was rejected") are a sentence, and another
+    # choice after it ("refactor | accept") is the format with nothing picked.
     rest = first[found.end() :].lstrip(_EMPHASIS)
-    return "" if rest[:1].isalnum() else found.group(1).lower()
+    return "" if rest[:1].isalnum() or _CHOICE.match(rest) else found.group(1).lower()
 
 
 def baselines(measured: Mapping[str, int | None]) -> dict[str, dict[str, int]]:

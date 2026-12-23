@@ -27,6 +27,7 @@ classDiagram
     +measured_date datetime.date | None
     +head str
     +error str
+    +at_tip frozenset[str]
   }
   class ExceptionReview {
     +repo str

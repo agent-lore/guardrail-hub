@@ -103,6 +103,7 @@ def _hub(
     policy: str = "",
     measure: bool = True,
     lithos_client: LithosTasks | None = None,
+    grace_days: int = LithosConfig.refactor_grace_days,
 ) -> Hub:
     repo, _ = make_measurable_repo(tmp_path)
     files = {"src/mini/core.py": BRANCHY}
@@ -113,7 +114,7 @@ def _hub(
         repos=(RepoEntry(name="mini", path=repo, family="test", lithos_project=project),),
         server=ServerConfig(),
         measure=MeasureConfig(enabled=True, dir=tmp_path / "cache"),
-        lithos=LithosConfig(enabled=lithos),
+        lithos=LithosConfig(enabled=lithos, refactor_grace_days=grace_days),
     )
     store = RepoStore(config)
     if measure:
@@ -469,6 +470,10 @@ def test_a_decision_carries_the_verdict_its_outcome_opens_with_and_when_it_was_f
     assert decided("decision: refactor_later").verdict == ""
     assert decided("decision: leave - one dispatch table").verdict == "leave"
     assert decided("decision: refactor (pull request 12)").verdict == "refactor"
+    # The format copied with nothing picked is not a decision to refactor.
+    assert decided("decision: refactor | accept | policy | leave").verdict == ""
+    assert decided("decision: `refactor`/`accept`").verdict == ""
+    assert decided("decision: refactor / extract the parser").verdict == "refactor"
     assert decided("decision: " + "*" * 300_000).verdict == ""
     assert decided("Split it.\ndecision: refactor").verdict == ""
     assert decided("we took the decision: refactor").verdict == ""
@@ -498,6 +503,23 @@ def test_a_refactor_that_never_landed_gets_its_task_action_back(
     assert "decided <code>deadbeef</code>" in left
     assert "decided <code>" not in never_landed
     assert never_landed.count("Create task") == left.count("Create task") + 1
+
+
+def test_the_configured_grace_period_is_the_one_the_page_applies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00+00:00")
+    hub = _hub(tmp_path, grace_days=3650)
+    hub.lithos.decided[KEY] = Decision(
+        id="deadbeefcafe0000",
+        title="Split route",
+        outcome="x",
+        resolved_at="2026-02-02T00:00:00Z",
+        verdict="refactor",
+        created_at="2026-02-01T00:00:00Z",
+    )
+
+    assert "decided <code>deadbeef</code>" in hub.client.get("/attention").text
 
 
 # ── Regressions from the review of #10 ────────────────────────────────

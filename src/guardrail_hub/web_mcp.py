@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import datetime
 import inspect
 import socket
 from collections.abc import Callable, Mapping
@@ -124,11 +125,17 @@ class _Evidence:
     rows: list[Finding]
     covered: Coverage
 
+    def clusters(self, lithos: LithosView) -> list[triage.Cluster]:
+        return lithos.clusters(self.rows, [self.covered])
 
-def _siblings(rows: list[Finding], finding: Finding, lithos: LithosView) -> list[Finding]:
+    def detail(self, finding: Finding, lithos: LithosView) -> Payload:
+        return finding_detail(finding, lithos, self.rows, self.covered)
+
+
+def _siblings(evidence: _Evidence, finding: Finding, lithos: LithosView) -> list[Finding]:
     """The other findings in the same file still waiting for a decision, with no task of
     their own. Worst first."""
-    clusters = triage.cluster_findings(rows, lithos.decided_on())
+    clusters = evidence.clusters(lithos)
     cluster = next((c for c in clusters if finding in c.findings), None)
     if cluster is None:
         return []
@@ -187,9 +194,15 @@ def _covering(arguments: dict[str, Any], finding: Finding, siblings: list[Findin
 class HubTools:
     """The hub's MCP tools. Each method's docstring is what an agent reads."""
 
-    def __init__(self, store: RepoStore, lithos: LithosTasks | None, url: str) -> None:
+    def __init__(
+        self,
+        store: RepoStore,
+        lithos: LithosTasks | None,
+        url: str,
+        grace: datetime.timedelta = triage.REFACTOR_GRACE,
+    ) -> None:
         self._store = store
-        self._lithos = LithosReader(lithos)
+        self._lithos = LithosReader(lithos, grace=grace)
         self._url = url
 
     def _entry(self, repo: str) -> RepoEntry:
@@ -236,10 +249,9 @@ class HubTools:
         by_repo: dict[str, list[Finding]] = {c.repo: [] for c in covered}
         for row in rows:
             by_repo[row.repo].append(row)
-        decided = lithos.decided_on()
         repos = [
             {
-                **repo_status(entry, history, by_repo.get(entry.name, []), cover, decided),
+                **repo_status(entry, history, by_repo.get(entry.name, []), cover, lithos),
                 "checkout": checkout_payload(snapshot.status),
             }
             for entry, history, cover, snapshot in zip(
@@ -296,7 +308,7 @@ class HubTools:
         """
         rows, covered = await self._fleet(repo, days)
         lithos = await self._lithos.view()
-        clusters = triage.cluster_findings(rows, lithos.decided_on())
+        clusters = lithos.clusters(rows, covered)
         queue = triage.work_queue(
             clusters, include_watch=include_watch, include_decided=include_decided
         )
@@ -356,7 +368,7 @@ class HubTools:
         """
         evidence = await self._evidence(repo, days)
         lithos = await self._lithos.view()
-        clusters = triage.cluster_findings(evidence.rows, lithos.decided_on())
+        clusters = evidence.clusters(lithos)
         found = next((c for c in clusters if c.id == cluster), None)
         if found is None or evidence.history is None:
             raise _absent(f"no cluster {cluster!r} in {repo!r}", evidence.covered)
@@ -376,7 +388,7 @@ class HubTools:
                     "target": target,
                     "function": function_shape(tip, target),
                     "test_coverage": function_tested(tip, target, tested),
-                    "findings": [finding_detail(f, lithos, evidence.rows) for f in rows],
+                    "findings": [evidence.detail(f, lithos) for f in rows],
                 }
                 for target, rows in found.targets.items()
             ],
@@ -492,9 +504,10 @@ class HubTools:
         `inapplicable` (the task was filed for a finding that asks a different
         question, `prior_decision.about`, and cannot settle this one),
         `not_landed` (`prior_decision.verdict` is `refactor`, its task was
-        completed more than 14 days ago and nothing that task decided has got
-        smaller or gone since it was filed: look at that task's pull request
-        before deciding again) or `none`.
+        completed longer ago than the hub allows a refactor to merge, 14 days
+        unless its config says otherwise, and nothing that task decided has
+        got smaller or gone since it was filed: look at that task's pull
+        request before deciding again) or `none`.
         Only `stands` keeps the finding out of the queue. Read it before
         deciding again. The draft's `metadata.guardrail_values` records what
         each finding measures now: the only evidence left once the history
@@ -508,7 +521,7 @@ class HubTools:
             raise _absent(f"no finding {key!r}", evidence.covered)
         lithos = await self._lithos.view()
         return {
-            "finding": finding_detail(finding, lithos, evidence.rows),
+            "finding": evidence.detail(finding, lithos),
             "coverage": coverage_payload(evidence.covered),
             "lithos": lithos.payload(),
             "task_draft": self._draft(evidence, finding, lithos, window(days)),
@@ -536,7 +549,7 @@ class HubTools:
             None,
         )
         arguments = task_arguments(draft(entry, finding, review, self._url, days), agent="")
-        return _covering(arguments, finding, _siblings(evidence.rows, finding, lithos))
+        return _covering(arguments, finding, _siblings(evidence, finding, lithos))
 
     async def list_exceptions(self, repo: str = "", needs_decision: bool = False) -> Payload:
         """The accepted exceptions (docs/architecture-exceptions/), with their state.
@@ -680,10 +693,17 @@ def build_server(tools: HubTools) -> MCPServer:
 
 
 def register(
-    app: FastAPI, store: RepoStore, lithos: LithosTasks | None, server: ServerConfig
+    app: FastAPI,
+    store: RepoStore,
+    lithos: LithosTasks | None,
+    server: ServerConfig,
+    grace: datetime.timedelta,
 ) -> None:
-    """Serve the tools at ``/mcp`` on ``app``; its lifespan must enter ``running(app)``."""
-    mcp = build_server(HubTools(store, lithos, hub_url(server)))
+    """Serve the tools at ``/mcp`` on ``app``; its lifespan must enter ``running(app)``.
+
+    ``grace`` is how long a decision to refactor has to show in the measurements.
+    """
+    mcp = build_server(HubTools(store, lithos, hub_url(server), grace))
     # A loopback bind gets the SDK's DNS-rebinding protection; any other bind
     # answers whatever host name the network reaches it by.
     served = mcp.streamable_http_app(

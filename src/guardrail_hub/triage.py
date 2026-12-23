@@ -22,7 +22,7 @@ recorded decisions).
 from __future__ import annotations
 
 import datetime
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -56,7 +56,8 @@ Band = Literal["act", "watch", "decided", "accepted"]
 # not_landed: the decision was to refactor, and the measurements show no change.
 DecisionState = Literal["none", "stands", "grew", "unverified", "inapplicable", "not_landed"]
 # How long after its task is completed a refactor may take to reach the
-# mainline before the hub says it never landed.
+# mainline before the hub says it never landed, unless the hub's config says
+# otherwise (``[lithos] refactor_grace_days``).
 REFACTOR_GRACE = datetime.timedelta(days=14)
 REFACTOR = "refactor"
 
@@ -124,26 +125,42 @@ def _fell_since(finding: Finding, filed: datetime.datetime | None) -> bool:
     return filed is not None and finding.fell_at is not None and finding.fell_at >= filed
 
 
-def landed(findings: Iterable[Finding], decided: Mapping[str, Recorded]) -> frozenset[str]:
+def _answers(recorded: Recorded, metric: str) -> bool:
+    """Whether the recorded decision can be about a finding of ``metric``."""
+    return not recorded.about or one_question(metric, metric_of(recorded.about))
+
+
+def landed(
+    findings: Iterable[Finding], decided: Mapping[str, Recorded], at_tip: Collection[str] = ()
+) -> frozenset[str]:
     """The tasks whose work the measurements show.
 
     One task is one decision, however many findings in a file it covers: a
     refactor that removed one of them and left another as it was did land. So
     a task has landed when any finding it decides is gone, or has got smaller
-    since the task was filed. ``findings`` must be every finding of the repos
-    in question: one that is left out reads as gone.
+    since the task was filed. A finding the task lists and cannot decide (see
+    ``decision_state``) says nothing about it either way.
+
+    Gone means measured no longer, and ``findings`` alone cannot say that:
+    they are a window's, which leaves out a dependency older than the window
+    though it is still in the code. ``at_tip`` is the key of everything
+    measured at each repo's tip (``findings.Coverage.at_tip``); without it
+    ``findings`` must be all there is.
     """
     present = {f.key: f for f in findings}
     shown = set()
     for key, recorded in decided.items():
+        if not _answers(recorded, metric_of(key)):
+            continue
         finding = present.get(key)
-        if finding is None or _fell_since(finding, _instant(recorded.filed)):
+        gone = finding is None and key not in at_tip
+        if gone or (finding is not None and _fell_since(finding, _instant(recorded.filed))):
             shown.add(recorded.task)
     return frozenset(shown - {""})
 
 
 def _never_landed(
-    finding: Finding, recorded: Recorded, now: datetime.datetime, shown: frozenset[str]
+    finding: Finding, recorded: Recorded, overdue: datetime.datetime, shown: frozenset[str]
 ) -> bool:
     """A decision to refactor that the measurements do not show, past its grace period.
 
@@ -152,12 +169,13 @@ def _never_landed(
     task decides (``shown``, from ``landed``). Only a history that reaches
     back to the filing can show there was none: where it starts later, or the
     task does not say when it was filed, the refactor may have landed out of
-    sight.
+    sight. ``overdue`` is the latest a task can have been completed and be
+    past its grace period.
     """
     done, filed = _instant(recorded.at), _instant(recorded.filed)
     if recorded.verdict != REFACTOR or done is None or filed is None:
         return False
-    if now - done <= REFACTOR_GRACE or recorded.task in shown:
+    if done >= overdue or recorded.task in shown:
         return False
     if finding.history_from is None or filed < finding.history_from:
         return False
@@ -169,6 +187,7 @@ def decision_state(
     decided: Mapping[str, Recorded],
     now: datetime.datetime | None = None,
     shown: frozenset[str] = frozenset(),
+    grace: datetime.timedelta = REFACTOR_GRACE,
 ) -> DecisionState:
     """Whether the finding's recorded decision still describes the code.
 
@@ -197,8 +216,8 @@ def decision_state(
     A decision to refactor is a promise that the code will change, and
     "has not grown" cannot tell a refactor that merged from a pull request
     that was closed. So one that would otherwise stand is ``not_landed`` when
-    ``REFACTOR_GRACE`` has passed since its task was completed (by ``now``,
-    default the current time) and neither this finding nor any other the task
+    ``grace`` has passed since its task was completed (by ``now``, default
+    the current time) and neither this finding nor any other the task
     decides has got smaller or gone since the task was filed (``shown``: the
     tasks ``landed`` found, over every finding of the repo). Any other
     verdict, or none the hub can read, stands as before: accepting or leaving
@@ -207,15 +226,15 @@ def decision_state(
     recorded = decided.get(finding.key)
     if recorded is None:
         return "none"
-    if recorded.about and not one_question(finding.metric, metric_of(recorded.about)):
+    if not _answers(recorded, finding.metric):
         return "inapplicable"
     state = _measured(finding, _instant(recorded.at))
     if state is None:
         unchanged = recorded.value is not None and finding.value == recorded.value
         state = "stands" if unchanged else "unverified"
-    now = now or datetime.datetime.now(datetime.UTC)
-    overdue = state == "stands" and _never_landed(finding, recorded, now, shown)
-    return "not_landed" if overdue else state
+    overdue = (now or datetime.datetime.now(datetime.UTC)) - grace
+    never = state == "stands" and _never_landed(finding, recorded, overdue, shown)
+    return "not_landed" if never else state
 
 
 def settled(
@@ -223,9 +242,10 @@ def settled(
     decided: Mapping[str, Recorded],
     now: datetime.datetime | None = None,
     shown: frozenset[str] = frozenset(),
+    grace: datetime.timedelta = REFACTOR_GRACE,
 ) -> bool:
     """A recorded decision about the finding still stands (see ``decision_state``)."""
-    return decision_state(finding, decided, now, shown) == "stands"
+    return decision_state(finding, decided, now, shown, grace) == "stands"
 
 
 @dataclass(frozen=True)
@@ -299,18 +319,22 @@ def cluster_findings(
     findings: Iterable[Finding],
     decided: Mapping[str, Recorded] | None = None,
     now: datetime.datetime | None = None,
+    *,
+    at_tip: Collection[str] = (),
+    grace: datetime.timedelta = REFACTOR_GRACE,
 ) -> list[Cluster]:
     """Group findings into clusters, the highest-scoring cluster first.
 
     ``decided`` is each finding's newest recorded decision, by finding key
     (see ``decision_state``); without it no cluster is ``decided``. ``now``
-    is the time a refactor's grace period is measured to (default: now).
-    ``findings`` must be every finding of each repo given (see ``landed``).
+    is the time a refactor's ``grace`` period is measured to (default: now).
+    ``findings`` must be every finding of each repo given in its window, and
+    ``at_tip`` what is measured there whatever the window (see ``landed``).
     """
     decided = decided or {}
     now = now or datetime.datetime.now(datetime.UTC)
     findings = list(findings)
-    shown = landed(findings, decided)
+    shown = landed(findings, decided, at_tip)
     grouped: dict[tuple[str, str], list[Finding]] = {}
     for finding in findings:
         grouped.setdefault((finding.repo, _cluster_id(finding)), []).append(finding)
@@ -321,7 +345,7 @@ def cluster_findings(
             path=rows[0].path,
             module=next((f.module for f in rows if f.module), ""),
             findings=tuple(rows),
-            settled=frozenset(f.key for f in rows if settled(f, decided, now, shown)),
+            settled=frozenset(f.key for f in rows if settled(f, decided, now, shown, grace)),
         )
         for (repo, cluster_id), rows in grouped.items()
     ]
