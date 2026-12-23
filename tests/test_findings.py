@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 from typing import Any
 
@@ -578,3 +579,65 @@ def test_a_malformed_policy_becomes_a_per_repo_error() -> None:
     assert "Invalid threshold" in h.error and h.values == {}
     assert [name for name, _ in board.errors] == ["bad"]
     assert [f.target for f in board.offenders] == ["pkg.b"]  # the other repo is unaffected
+
+
+def test_what_is_measured_includes_a_dependency_no_window_shows() -> None:
+    core, store = ("Web", "Core"), ("Web", "Store")
+    h = history(
+        (ago(400), measured({}, edges=(core, store))), (ago(2), measured({}, edges=(core, store)))
+    )
+    asked = {(engine().EDGE_METRIC, "Web -> Core"), (engine().EDGE_METRIC, "Web -> Gone")}
+
+    assert repo_findings(h, 180, TODAY, {}) == []
+    (old,) = findings.measured_findings(h, TODAY, asked)  # only what was asked for
+    assert (old.metric, old.target, old.status) == (engine().EDGE_METRIC, "Web -> Core", "standing")
+
+
+def _at_noon(days_ago: int) -> datetime.datetime:
+    return datetime.datetime.combine(ago(days_ago), datetime.time(12), datetime.UTC)
+
+
+def _timed(h: findings.FindingHistory, *days_ago: int) -> findings.FindingHistory:
+    """``h`` with a time of day known for each commit: noon, that many days ago."""
+    stamps = {
+        sha: _at_noon(days).isoformat() for (sha, _), days in zip(h.commits, days_ago, strict=True)
+    }
+    return dataclasses.replace(h, times=stamps)
+
+
+def test_smaller_compares_the_tip_with_the_last_commit_before_a_moment() -> None:
+    h = history(
+        (ago(40), measured({"pkg.a.run": 15})),
+        (ago(30), measured({"pkg.a.run": 22})),
+        (ago(20), measured({"pkg.a.run": 18})),
+    )
+    smaller = findings.smaller_since(h)
+
+    assert smaller("function_complexity", "pkg.a.run", _at_noon(25))  # 22 then, 18 now
+    assert not smaller("function_complexity", "pkg.a.run", _at_noon(35))  # 15 then
+    # Before the history starts there is nothing to compare with.
+    assert not smaller("function_complexity", "pkg.a.run", _at_noon(50))
+    assert not smaller("function_complexity", "pkg.a.gone", _at_noon(25))
+
+
+def test_a_commit_carrying_an_older_time_is_not_taken_for_the_baseline() -> None:
+    # The third commit follows the second on the mainline and keeps a time from before both.
+    values = (10, 15, 15, 12)
+    h = history(*((ago(40 - i), measured({"pkg.a.run": v})) for i, v in enumerate(values)))
+    h = _timed(h, 40, 30, 45, 20)
+
+    # Filed between the first two: the baseline is the first (10), and 12 is no smaller.
+    assert not findings.smaller_since(h)("function_complexity", "pkg.a.run", _at_noon(35))
+
+
+def test_a_commit_known_only_by_the_day_of_the_moment_leaves_no_sure_baseline() -> None:
+    h = history(
+        (ago(40), measured({"pkg.a.run": 20})),
+        (ago(30), measured({"pkg.a.run": 12})),  # made that day, before or after noon
+        (ago(20), measured({"pkg.a.run": 15})),
+    )
+
+    assert not findings.smaller_since(h)("function_complexity", "pkg.a.run", _at_noon(30))
+    assert findings.smaller_since(_timed(h, 40, 30, 20))(
+        "function_complexity", "pkg.a.run", _at_noon(30) - datetime.timedelta(hours=1)
+    )

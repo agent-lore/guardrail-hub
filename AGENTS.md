@@ -39,7 +39,10 @@ Two jobs, two surfaces:
    the Attention page (`/attention`): findings new or worse in a 7/30/90/180-day
    window, exceptions needing a decision, fleet hotspots and long-standing
    offenders, ranked, each with a "Create task" action that files a Lithos
-   task (see "Lithos tasks" below). `guardrail-hub findings [--repo R]
+   task (see "Lithos tasks" below). The Decisions page (`/decisions`) looks
+   back: what the completed finding tasks decided, per metric and per repo,
+   and what became of each finding since (see "Decision outcomes" below).
+   `guardrail-hub findings [--repo R]
    [--new] [--since 30d] [--json]` lists the same ranked findings in a
    terminal; it exits 3, naming each repo on stderr, when a repo is
    unmeasured, behind its newest commit, or has a policy that cannot be
@@ -148,6 +151,21 @@ decision recorded between pages skips nothing. A tool refuses with `ToolError`,
 whose message reaches the agent; any other exception reaches it as a bare
 "Error executing tool".
 
+**Decision outcomes**: the Decisions page and the `decision_outcomes` tool
+count every finding a completed Lithos task decided: refactor, accept, policy
+or leave by metric and by repo, with `unreadable` for an outcome whose first
+line names no decision (counted, never dropped). Each is compared with what
+the hub measures now (resolved, smaller, stands, grew, lapsed, not landed,
+unverified, superseded by a later task, or unknown where the repo is not
+measured), and placed by how far over its threshold the task recorded it.
+The comparison is with the whole of the history the hub keeps, never a
+window's findings, and "smaller" is the value now against the last one
+measured before the task was filed, not a dip on the way. An
+outcome line `alert: useful | justified | unhelpful` is counted too. The view
+is evidence for a person's policy decision: a metric whose findings mostly end
+in accept or leave has a threshold worth a look. Nothing reads these counts
+to change a threshold, a gate or a budget, and nothing may.
+
 **Test coverage**: the hub never runs a repo's tests, so it knows what they
 cover only where the repo's CI says so. A repo that opts in attaches
 per-function counts to each mainline commit as a git note under
@@ -182,6 +200,8 @@ Strict src layout, flat modules in three layers (import-linter enforced):
   `kit` (canon access), `installer`, `findings` (findings over time: first
   seen, trend, window status, exception states, ranking), `triage` (findings
   grouped into one cluster per file, and the floor under the work queue),
+  `outcomes` (what the completed finding tasks decided, counted per metric
+  and repo, and what became of each decision),
   `coverage_notes` (test coverage a repo's CI published as git notes, joined
   to the measured commit), `lithos_tasks` (the ONE Lithos seam)
 - **Entrypoints**: `web` (FastAPI app factory), `web_attention` (the Attention

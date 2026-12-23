@@ -86,6 +86,22 @@ classDiagram
   class FleetHotspot {
     +repo str
   }
+  class Measured {
+    +lapsed frozenset[str]
+    +threshold Callable[[str], int | None]
+    +smaller_since Callable[[str, str, datetime.datetime], bool]
+  }
+  class Outcome {
+    +repo str
+    +metric str
+    +target str
+    +verdict str
+    +held Held
+    +band Band
+    +alert str
+    +task str
+    +decided_at str
+  }
   class Recorded {
     +at str
     +value int | None
@@ -93,6 +109,7 @@ classDiagram
     +verdict str
     +filed str
     +task str
+    +alert str
   }
   class RepoSummary {
     +new int
@@ -110,6 +127,21 @@ classDiagram
     +error str
     +tests str
   }
+  class Split {
+    +name str
+    +decided int
+    +small_sample bool
+    +alerts Mapping[str, int]
+  }
+  class Tally {
+    +left_out int
+  }
+  class VerdictCount {
+    +count int
+    +held Mapping[str, int]
+    +over Mapping[str, int]
+    +alerts Mapping[str, int]
+  }
   class ModuleHotspot
   <<Models>> ModuleHotspot
   AttentionBoard "1" --> "0..*" ExceptionReview : exceptions
@@ -118,6 +150,10 @@ classDiagram
   AttentionBoard "1" --> "0..*" FleetHotspot : hotspots
   Cluster "1" --> "0..*" Finding : findings
   FleetHotspot "1" --> "1" ModuleHotspot : hotspot
+  Measured "1" --> "1" Coverage : coverage
+  Measured "1" --> "0..*" Finding : rows
+  Split "1" --> "0..*" VerdictCount : verdicts
+  Tally "1" --> "0..*" Outcome : outcomes
 ```
 
 ## Models

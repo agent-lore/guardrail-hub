@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% block title %}Decisions — Guardrail Hub{% endblock %}
+
+{% macro count(n, alarm=false) -%}
+  {%- if n -%}<strong{% if alarm %} class="count-alarm"{% endif %}>{{ n }}</strong>{%- else -%}<span class="muted">·</span>{%- endif -%}
+{%- endmacro %}
+
+{% macro split_table(splits, heading, link) -%}
+  <div class="table-scroll"><table class="data-table">
+    <thead>
+      <tr>
+        <th>{{ heading }}</th><th class="num">Decided</th>
+        {% for verdict in verdicts %}<th class="num">{{ verdict }}</th>{% endfor %}
+        <th class="num" title="accept and leave, as a share of the decided findings">Left as it is</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for s in splits %}
+      <tr>
+        <td>{% if link %}<a href="/decisions?{{ {'repo': s.name} | urlencode }}">{{ s.name }}</a>{% else %}{% if s.name in finding_labels %}{{ finding_labels[s.name] }} {% endif %}<code class="muted">{{ s.name }}</code>{% endif %}</td>
+        <td class="num">{{ s.decided }}</td>
+        {% for verdict in verdicts %}<td class="num">{{ count(s.verdicts[verdict].count) }}</td>{% endfor %}
+        <td class="num">{{ '%.0f' | format(s.left_as_is * 100) }}%{% if s.small_sample %} <span class="muted" title="fewer than {{ min_sample }} decided findings: too few to argue from">few</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+{%- endmacro %}
+
+{% block content %}
+<section class="hero">
+  <p class="eyebrow">fleet</p>
+  <h1>Decisions</h1>
+  <p class="muted">What the completed finding tasks decided, and what the hub measures
+    now for the same code. A metric whose findings mostly end in <em>accept</em> or
+    <em>leave</em> has a threshold that asks a question whose answer is usually
+    "fine as it is". A refactor that grew back, or never showed, did not settle
+    anything. These counts are evidence for a person's policy decision: nothing
+    here changes a threshold, a gate or a budget.</p>
+  <form class="window-picker" method="get" action="/decisions">
+    <label class="muted" for="repo-filter">Repo</label>
+    <select id="repo-filter" name="repo" onchange="this.form.submit()">
+      <option value="" {{ 'selected' if not repo else '' }}>all repos</option>
+      {% for name in repos %}<option value="{{ name }}" {{ 'selected' if name == repo else '' }}>{{ name }}</option>{% endfor %}
+    </select>
+    <noscript><button type="submit">Filter</button></noscript>
+  </form>
+</section>
+
+{% if not lithos_enabled %}
+<p class="banner banner-warning">The hub has no <code>[lithos]</code> table in its config, so no decisions are recorded for it to read.</p>
+{% elif lithos_error %}
+<p class="banner banner-warning">Decisions could not be read from Lithos, so nothing is counted: {{ lithos_error }}</p>
+{% else %}
+{% for cover in not_current %}<p class="banner banner-warning">{{ cover.repo }}: {{ cover.describe() }}. Its decisions are compared with what is measured, or shown as unknown.</p>{% endfor %}
+{% if left_out %}<p class="muted">{{ left_out }} decided finding{{ 's' if left_out != 1 else '' }} left out: a repo the hub does not know, or a metric it does not measure.</p>{% endif %}
+
+{% if not total.decided %}
+<section class="panel">
+  <p class="muted">No completed finding task{{ ' for ' ~ repo if repo else '' }} yet. A decision is recorded by completing a finding's Lithos task with an outcome that opens <code>decision: refactor</code>, <code>accept</code>, <code>policy</code> or <code>leave</code>.</p>
+</section>
+{% else %}
+<section class="panel">
+  <h2>By metric <span class="muted">({{ total.decided }} findings decided by {{ tasks }} task{{ 's' if tasks != 1 else '' }})</span></h2>
+  {{ split_table(by_metric, "Metric", false) }}
+</section>
+
+<section class="panel">
+  <h2>Was the alert worth raising <span class="muted">(where the outcome says: <code>alert: useful | justified | unhelpful</code>)</span></h2>
+  <div class="table-scroll"><table class="data-table">
+    <thead>
+      <tr><th>Decision</th>{% for rating in alert_order %}<th class="num">{{ rating }}</th>{% endfor %}</tr>
+    </thead>
+    <tbody>
+    {% for verdict in verdicts if total.verdicts[verdict].count %}
+      <tr>
+        <td>{{ verdict }} <span class="muted">({{ total.verdicts[verdict].count }})</span></td>
+        {% for rating in alert_order %}<td class="num">{{ count(total.verdicts[verdict].alerts.get(rating, 0)) }}</td>{% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+
+<section class="panel">
+  <h2>What became of them <span class="muted">(by what the hub measures now)</span></h2>
+  <div class="table-scroll"><table class="data-table">
+    <thead>
+      <tr><th>Decision</th>{% for state in held_order %}<th class="num" title="{{ held_titles[state] }}">{{ state | replace("_", " ") }}</th>{% endfor %}</tr>
+    </thead>
+    <tbody>
+    {% for verdict in verdicts if total.verdicts[verdict].count %}
+      <tr>
+        <td>{{ verdict }} <span class="muted">({{ total.verdicts[verdict].count }})</span></td>
+        {% for state in held_order %}<td class="num">{{ count(total.verdicts[verdict].held.get(state, 0), state in not_held_states) }}</td>{% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+
+<section class="panel">
+  <h2>How far over the threshold <span class="muted">(by the value each task records)</span></h2>
+  <div class="table-scroll"><table class="data-table">
+    <thead>
+      <tr><th>Decision</th>{% for band in band_order %}<th class="num" title="{{ band_titles[band] }}">{{ band | replace("_", " ") }}</th>{% endfor %}</tr>
+    </thead>
+    <tbody>
+    {% for verdict in verdicts if total.verdicts[verdict].count %}
+      <tr>
+        <td>{{ verdict }}</td>
+        {% for band in band_order %}<td class="num">{{ count(total.verdicts[verdict].over.get(band, 0)) }}</td>{% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+
+{% if not repo %}
+<section class="panel">
+  <h2>By repo</h2>
+  {{ split_table(by_repo, "Repo", true) }}
+</section>
+{% endif %}
+
+<section class="panel">
+  <h2>Decisions that did not hold <span class="muted">({{ not_held_total }})</span></h2>
+  {% if not not_held_total %}
+  <p class="muted">No decided finding has grown, passed its exception's limit, or waited past its grace period for a refactor.</p>
+  {% else %}
+  {% if not_held_total > not_held | length %}<p class="muted">Showing the newest {{ not_held | length }} of {{ not_held_total }}.</p>{% endif %}
+  <div class="table-scroll"><table class="data-table">
+    <thead><tr><th>Decided</th><th>Repo</th><th>Finding</th><th>Decision</th><th>Now</th><th>Task</th></tr></thead>
+    <tbody>
+    {% for o in not_held %}
+      <tr>
+        <td class="nowrap">{{ o.decided_at[:10] }}</td>
+        <td><a href="/repos/{{ o.repo }}">{{ o.repo }}</a></td>
+        <td><code>{{ o.target }}</code> <span class="muted">{{ finding_labels.get(o.metric, o.metric) }}</span></td>
+        <td>{{ o.verdict }}</td>
+        <td><span class="state state-{{ o.held }}" title="{{ held_titles[o.held] }}">{{ o.held | replace("_", " ") }}</span></td>
+        <td><code>{{ o.task[:8] }}</code></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

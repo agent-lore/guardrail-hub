@@ -32,7 +32,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from guardrail_hub import __version__, findings, triage
+from guardrail_hub import __version__, findings, outcomes, triage
 from guardrail_hub.config import ServerConfig
 from guardrail_hub.coverage_notes import FileCoverage
 from guardrail_hub.drift import compare_repo
@@ -66,6 +66,7 @@ from guardrail_hub.mcp_answers import (
     kit_source,
     module_evidence,
     module_files,
+    outcomes_payload,
     paged,
     policy_payload,
     queue_page,
@@ -74,7 +75,7 @@ from guardrail_hub.mcp_answers import (
 from guardrail_hub.models import RepoEntry
 from guardrail_hub.store import RepoStore
 from guardrail_hub.triage import Cluster
-from guardrail_hub.web_attention import draft, window
+from guardrail_hub.web_attention import draft, measured_fleet, window
 
 MCP_PATH = "/mcp"
 DEFAULT_PAGE = 20
@@ -584,6 +585,67 @@ class HubTools:
             "exceptions": kept,
         }
 
+    async def decision_outcomes(self, repo: str = "") -> Payload:
+        """What was decided about findings so far, and whether it held.
+
+        Not a step of triage: read it to judge the guardrails themselves.
+        Counts every finding a completed Lithos task decided, `by_metric`
+        and `by_repo`. Under `verdicts`, each of refactor, accept, policy,
+        leave and `unreadable` (the outcome's first line names no decision
+        the hub can read: counted, never dropped) has its `count`; `held`,
+        what became of those findings by what the hub measures now; and
+        `over`, how far over the threshold the task recorded them
+        (`under`: at or below it, as a refactor's corrected record is;
+        `marginal`: within 25%; `over`: up to double; `far_over`; `unrated`:
+        no value recorded, or a metric with no threshold).
+
+        `held` is `resolved` (no longer a finding), `smaller` (still one,
+        smaller now than when the task was filed), `stands` (unchanged or
+        not grown), `grew` (rose or came back after the decision), `lapsed`
+        (accepted, and now over its exception's limit), `not_landed` (a
+        refactor the measurements never showed), `unverified` (the hub's
+        history starts after the decision), `superseded` (a later task
+        decided the finding again) or `unknown` (the repo is not measured).
+        `not_held` lists the decisions that grew, lapsed or never landed,
+        the newest 50 of `not_held_total`. `alerts` counts what the outcomes
+        say of the alert itself (a line `alert: useful | justified |
+        unhelpful`; `unrecorded` where they do not say), under each verdict
+        and for the metric or repo as a whole.
+
+        How to read it: where most of a metric's findings end in accept or
+        leave, the threshold asks a question whose answer is usually "fine
+        as it is". Marginal ones are what the triage floor already keeps
+        out of the queue; many `over` ones are a case for a higher
+        threshold in that repo; `far_over` ones are large cohesive code,
+        which is what an exception file is for. Refactors whose alerts are
+        rated `useful` are a threshold earning its keep; accepts and leaves
+        rated `unhelpful` are one that is not (a verdict's `alerts` do not
+        say which of its findings held). Many `grew` or `not_landed` are a
+        follow-through problem, not a threshold problem. `small_sample` marks a metric or
+        repo with fewer than 10 decided findings: too few to argue from.
+        These counts change nothing by themselves. Report what they
+        suggest to the person who owns the repo's policy; never edit a
+        threshold, gate or budget because of them.
+
+        When Lithos cannot be asked, every count is `null` and
+        `lithos.state` says why. `left_out` counts the decided findings the
+        hub cannot place (a repo it does not know, a metric it does not
+        measure), over the whole fleet whatever `repo` says; `complete`
+        and `not_current` are about `repo` alone when one is given. A
+        finding a task lists and cannot decide is not a decision, and not
+        counted.
+        """
+        name = self._entry(repo).name if repo else ""
+        lithos, log = await self._lithos.decision_log()
+        fleet = await asyncio.to_thread(measured_fleet, self._store, [key for key, _ in log])
+        tally = outcomes.tally(log, fleet, grace=lithos.grace) if lithos.state == "ok" else None
+        asked = [m.coverage for known, m in fleet.items() if name in ("", known)]
+        return {
+            **completeness(asked),
+            "lithos": lithos.payload(),
+            **outcomes_payload(tally, name),
+        }
+
     async def repo_policy(self, repo: str) -> Payload:
         """What one repo reviews against, and what its pull requests are held to.
 
@@ -674,6 +736,7 @@ class HubTools:
             self.get_finding,
             self.list_exceptions,
             self.repo_policy,
+            self.decision_outcomes,
             self.get_source,
         )
 

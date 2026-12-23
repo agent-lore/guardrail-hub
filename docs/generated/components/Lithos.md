@@ -11,7 +11,7 @@ The one Lithos seam: list the open and the completed finding tasks and create on
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
-| `guardrail_hub.lithos_tasks` | M | 6 | 7 |
+| `guardrail_hub.lithos_tasks` | M | 6 | 10 |
 
 ## Public API
 
@@ -23,8 +23,11 @@ The one Lithos seam: list the open and the completed finding tasks and create on
 - def `tool_payload` — A tool result as a dict, or a LithosError for any refusal or oddity.
 - def `refusal` — Lithos's error envelope as an error; an agent-id refusal points at the hub config.
 - def `verdict` — The decision an outcome opens with, or "" (the text is free and untrusted).
+- def `alert` — Whether the outcome says the alert was worth raising, or "" (free, untrusted text).
 - def `baselines` — The metadata that records what each finding measures now (empty: nothing to record).
 - def `finding_tasks` — Open tasks by finding key.
+- def `decision_log` — Every completed task, once per finding key it is about.
+- def `newest` — The newest completed task per finding key. Of two completed at the same moment, the one filed later, so the answer does not depend on the order listed.
 - def `finding_decisions` — The newest completed task per finding key.
 - def `task_arguments` — ``lithos_task_create`` arguments: both project conventions, plus the finding key.
 - class `ToolSession` — The part of an MCP client session the hub uses.
