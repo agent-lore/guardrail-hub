@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import json
 import pathlib
+import secrets
 import subprocess
 import sys
 from collections.abc import Iterator, Mapping, Sequence
@@ -37,6 +38,7 @@ FORMAT = 1
 # Every instance's notes live under this prefix, so one refspec fetches them.
 NOTES = "refs/notes/guardrail/"
 # Where a note about to be pushed is built, so the notes kept here are not sent.
+# Each publish adds a name of its own: linked worktrees share their refs.
 OUTGOING = "refs/notes/guardrail-outgoing/"
 LOCAL_FILE = "coverage.json"
 PUSH_ATTEMPTS = 5
@@ -227,17 +229,19 @@ def publish(root: pathlib.Path, file: pathlib.Path, rev: str, remote: str) -> st
     """Attach ``file`` to ``rev`` as its note and push the notes ref.
 
     What is pushed is the remote's own notes plus this one, built on a ref
-    apart: a note this clone still holds and the remote withdrew is not sent
-    back. Another push to the same ref can land in between (two merges, two
-    jobs), so each attempt starts again from the remote's notes. A push
-    refused for any other reason fails every attempt, and git's own words are
-    reported. Afterwards this clone's notes are the remote's.
+    that only this call uses: a note this clone still holds and the remote
+    withdrew is not sent back, and two publishers that share a git directory
+    (linked worktrees) cannot push each other's work. Another push to the
+    same ref can land in between (two merges, two jobs), so each attempt
+    starts again from the remote's notes. A push refused for any other reason
+    fails every attempt, and git's own words are reported. Afterwards this
+    clone's notes are the remote's.
     """
     file = file.resolve()
     parse(file.read_text(encoding="utf-8"))
     ref = notes_ref(root)
     commit = _commit(root, rev)
-    outgoing = OUTGOING + ref.removeprefix(NOTES)
+    outgoing = OUTGOING + secrets.token_hex(8)
     refused = ""
     try:
         for _ in range(PUSH_ATTEMPTS):

@@ -12,7 +12,7 @@ The guardrail-hub console script: serve, apply, upgrade, drift, measure, finding
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
 | `guardrail_hub.__main__` | XS | 0 | 0 |
-| `guardrail_hub.cli` | S | 0 | 1 |
+| `guardrail_hub.cli` | M | 0 | 1 |
 
 ## Public API
 
