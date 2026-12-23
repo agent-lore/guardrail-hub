@@ -225,20 +225,25 @@ def _commit(root: pathlib.Path, rev: str) -> str:
     return resolved.strip() if resolved else rev
 
 
-def _adopt(root: pathlib.Path, ref: str, pushed: str) -> None:
+def _adopt(root: pathlib.Path, ref: str, pushed: str) -> str:
     """Move this clone's ``ref`` to the notes just pushed, unless it has them.
 
     A publisher that shares this git directory can push after this one and
     move the ref first. Its notes are built on these, so the ref stays there.
+    Returns git's own words where the ref could not be moved, else "".
     """
+    refused = ""
     for _ in range(PUSH_ATTEMPTS):
         found = _git("rev-parse", "--verify", "--quiet", ref, cwd=root, check=False)
         held = (found or "").strip()
         included = ("merge-base", "--is-ancestor", pushed, held)
         if held and _call(*included, cwd=root).returncode == 0:
-            return
-        if _git("update-ref", ref, pushed, held, cwd=root, check=False) is not None:
-            return
+            return ""
+        moved = _call("update-ref", ref, pushed, held, cwd=root)
+        if moved.returncode == 0:
+            return ""
+        refused = moved.stderr.strip() or "git update-ref failed"
+    return refused
 
 
 def publish(root: pathlib.Path, file: pathlib.Path, rev: str, remote: str) -> str:
@@ -251,7 +256,8 @@ def publish(root: pathlib.Path, file: pathlib.Path, rev: str, remote: str) -> st
     same ref can land in between (two merges, two jobs), so each attempt
     starts again from the remote's notes. A push refused for any other reason
     fails every attempt, and git's own words are reported. Afterwards this
-    clone's notes hold what was pushed.
+    clone's notes hold what was pushed; where they cannot be updated the note
+    is published all the same, and a warning on stderr says they are behind.
     """
     file = file.resolve()
     parse(file.read_text(encoding="utf-8"))
@@ -267,7 +273,10 @@ def publish(root: pathlib.Path, file: pathlib.Path, rev: str, remote: str) -> st
             _git(*_IDENTITY, *note, commit, cwd=root)
             pushed = _call("push", "--quiet", remote, f"{outgoing}:{ref}", cwd=root)
             if pushed.returncode == 0:
-                _adopt(root, ref, outgoing)
+                behind = _adopt(root, ref, outgoing)
+                if behind:
+                    told = f"coverage_evidence: the note is on {remote}, but {ref} "
+                    print(told + f"in this clone was not updated: {behind}", file=sys.stderr)
                 return ref
             refused = pushed.stderr.strip()
     finally:

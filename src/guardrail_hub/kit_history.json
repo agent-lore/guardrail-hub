@@ -21,7 +21,8 @@
   "4513b4cee13eb0e3",
   "4c502571ae113e1f",
   "6ca8bd6176142898",
-  "81509cf2fb1571d9"
+  "81509cf2fb1571d9",
+  "bf988ee6da460b73"
  ],
  "scripts/measure.py": [
   "83855e9ce9a8de07"
@@ -210,6 +211,7 @@
   "8cc03377fa515b7f",
   "ddf1e334faa0ac1a",
   "e2059b9467d045ec",
+  "f993466ed465cd48",
   "fe7611ae812ab91d"
  ],
  "tests/test_measure.py": [

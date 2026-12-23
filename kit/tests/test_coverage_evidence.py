@@ -249,6 +249,26 @@ def test_a_publisher_that_finishes_late_keeps_the_notes_another_put_here_since(
         assert coverage_evidence.read_note(clone, second) == _evidence(double=(3, 3))
 
 
+def test_a_note_this_clone_cannot_keep_is_published_and_the_clone_says_it_is_behind(
+    tmp_path: Path, remote: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    job = _clone(remote, tmp_path / "job")
+    commit = _commit(job, "a.py")
+    evidence = _evidence(double=(3, 3))
+    stale = job / ".git" / "refs" / "notes" / "guardrail" / "coverage.lock"
+    stale.parent.mkdir(parents=True)
+    stale.write_text("", encoding="utf-8")  # left by a git process that died
+
+    ref = coverage_evidence.publish(job, _written(tmp_path, evidence), "HEAD", "origin")
+
+    warned = capsys.readouterr().err
+    reader = _clone(remote, tmp_path / "reader")
+    assert coverage_evidence.read_note(reader, commit, "origin") == evidence
+    assert coverage_evidence.read_note(job, commit) is None
+    assert f"the note is on origin, but {ref} in this clone was not updated" in warned
+    assert "coverage.lock" in warned  # git's own words
+
+
 def test_a_push_the_remote_refuses_is_reported_in_git_s_own_words(
     tmp_path: Path, remote: Path
 ) -> None:
