@@ -171,11 +171,17 @@ cover only where the repo's CI says so. A repo that opts in attaches
 per-function counts to each mainline commit as a git note under
 `refs/notes/guardrail/` (the kit's `scripts/coverage_evidence.py publish`;
 this repo's CI does it from `make coverage`). Nothing is committed to the
-tree. A managed clone fetches those refs with the branch, and `get_cluster`
+tree. A C++ project publishes the same evidence from an lcov tracefile of a
+coverage build: the kit cuts its lines into functions by the spans its own
+analyzer gives, so the names and first lines are the snapshot's. The evidence
+can say which tests ran (`normalize --tests`), because a run that leaves a
+suite out shows what only that suite reaches as not run. A managed
+clone fetches those refs with the branch, and `get_cluster`
 reports them as `test_coverage`: figures only for a file unchanged since the
 commit the tests ran on, otherwise `stale`, `missing` or `unreported`, which
-all mean unknown. No threshold or gate reads a coverage figure, here or in
-the kit.
+all mean unknown. A module of several files (a C++ source and its header) is
+looked up file by file, and a function in the file it is written in. No
+threshold or gate reads a coverage figure, here or in the kit.
 
 ## Layout
 

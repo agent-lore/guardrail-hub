@@ -28,6 +28,9 @@ FORMAT = 1
 MAX_BYTES = 2_000_000
 # How far back along the mainline the newest note is looked for.
 LOOKBACK = 200
+# A note's own words for its tool and for the tests that ran: labels, kept short.
+TOOL_SHOWN = 80
+TESTS_SHOWN = 120
 
 State = Literal["measured", "stale", "unreported", "missing", "invalid"]
 _COUNTS = ("lines", "branches")
@@ -42,6 +45,7 @@ class Report:
     tool: str = ""
     files: Mapping[str, Any] = field(default_factory=dict)
     error: str = ""  # why the note cannot be used ("": it can)
+    tests: str = ""  # which tests ran, in the repo's words ("": it did not say)
 
 
 @dataclass(frozen=True)
@@ -55,6 +59,9 @@ class FileCoverage:
     # The file's own counts and its functions', by name within the module.
     counts: Mapping[str, Any] = field(default_factory=dict)
     error: str = ""
+    # Which tests ran. A run need not hold every test the repo has, so a line
+    # these did not run may still be run by a suite left out of it.
+    tests: str = ""
 
     def function(self, name: str, line: int | None, repeated: bool) -> Mapping[str, Any] | None:
         """The counts of the function ``name`` (as written in the module) that
@@ -123,7 +130,10 @@ def parse(commit: str, behind: int, raw: bytes) -> Report:
         return Report(commit, behind, error=f"the note is not coverage in format {FORMAT}")
     if not _valid(note.get("files")):
         return Report(commit, behind, error="the note lacks covered/total line counts")
-    return Report(commit, behind, str(note.get("tool") or "")[:80], note["files"])
+    tool = str(note.get("tool") or "")[:TOOL_SHOWN]
+    said = note.get("tests")
+    tests = " ".join(said.split())[:TESTS_SHOWN] if isinstance(said, str) else ""
+    return Report(commit, behind, tool, note["files"], tests=tests)
 
 
 def newest(entry: RepoEntry, measured: str) -> Report | None:
@@ -151,7 +161,7 @@ def _unchanged(entry: RepoEntry, path: str, then: str, now: str) -> bool:
 def _for_path(entry: RepoEntry, report: Report | None, measured: str, path: str) -> FileCoverage:
     if report is None:
         return FileCoverage("missing")
-    known = FileCoverage("measured", report.commit, report.behind, report.tool)
+    known = FileCoverage("measured", report.commit, report.behind, report.tool, tests=report.tests)
     if report.error:
         return replace(known, state="invalid", error=report.error)
     if report.behind and not _unchanged(entry, path, report.commit, measured):

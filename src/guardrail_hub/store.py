@@ -437,14 +437,14 @@ class RepoStore:
         return findings.coverage(entry.name, self.findings_history(entry))
 
     def tests_coverage(
-        self, entry: RepoEntry, measured: str, path: str
-    ) -> coverage_notes.FileCoverage:
-        """What the repo's published coverage says about one file at ``measured``.
+        self, entry: RepoEntry, measured: str, paths: list[str]
+    ) -> dict[str, coverage_notes.FileCoverage]:
+        """What the repo's published coverage says about each file at ``measured``.
 
         Read from the clone each time: a note can arrive after its commit
         (CI publishes it when the tests finish), so nothing here is cached.
         """
-        return coverage_notes.for_files(entry, measured, [path])[path]
+        return coverage_notes.for_files(entry, measured, paths)
 
     def fleet_findings(
         self, repo: str | None, days: int, *, new_only: bool = False

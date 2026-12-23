@@ -257,7 +257,8 @@ async def test_a_cluster_says_how_much_of_each_function_the_repo_s_tests_run(hub
     counts = {"line": 27, "lines": [5, 82], "branches": [2, 80]}
     files = {CORE: {"lines": [30, 110], "branches": [10, 102], "functions": {"sprawl": counts}}}
     note = hub.repo / ".git" / "note.json"
-    note.write_text(json.dumps({"format": 1, "tool": "coverage.py 7.18.0", "files": files}))
+    evidence = {"format": 1, "tool": "coverage.py 7.18.0", "tests": "pytest tests/unit"}
+    note.write_text(json.dumps({**evidence, "files": files}))
     ref = "refs/notes/guardrail/coverage"
     git(hub.repo, "notes", "--ref", ref, "add", "--file", str(note), hub.head)
 
@@ -272,6 +273,8 @@ async def test_a_cluster_says_how_much_of_each_function_the_repo_s_tests_run(hub
         "commit": hub.head,
         "commits_behind": 0,
         "tool": "coverage.py 7.18.0",
+        # Which tests those were: a line they did not run may be run by others.
+        "tests": "pytest tests/unit",
         "file": {
             "lines": {"covered": 30, "total": 110},
             "branches": {"covered": 10, "total": 102},

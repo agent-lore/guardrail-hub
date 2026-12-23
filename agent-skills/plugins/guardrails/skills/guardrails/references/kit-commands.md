@@ -37,10 +37,11 @@ python scripts/metrics_diff.py base.json head.json --check # compare, enforcing 
 python scripts/metrics_diff.py base.json head.json --json  # the same review as JSON
 ```
 
-Test coverage per function, from a coverage.py JSON report (kit 1.9.6; evidence only, nothing gates on it):
+Test coverage per function, from a coverage.py JSON report (kit 1.9.6) or, in a C++ project, from an lcov tracefile such as `gcovr --lcov` writes (kit 1.9.8). Evidence only, nothing gates on it:
 
 ```bash
-python scripts/coverage_evidence.py normalize <report.json>      # keep the counts in .guardrail/coverage.json
+python scripts/coverage_evidence.py normalize <report>           # keep the counts in .guardrail/coverage.json
+python scripts/coverage_evidence.py normalize <report> --tests "<which tests ran>"  # kit 1.9.8: and say which run it was
 python scripts/coverage_evidence.py show src/<package>/<file>.py  # covered/total lines and branches per function
 python scripts/coverage_evidence.py show --rev origin/main --fetch origin <file>  # what CI published for a commit
 python scripts/coverage_evidence.py compare --base before.json   # the functions whose counts a change moved

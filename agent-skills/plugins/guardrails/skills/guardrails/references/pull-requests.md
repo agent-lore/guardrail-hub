@@ -4,7 +4,7 @@
 
 Restructuring a long function you did not write, with tests that may not reach its branches, is the riskiest thing this skill asks of you. The guardrails measure structure; they cannot tell you the behavior held.
 
-1. **Find what exercises the code.** Read the tests that call the function, directly or through its callers. The hub may already know how much they run: `get_cluster` → `test_coverage`, and `test_coverage` on each function target, give covered and total lines and branches while `state` is `measured`. Any other state means unknown, not untested.
+1. **Find what exercises the code.** Read the tests that call the function, directly or through its callers. The hub may already know how much they run: `get_cluster` → `test_coverage`, and `test_coverage` on each function target, give covered and total lines and branches while `state` is `measured`. Any other state means unknown, not untested. `tests` says which tests that run held: if it left a suite out (integration tests, say), read what that suite covers before calling a function untested.
 2. **Measure coverage of the lines you will move**, in your checkout, if the hub gave no figures or you want them for the working tree. Only if the repo already has a coverage tool configured (look for `coverage` or `pytest-cov` in its dev dependencies): do not add one without asking. With kit 1.9.6 or newer, and coverage.py 7.6 or newer, the kit keeps the counts per function:
    ```bash
    uv run coverage run --branch -m pytest tests/<relevant tests>
@@ -12,7 +12,7 @@ Restructuring a long function you did not write, with tests that may not reach i
    python scripts/coverage_evidence.py normalize .guardrail/coverage-report.json --out before.json
    python scripts/coverage_evidence.py show --file before.json src/<package>/<file>.py
    ```
-   A repo may wrap the first three in a target of its own (`make coverage`). Running only the relevant tests understates what the whole suite covers, so say which tests you ran. On an older kit, `uv run pytest --cov=<package> --cov-branch --cov-report=term-missing` gives the uncovered lines of the file.
+   In a C++ repo on kit 1.9.8 or newer, `normalize` takes the lcov tracefile of a coverage build of its tests (`docs/quality-guide.md` has the commands, and what a figure from a compiled build does not say); use the repo's own target for it where there is one. A repo may wrap the first three in a target of its own (`make coverage`). Running only the relevant tests understates what the whole suite covers, so say which tests you ran (on kit 1.9.8 or newer `normalize --tests "<what you ran>"` keeps that with the counts). On an older kit, `uv run pytest --cov=<package> --cov-branch --cov-report=term-missing` gives the uncovered lines of the file.
 3. **If branches you will move are not covered, write characterization tests first**: tests that record what the code does today, including behavior that looks odd. Write them through the interface callers use, not against the lines you are about to move, so they survive the move. Commit them alone and see them pass *before* the refactor.
 4. **Then refactor**, and do not touch those tests in the same commit. A test that had to change is telling you the behavior changed.
 5. **After a merge of shallow modules**, tests that called the merged-away pieces directly no longer have a subject. Replace them with tests at the new interface, see those pass, and only then delete the old ones, in a commit of its own. Do not keep both layers.

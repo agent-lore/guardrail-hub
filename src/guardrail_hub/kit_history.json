@@ -8,6 +8,7 @@
   "a0ecfb814eda00c8",
   "ab2685ed2413634e",
   "ad348cc7bfde492d",
+  "aff9bb7c2d6ae195",
   "bb17dbc21fa55215",
   "c33bf276bdcfcf52",
   "c4cfa64dd712084d",
@@ -18,6 +19,7 @@
  ],
  "scripts/coverage_evidence.py": [
   "11bd37cac24f0547",
+  "4293c776a5d095d9",
   "4513b4cee13eb0e3",
   "4c502571ae113e1f",
   "6ca8bd6176142898",
@@ -131,6 +133,7 @@
   "283cb53ecd7307bc",
   "2bf6e08b17101b66",
   "60acb64c6cbdb89a",
+  "a7715fa0a6bb0cb7",
   "b126db9b1928e028",
   "ba41f07dd2fc82d3",
   "cacc80705f5aec4f",
@@ -209,6 +212,7 @@
  "tests/test_coverage_evidence.py": [
   "57240f7cbd29b476",
   "8cc03377fa515b7f",
+  "ceb04ff2a76fa93d",
   "ddf1e334faa0ac1a",
   "e2059b9467d045ec",
   "f993466ed465cd48",

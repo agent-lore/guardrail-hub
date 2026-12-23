@@ -46,6 +46,7 @@ classDiagram
     +tool str
     +counts Mapping[str, Any]
     +error str
+    +tests str
   }
   class Finding {
     +repo str
@@ -124,6 +125,7 @@ classDiagram
     +tool str
     +files Mapping[str, Any]
     +error str
+    +tests str
   }
   class Split {
     +name str
