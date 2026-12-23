@@ -387,6 +387,13 @@ def test_the_modules_own_names_for_pytest_and_its_skips_are_followed() -> None:
     assert aliased == {"skipped_tests": 2}  # and the alias itself is not a skip
 
 
+def test_the_check_for_whether_a_file_is_worth_parsing_stays_on_one_line() -> None:
+    """Whitespace that ran over line ends made it quadratic in a file's blank lines."""
+    assert sup._SKIP_HINT.search("\n\n    from pytest import skip\n")
+    assert not sup._SKIP_HINT.search("from\npytest import skip\n")
+    assert skips("\n" * 200_000 + "x = 1\n") == {}
+
+
 def test_a_mark_built_by_a_call_and_kept_under_a_name_counts_once_where_it_is_built() -> None:
     """A known limit: the uses are not followed, so two tests switched off read
     as one skip that depends on the run."""

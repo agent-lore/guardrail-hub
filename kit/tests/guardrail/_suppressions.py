@@ -81,7 +81,8 @@ _PYTHON = {
 # parsing at all.
 _PYTHON_HINT = re.compile(r"ignore|pyright|disable|noqa|nosec|pragma", re.IGNORECASE)
 _SKIP_HINT = re.compile(
-    r"\.(skip|xfail|importorskip|expectedFailure)|^\s*from\s+(pytest|unittest)\s+import",
+    r"\.(skip|xfail|importorskip|expectedFailure)"
+    + r"|^[ \t]*from[ \t]+(pytest|unittest)[ \t]+import",
     re.MULTILINE,
 )
 # clang-tidy and the coverage tools find their markers anywhere in a comment.
