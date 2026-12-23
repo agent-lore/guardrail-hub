@@ -121,7 +121,8 @@ reused agent's profile would be overwritten after each restart.
 (streamable HTTP, stateless, no authentication, same bind address as the
 dashboard). Its tools only read: they group findings into clusters (one file,
 one decision), keep standing findings within 25% of their threshold out of the
-work queue, and return bounded pages. What a `[budgets]` ratchet counts is in
+work queue, and return bounded pages. What the cycle and private-reach
+ratchets in `[budgets]` count is in
 the queue too, one finding per thing to decide: each import cycle (a cluster
 of its own, with the imports that tie it) and each module whose private names
 other modules or tests use (in that module's file cluster). Those have no
@@ -298,7 +299,11 @@ what `[review]` enables: new or worsened over-threshold functions/modules, and
 new cross-component dependencies (`enforce_new_edges`).
 `[budgets]` holds ratchets: repository-wide counts that no per-entity check
 covers (cycles, private reaches across seams), set to today's count and
-lowered as it falls. A module that spans several files is declared in
+lowered as it falls. Since kit 1.9.9 a repo can also ratchet the checks it
+switches off in place: `type_ignores`, `lint_suppressions`, `no_cover_pragmas`
+and `skipped_tests`, counted from comments and decorators (no tool is run).
+They are opt-in, `review` by default, and never a finding: one suppression is
+often right, and only the total says whether they are piling up. A module that spans several files is declared in
 `[seams.modules]`, so the private names its files share are not counted as
 reaches; never make an internal name public to move that count. **What `[review]` judges per function, module or dependency is not a
 budget** (a count of those ignores the exception files, and every PR that

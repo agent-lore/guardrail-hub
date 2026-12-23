@@ -249,6 +249,31 @@ def test_a_removed_budget_reads_as_removed_whatever_its_policy(tmp_path: Path) -
     assert "was removed in kit 1.9.1" in row  # what to do, on hover
 
 
+def test_a_suppression_budget_shows_its_count_or_a_gap_never_a_zero(tmp_path: Path) -> None:
+    older = make_metrics()  # measured before kit 1.9.9: no suppression counts
+    counted = make_metrics(suppressions={"type_ignores": 7, "skipped_tests": 0})
+    pages = {}
+    for name, snapshot in (("older", older), ("counted", counted)):
+        repo = make_repo(tmp_path / name, snapshots=[snapshot])
+        toml = repo / "docs" / "architecture.toml"
+        toml.write_text(toml.read_text(encoding="utf-8") + "type_ignores = 5\n", encoding="utf-8")
+        config = HubConfig(
+            repos=(RepoEntry(name="fixture", path=repo, family="test"),), server=ServerConfig()
+        )
+        client = TestClient(create_app(config))
+        page = client.get("/repos/fixture").text
+        row = page[page.index("<code>type_ignores</code>") :].split("</tr>")[0]
+        trend = client.get("/repos/fixture/history.json").json()
+        pages[name] = (row, trend["series"]["suppressions.type_ignores"])
+
+    row, trend = pages["counted"]
+    assert '<td class="num">7</td>' in row and ">review needed</span>" in row  # 7 over 5
+    assert trend == [7]
+    row, trend = pages["older"]
+    assert '<td class="num">—</td>' in row and ">unknown</span>" in row
+    assert trend == [None]
+
+
 def test_repo_page_shows_hotspots_and_coupling_panels(tmp_path: Path) -> None:
     repo = make_repo(tmp_path)
     for i in range(3):

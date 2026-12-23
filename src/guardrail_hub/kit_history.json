@@ -4,6 +4,7 @@
   "24689edbaeb42395",
   "2e539bf0bd3d7edd",
   "67431dffa7996b87",
+  "741466fd21f45a4e",
   "9fbb4d9c51cc9551",
   "a0ecfb814eda00c8",
   "ab2685ed2413634e",
@@ -37,6 +38,7 @@
   "34d467f069335168",
   "3a9b2b62278de5ff",
   "68b9b13973c66436",
+  "940f1b170d54f3f4",
   "98802e4f75af84b7",
   "a276a6cc304a2ab1",
   "ac04b274247a1d8c",
@@ -60,6 +62,7 @@
   "a2828331a3f58c24",
   "a4c9843033989857",
   "a527fc95c6c6f368",
+  "b036e69ddb716b22",
   "bc15fc0e4087ea81",
   "cdef89775f2cd88b"
  ],
@@ -76,6 +79,7 @@
   "7f9ba3a778df2602",
   "abb76d87f0fcce65",
   "b35573524569108e",
+  "b63346bcbc38a43b",
   "b8b5d463e3716c2c",
   "c0358b1ea4692466",
   "cb14db80eaab4bb7"
@@ -113,7 +117,8 @@
  "tests/guardrail/_measurement.py": [
   "016d2d83f5117388",
   "07dbe45fd7254639",
-  "29c7d8d591eeb29f"
+  "29c7d8d591eeb29f",
+  "43cdf7e424ab85d3"
  ],
  "tests/guardrail/_metrics_render.py": [
   "3ab0125c36a9fbcd",
@@ -121,6 +126,7 @@
   "43f7f9e2ec057097",
   "548c538de2c3fbdd",
   "631b84e12bebe9ee",
+  "722c972432d635c1",
   "73c7b383b65cb9fe",
   "78e8f379126b43ff",
   "8a5f7a72be074654",
@@ -132,6 +138,7 @@
   "2665c05d9709a87e",
   "283cb53ecd7307bc",
   "2bf6e08b17101b66",
+  "30a62d8527c6eec1",
   "60acb64c6cbdb89a",
   "a7715fa0a6bb0cb7",
   "b126db9b1928e028",
@@ -155,6 +162,9 @@
   "4ba55a84a305c4f5",
   "c3b6a0d8ddfd06bb",
   "fad7f94b8b29a440"
+ ],
+ "tests/guardrail/_suppressions.py": [
+  "bf1923d472c6efa6"
  ],
  "tests/guardrail/_tool_catalog.py": [
   "d2ec63619971840a"
@@ -193,6 +203,7 @@
  ],
  "tests/guardrail/test_metrics_budgets.py": [
   "239afa9e717259cd",
+  "314fe3232049bb75",
   "61e6b77e42f49e9c",
   "7a2204075d067ded",
   "9e9a9a1c4724a623",
@@ -221,6 +232,7 @@
  "tests/test_measure.py": [
   "465b9d0490f22415",
   "5d40713216a754a4",
+  "9bcfdcfc866ee63b",
   "9cbe1f9314fe9345"
  ],
  "tests/test_metrics_diff.py": [
@@ -241,6 +253,7 @@
   "22ffe5ab68dbebe9",
   "29d46538bfcbf40d",
   "4a8bc9303ec37915",
+  "8b6febf8d1b3e8ab",
   "8c84c2fc8a664b26",
   "98060553bfba9a1a",
   "a984a287b0e20e0b",

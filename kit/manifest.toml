@@ -49,6 +49,10 @@ path = "tests/guardrail/_shape.py"
 role = "core"
 
 [[files]]
+path = "tests/guardrail/_suppressions.py"
+role = "core"
+
+[[files]]
 path = "tests/guardrail/test_architecture_diagram.py"
 role = "core"
 

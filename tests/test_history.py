@@ -119,6 +119,27 @@ def test_history_preserves_same_second_commits_and_full_identity(tmp_path: Path)
     assert len(payload["timestamps"]) == 2
 
 
+def test_a_suppression_count_charts_as_a_gap_where_it_was_not_measured(tmp_path: Path) -> None:
+    before_kit_1_9_9 = make_metrics()
+    python = make_metrics(suppressions={"type_ignores": 7, "skipped_tests": 0})
+    cpp = make_metrics(
+        suppressions={"skipped_tests": 2},
+        measurement={"capabilities": {"suppressions.type_ignores": "unsupported"}},
+    )
+    repo = make_repo(tmp_path, snapshots=[before_kit_1_9_9, python, cpp])
+    keys = ["suppressions.type_ignores", "suppressions.skipped_tests"]
+
+    payload = series(mine_history(_entry(repo), "main"), keys)
+
+    assert payload["series"]["suppressions.type_ignores"] == [None, 7, None]
+    assert payload["value_statuses"]["suppressions.type_ignores"] == [
+        "missing",
+        "measured",
+        "unsupported",
+    ]
+    assert payload["series"]["suppressions.skipped_tests"] == [None, 0, 2]
+
+
 def test_definition_boundaries_and_unsupported_metrics_are_explicit(tmp_path: Path) -> None:
     a = make_metrics(
         measurement={"analyzer_version": "1", "capabilities": {"domain": "unsupported"}}

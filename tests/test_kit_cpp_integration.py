@@ -45,6 +45,8 @@ Foundation = ["Util", "Gen"]
 cross_component_module_edges = 4
 component_cycles = 0
 module_cycles = 0
+lint_suppressions = 1
+type_ignores = 0
 
 [domain]
 include_modules = []
@@ -61,10 +63,15 @@ SOURCES = {
         '#include "core/engine.h"\n'
         '#include "gen/api.pb.h"\n'
         "// block comment lines are counted as sloc (accepted approximation)\n"
-        "int Engine::run() { return 0; }\n"
+        "int Engine::run() { return 0; }  // NOLINT(readability-convert-member-functions-to-static)\n"
     ),
     "src/app/main.cpp": (
         '#include "core/engine.h"\n#include "util/log.h"\nint main() { return Engine{}.run(); }\n'
+    ),
+    "tests/test_engine.cpp": (
+        '#include "core/engine.h"\n'
+        "TEST(Engine, DISABLED_Runs) { EXPECT_EQ(Engine{}.run(), 0); }\n"
+        'TEST(Engine, OnTheRobot) { if (!on_robot()) GTEST_SKIP() << "host build"; }\n'
     ),
 }
 
@@ -141,6 +148,31 @@ def test_metrics_merge_pairs_and_language_sections(cpp_project: Path) -> None:
     assert metrics["complexity"]["components"]["Core"]["max_function"] == (
         "agent.core.engine.Engine::run()"
     )
+
+
+def test_suppressions_are_counted_where_cpp_has_them_and_unmeasured_where_it_does_not(
+    cpp_project: Path,
+) -> None:
+    metrics = json.loads((cpp_project / ".guardrail" / "metrics.json").read_text(encoding="utf-8"))
+    report = (cpp_project / ".guardrail" / "metrics.md").read_text(encoding="utf-8")
+
+    # No count of type suppressions: C++ has none to count, which is not zero.
+    assert metrics["suppressions"] == {
+        "conditional_skips": 1,
+        "lint_suppressions": 1,
+        "no_cover_pragmas": 0,
+        "skipped_tests": 1,
+        "modules": {"agent.core.engine": {"lint_suppressions": 1}},
+        "test_files": {"tests/test_engine.cpp": {"conditional_skips": 1, "skipped_tests": 1}},
+    }
+    assert metrics["measurement"]["capabilities"]["suppressions.type_ignores"] == "unsupported"
+    # The declared budgets: one is held at its count, the other has no measurement.
+    assert metrics["review"]["actuals"]["lint_suppressions"] == 1
+    assert "type_ignores" not in metrics["review"]["actuals"]
+    assert "| `lint_suppressions` | 1 | 1 | held | review |" in report
+    assert "| `type_ignores` | — | 0 | unmeasured | review |" in report
+    assert "Budget type_ignores has no supported measurement." in report
+    assert "(`type: ignore`, `pyright: ignore`): not measured for this language" in report
 
 
 def test_a_tracefile_becomes_coverage_of_the_functions_the_snapshot_names(

@@ -217,6 +217,43 @@ The budget keys that remain:
 | `cross_component_module_edges` | An existing dependency deepening: `[review]` sees a dependency appear, never grow |
 | `tier_skipping_edges` | A property of the whole component graph |
 | `complexity_p90` | A statistic over every function, not a count of offenders |
+| `type_ignores`, `lint_suppressions`, `no_cover_pragmas`, `skipped_tests` | Checks switched off in place: each is small, and only the total says whether they are piling up (kit 1.9.9) |
+
+### Suppression counts
+
+A `# type: ignore`, a `# noqa`, a `# pragma: no cover` and a skipped test each
+switch a check off where it fired. One of them is often right: a gap in a
+third-party stub, a branch no test can reach, a test waiting on a fix. None has
+a review date, so nothing notices when they accumulate. The snapshot counts
+them (`suppressions`), from comments and decorators only: no linter, type
+checker or test run is involved.
+
+| Key | Counts |
+|---|---|
+| `type_ignores` | `# type: ignore` and `# pyright: ignore`, with or without codes, and a rule switched off for a whole file (`# pyright: reportX=false`, `# mypy: ignore-errors`). Python only: a C++ project has no such count, and a budget for it reads `unmeasured` |
+| `lint_suppressions` | `# noqa` (also `# ruff: noqa`, `# flake8: noqa`), `# pylint: disable`, `# nosec`. C++: `NOLINT`, `NOLINTNEXTLINE`, `NOLINTBEGIN` |
+| `no_cover_pragmas` | `# pragma: no cover`, `# pragma: no branch`. C++: the `LCOV_EXCL_` and `GCOVR_EXCL_` markers that open an exclusion |
+| `skipped_tests` | Tests that never run, or are expected to fail, on any machine: `pytest.mark.skip` and an `xfail` with no condition (on the test, its class, the module's `pytestmark` or a `pytest.param`), the `unittest` equivalents, and a test whose body opens with `pytest.skip`. C++: a GoogleTest named `DISABLED_` |
+
+What is counted where:
+
+- The three comment counts cover the measured source (the modules of the
+  snapshot), not the tests. `suppressions.modules` names the modules that hold
+  any. One comment counts once a kind, and a marker inside a string literal is
+  not counted. `# fmt: off` is layout, not a check, and is not counted.
+- Skips are counted in the project's own tests (`suppressions.test_files`).
+- A skip that depends on the run is reported as `conditional_skips` and is not
+  a budget: `skipif`, an `xfail` with a condition, a `pytest.skip` behind an
+  `if` or further down a test, `importorskip`, `GTEST_SKIP`. A test that needs
+  a tool this machine lacks is not the same debt as one switched off.
+
+Each of the four keys can be declared in `[budgets]` at today's count and
+lowered as it falls, like any other ratchet. They are opt-in (a repo that
+declares none is told nothing) and `review` by default, so an increase is
+reported and does not block. This is a count that should fall, not a rule that
+suppressions are bad: the PR that needs one more raises the line by one and
+says why, and that is the review. Do not remove a suppression that is right, or
+restructure code, to move the count.
 
 The summary counts with a threshold in their name (`functions_over_10`,
 `functions_over_75_lines`, `modules_over_800_lines`) and the trend charts count
