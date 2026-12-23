@@ -51,6 +51,9 @@ enabled = true
 #                                     # Keep it the hub's own: registering sets its name
 #                                     # and type to "Guardrail Hub" / guardrail-hub.
 # timeout_s = 10
+# refactor_grace_days = 14            # (1 to 3650) a decision to refactor whose task was completed
+#                                     # longer ago than this, with nothing it decided
+#                                     # smaller or gone, is back in the work queue
 
 # Replace these fictional entries with your local repositories.
 [[repos]]

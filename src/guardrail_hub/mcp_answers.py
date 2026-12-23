@@ -16,7 +16,7 @@ import asyncio
 import dataclasses
 import datetime
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -48,6 +48,14 @@ _LITHOS_NOTES: dict[LithosState, str] = {
 }
 
 
+def as_recorded(decisions: Mapping[str, Decision]) -> dict[str, triage.Recorded]:
+    """Lithos's decisions as the triage rule reads them."""
+    return {
+        key: triage.Recorded(d.resolved_at, d.value, d.about, d.verdict, d.created_at, d.id)
+        for key, d in decisions.items()
+    }
+
+
 @dataclass(frozen=True)
 class LithosView:
     """The open tasks and recorded decisions about findings, or why they are unknown."""
@@ -56,6 +64,8 @@ class LithosView:
     open: Mapping[str, TaskRef] = field(default_factory=dict)
     decided: Mapping[str, Decision] = field(default_factory=dict)
     error: str = ""
+    # How long a decision to refactor has to show in the measurements.
+    grace: datetime.timedelta = triage.REFACTOR_GRACE
 
     def payload(self) -> Payload:
         note = ": ".join(part for part in (self.error, _LITHOS_NOTES[self.state]) if part)
@@ -71,15 +81,31 @@ class LithosView:
 
     def decided_on(self) -> dict[str, triage.Recorded]:
         """Each finding's newest recorded decision (empty when Lithos is unknown)."""
-        return {
-            key: triage.Recorded(d.resolved_at, d.value, d.about) for key, d in self.decided.items()
-        }
+        return as_recorded(self.decided)
 
-    def decision_state(self, finding: Finding) -> triage.DecisionState | None:
-        """Whether a recorded decision still covers the finding (None: Lithos is unknown)."""
+    def clusters(self, rows: Iterable[Finding], covered: Iterable[Coverage]) -> list[Cluster]:
+        """``rows`` grouped into clusters, each finding judged by its recorded decision.
+
+        ``covered`` is the coverage of each repo the rows come from: it says
+        what is still measured there, which the rows of a window do not.
+        """
+        at_tip = frozenset[str]().union(*(c.at_tip for c in covered))
+        return triage.cluster_findings(rows, self.decided_on(), at_tip=at_tip, grace=self.grace)
+
+    def decision_state(
+        self, finding: Finding, rows: Sequence[Finding], covered: Coverage
+    ) -> triage.DecisionState | None:
+        """Whether a recorded decision still covers the finding (None: Lithos is unknown).
+
+        ``rows`` is every finding of the finding's repo and ``covered`` that
+        repo's coverage: a refactor is judged by what its task did to any
+        finding it decides (``triage.landed``).
+        """
         if self.state != "ok":
             return None
-        return triage.decision_state(finding, self.decided_on())
+        decided = self.decided_on()
+        shown = triage.landed(rows, decided, covered.at_tip)
+        return triage.decision_state(finding, decided, shown=shown, grace=self.grace)
 
     def count(self, known: Mapping[str, TaskRef | Decision], keys: Sequence[str]) -> int | None:
         """How many tasks Lithos has about ``keys`` (None: it could not be asked).
@@ -100,10 +126,14 @@ class LithosReader:
     """
 
     def __init__(
-        self, lithos: LithosTasks | None, clock: Callable[[], float] = time.monotonic
+        self,
+        lithos: LithosTasks | None,
+        clock: Callable[[], float] = time.monotonic,
+        grace: datetime.timedelta = triage.REFACTOR_GRACE,
     ) -> None:
         self._lithos = lithos
         self._clock = clock
+        self._grace = grace
         self._outage: tuple[float, LithosView] | None = None
 
     async def view(self) -> LithosView:
@@ -120,7 +150,7 @@ class LithosReader:
             self._outage = (self._clock(), down)
             return down
         self._outage = None
-        return LithosView("ok", tasks, decided)
+        return LithosView("ok", tasks, decided, grace=self._grace)
 
 
 # ── Shaping answers ────────────────────────────────────────────────────
@@ -173,8 +203,14 @@ def finding_row(finding: Finding) -> Payload:
     }
 
 
-def finding_detail(finding: Finding, lithos: LithosView) -> Payload:
-    """One finding with its history, its exception and what Lithos holds about it."""
+def finding_detail(
+    finding: Finding, lithos: LithosView, rows: Sequence[Finding], covered: Coverage
+) -> Payload:
+    """One finding with its history, its exception and what Lithos holds about it.
+
+    ``rows`` is every finding of its repo and ``covered`` that repo's
+    coverage (see ``LithosView.decision_state``).
+    """
     return {
         **finding_row(finding),
         "module": finding.module,
@@ -188,7 +224,7 @@ def finding_detail(finding: Finding, lithos: LithosView) -> Payload:
         "exception_review": finding.review,
         "task": lithos.task(finding.key),
         "prior_decision": lithos.decision(finding.key),
-        "decision_state": lithos.decision_state(finding),
+        "decision_state": lithos.decision_state(finding, rows, covered),
         "history_from": finding.history_from.isoformat() if finding.history_from else None,
     }
 
@@ -568,10 +604,10 @@ def repo_status(
     history: FindingHistory | None,
     rows: Sequence[Finding],
     covered: Coverage,
-    decided: Mapping[str, triage.Recorded],
+    lithos: LithosView,
 ) -> Payload:
     """One repo's line in ``fleet_status`` (the tool adds its checkout)."""
-    clusters = triage.cluster_findings(rows, decided)
+    clusters = lithos.clusters(rows, [covered])
     reviews = findings.exception_reviews(history) if history and not history.error else []
     return {
         "repo": entry.name,

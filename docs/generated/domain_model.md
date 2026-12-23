@@ -27,6 +27,7 @@ classDiagram
     +measured_date datetime.date | None
     +head str
     +error str
+    +at_tip frozenset[str]
   }
   class ExceptionReview {
     +repo str
@@ -68,6 +69,7 @@ classDiagram
     +review str
     +grew_at datetime.datetime | None
     +history_from datetime.datetime | None
+    +fell_at datetime.datetime | None
     +budget int | None
   }
   class FindingHistory {
@@ -87,6 +89,9 @@ classDiagram
     +at str
     +value int | None
     +about str
+    +verdict str
+    +filed str
+    +task str
   }
   class RepoSummary {
     +new int

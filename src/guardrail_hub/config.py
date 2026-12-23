@@ -104,6 +104,8 @@ DEFAULT_LITHOS_AGENT = "guardrail-hub"
 # Lithos's agent-id rule: it refuses a new id that breaks it (``invalid_agent_id``).
 _AGENT_ID = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?")
 _AGENT_ID_MAX = 64
+# Ten years: longer than any refactor waits, and far inside what a date can hold.
+MAX_REFACTOR_GRACE_DAYS = 3650
 
 
 @dataclass(frozen=True)
@@ -112,12 +114,16 @@ class LithosConfig:
 
     Disabled (no ``[lithos]`` table) hides the task actions; a present table
     enables them by default. ``url`` is the Lithos MCP endpoint (streamable HTTP).
+    ``refactor_grace_days`` is how long after its task is completed a decision
+    to refactor has to show in the measurements before the hub says it never
+    landed.
     """
 
     enabled: bool = False
     url: str = DEFAULT_LITHOS_URL
     agent: str = DEFAULT_LITHOS_AGENT
     timeout_s: int = 10
+    refactor_grace_days: int = 14
 
 
 @dataclass(frozen=True)
@@ -319,9 +325,16 @@ def _parse_lithos(raw: Any) -> LithosConfig:
         url=url,
         agent=_optional_str(raw, "agent", DEFAULT_LITHOS_AGENT, where),
         timeout_s=_optional_int(raw, "timeout_s", LithosConfig.timeout_s, where),
+        refactor_grace_days=_optional_int(
+            raw, "refactor_grace_days", LithosConfig.refactor_grace_days, where
+        ),
     )
     if config.timeout_s < 1:
         raise ConfigError(f"{where}: 'timeout_s' must be at least 1")
+    if not 1 <= config.refactor_grace_days <= MAX_REFACTOR_GRACE_DAYS:
+        raise ConfigError(
+            f"{where}: 'refactor_grace_days' must be from 1 to {MAX_REFACTOR_GRACE_DAYS}"
+        )
     if len(config.agent) > _AGENT_ID_MAX or not _AGENT_ID.fullmatch(config.agent):
         raise ConfigError(
             f"{where}: 'agent' must be a Lithos agent id: lowercase letters, digits and "

@@ -11,14 +11,15 @@ FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, the 
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
-| `guardrail_hub.mcp_answers` | M | 2 | 22 |
+| `guardrail_hub.mcp_answers` | M | 2 | 23 |
 | `guardrail_hub.web` | M | 0 | 3 |
 | `guardrail_hub.web_attention` | M | 0 | 10 |
-| `guardrail_hub.web_mcp` | M | 1 | 4 |
+| `guardrail_hub.web_mcp` | L | 1 | 4 |
 
 ## Public API
 
 ### `guardrail_hub.mcp_answers`
+- def `as_recorded` — Lithos's decisions as the triage rule reads them.
 - class `LithosView` — The open tasks and recorded decisions about findings, or why they are unknown.
 - class `LithosReader` — Asks Lithos what it holds about findings, and backs off after an outage.
 - def `coverage_payload`

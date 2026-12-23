@@ -24,6 +24,7 @@ from guardrail_hub import findings, triage
 from guardrail_hub.errors import LithosError, LithosRefusal
 from guardrail_hub.findings import AttentionBoard, ExceptionReview, Finding, FindingHistory
 from guardrail_hub.lithos_tasks import Decision, LithosTasks, TaskDraft, TaskRef, baselines
+from guardrail_hub.mcp_answers import as_recorded
 from guardrail_hub.models import RepoEntry
 from guardrail_hub.store import RepoStore
 
@@ -325,6 +326,8 @@ class _Deps:
     templates: Jinja2Templates
     lithos: LithosTasks | None
     allowed_hosts: frozenset[str]
+    # How long a decision to refactor has to show in the measurements.
+    grace: datetime.timedelta
     locks: dict[str, asyncio.Lock] = field(default_factory=dict)
 
 
@@ -334,11 +337,15 @@ def register(
     templates: Jinja2Templates,
     lithos: LithosTasks | None,
     bind_host: str,
+    grace: datetime.timedelta,
 ) -> None:
-    """Add the Attention routes to ``app``; ``bind_host`` is the hub's own address."""
+    """Add the Attention routes to ``app``; ``bind_host`` is the hub's own address.
+
+    ``grace`` is how long a decision to refactor has to show in the measurements.
+    """
     templates.env.globals["sparkline"] = sparkline
     templates.env.globals["finding_labels"] = LABELS
-    app.state.attention = _Deps(store, templates, lithos, LOOPBACK_HOSTS | {bind_host})
+    app.state.attention = _Deps(store, templates, lithos, LOOPBACK_HOSTS | {bind_host}, grace)
     app.include_router(router)
 
 
@@ -388,12 +395,13 @@ async def _decisions(deps: _Deps, repo: str, days: int) -> tuple[dict[str, Decis
         recorded = await deps.lithos.decisions()
     except LithosError as exc:
         return {}, str(exc)
-    decided_on = {
-        key: triage.Recorded(d.resolved_at, d.value, d.about) for key, d in recorded.items()
-    }
+    decided_on = as_recorded(recorded)
     name = repo if deps.store.entry(repo) is not None else None
-    rows, _ = await asyncio.to_thread(deps.store.fleet_findings, name, days)
-    return {f.key: recorded[f.key] for f in rows if triage.settled(f, decided_on)}, ""
+    rows, covered = await asyncio.to_thread(deps.store.fleet_findings, name, days)
+    at_tip = frozenset[str]().union(*(c.at_tip for c in covered))
+    shown = triage.landed(rows, decided_on, at_tip)
+    standing = (f for f in rows if triage.settled(f, decided_on, shown=shown, grace=deps.grace))
+    return {f.key: recorded[f.key] for f in standing}, ""
 
 
 def _usable(history: FindingHistory | None) -> FindingHistory:

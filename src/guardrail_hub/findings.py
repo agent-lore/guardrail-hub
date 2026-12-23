@@ -97,6 +97,10 @@ class Finding:
     # nothing: a rise there cannot be seen, so with no ``grew_at`` it can vouch
     # for "has not grown" only from here on.
     history_from: datetime.datetime | None = None
+    # When the value last went down, or the finding went away before coming
+    # back (UTC; None: the history kept shows neither). A refactor that landed
+    # shows up here.
+    fell_at: datetime.datetime | None = None
     # For what a ratchet counts: the repo-wide count its ``[budgets]`` key
     # declares. None for any other finding, and where the repo declares none.
     budget: int | None = None
@@ -341,6 +345,19 @@ def _last_rise(series: tuple[int | None, ...]) -> int | None:
     return None
 
 
+def _last_fall(series: tuple[int | None, ...]) -> int | None:
+    """The newest commit at which the value went down or away (None: the series shows none).
+
+    Going away counts: a finding that dropped under its threshold and came
+    back later did get smaller in between.
+    """
+    for i in range(len(series) - 1, 0, -1):
+        before, after = series[i - 1], series[i]
+        if before is not None and (after is None or after < before):
+            return i
+    return None
+
+
 def _committed_at(history: FindingHistory, index: int) -> datetime.datetime:
     """When commit ``index`` was made, in UTC.
 
@@ -361,6 +378,11 @@ def _committed_at(history: FindingHistory, index: int) -> datetime.datetime:
 def _grew_at(history: FindingHistory, series: tuple[int | None, ...]) -> datetime.datetime | None:
     rose = _last_rise(series)
     return None if rose is None else _committed_at(history, rose)
+
+
+def _fell_at(history: FindingHistory, series: tuple[int | None, ...]) -> datetime.datetime | None:
+    fell = _last_fall(series)
+    return None if fell is None else _committed_at(history, fell)
 
 
 def _worsened_at(series: tuple[int | None, ...], base: int) -> int:
@@ -453,6 +475,7 @@ def _finding(ctx: _Context, identity: Identity, status: Status, since: int) -> F
         review=str(exc.get("review", "")),
         grew_at=_grew_at(ctx.history, series),
         history_from=_committed_at(ctx.history, 0),
+        fell_at=_fell_at(ctx.history, series),
         budget=_budget(tip, metric),
     )
 
@@ -642,6 +665,10 @@ class Coverage:
     measured_date: datetime.date | None = None
     head: str = ""  # the newest mainline commit
     error: str = ""
+    # The key of everything measured at ``measured``. A window's findings leave
+    # some of it out (a dependency older than the window), so a key missing
+    # from them is gone from the code only when it is missing here too.
+    at_tip: frozenset[str] = frozenset()
 
     @property
     def complete(self) -> bool:
@@ -665,7 +692,12 @@ def coverage(repo: str, history: FindingHistory | None) -> Coverage:
     state: CoverageState = (
         "invalid" if history.error else "current" if history.current else "behind"
     )
-    return Coverage(repo, state, sha, date, history.head or sha, history.error)
+    at_tip = frozenset(
+        f"{repo}|{metric}|{target}"
+        for (metric, target), series in history.values.items()
+        if series[-1] is not None
+    )
+    return Coverage(repo, state, sha, date, history.head or sha, history.error, at_tip)
 
 
 def find(board_findings: Iterable[Finding], key: str) -> Finding | None:
