@@ -1,0 +1,6033 @@
+{
+ "files": {
+  "src/guardrail_hub/__init__.py": {
+   "branches": [
+    0,
+    0
+   ],
+   "functions": {},
+   "lines": [
+    1,
+    1
+   ]
+  },
+  "src/guardrail_hub/__main__.py": {
+   "branches": [
+    0,
+    2
+   ],
+   "functions": {},
+   "lines": [
+    0,
+    3
+   ]
+  },
+  "src/guardrail_hub/archmap.py": {
+   "branches": [
+    18,
+    20
+   ],
+   "functions": {
+    "ArchMap.component_of": {
+     "branches": [
+      6,
+      6
+     ],
+     "line": 48,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "ArchMap.module_of": {
+     "branches": [
+      10,
+      10
+     ],
+     "line": 28,
+     "lines": [
+      13,
+      13
+     ]
+    },
+    "load_archmap": {
+     "branches": [
+      2,
+      4
+     ],
+     "line": 58,
+     "lines": [
+      15,
+      16
+     ]
+    }
+   },
+   "lines": [
+    48,
+    49
+   ]
+  },
+  "src/guardrail_hub/budget_ledger.py": {
+   "branches": [
+    32,
+    34
+   ],
+   "functions": {
+    "_Scan.exception_files": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 110,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "_Scan.limits_at": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 119,
+     "lines": [
+      10,
+      12
+     ]
+    },
+    "_Scan.parsed": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 102,
+     "lines": [
+      4,
+      6
+     ]
+    },
+    "_changes": {
+     "branches": [
+      9,
+      10
+     ],
+     "line": 138,
+     "lines": [
+      13,
+      14
+     ]
+    },
+    "_exception_entry": {
+     "branches": [
+      3,
+      4
+     ],
+     "line": 54,
+     "lines": [
+      5,
+      6
+     ]
+    },
+    "_inline_exceptions": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 63,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "_is_int": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 50,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_numeric_budgets": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 86,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "_scoped": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 36,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_split_listing": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 77,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "_toml": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 70,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "architecture_path": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 40,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "exceptions_path": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 45,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "mine_ledger": {
+     "branches": [
+      6,
+      6
+     ],
+     "line": 165,
+     "lines": [
+      14,
+      14
+     ]
+    },
+    "raise_counts": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 188,
+     "lines": [
+      5,
+      5
+     ]
+    }
+   },
+   "lines": [
+    107,
+    113
+   ]
+  },
+  "src/guardrail_hub/budgets.py": {
+   "branches": [
+    5,
+    8
+   ],
+   "functions": {
+    "_level": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 45,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "budget_actual": {
+     "branches": [
+      1,
+      2
+     ],
+     "line": 32,
+     "lines": [
+      5,
+      6
+     ]
+    },
+    "budget_statuses": {
+     "branches": [
+      4,
+      6
+     ],
+     "line": 50,
+     "lines": [
+      11,
+      13
+     ]
+    }
+   },
+   "lines": [
+    27,
+    30
+   ]
+  },
+  "src/guardrail_hub/checkouts.py": {
+   "branches": [
+    12,
+    12
+   ],
+   "functions": {
+    "clone_dir": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 30,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "last_fetch": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 83,
+     "lines": [
+      8,
+      8
+     ]
+    },
+    "refresh": {
+     "branches": [
+      8,
+      8
+     ],
+     "line": 49,
+     "lines": [
+      24,
+      24
+     ]
+    },
+    "resolve": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 42,
+     "lines": [
+      3,
+      3
+     ]
+    }
+   },
+   "lines": [
+    53,
+    53
+   ]
+  },
+  "src/guardrail_hub/cli.py": {
+   "branches": [
+    35,
+    42
+   ],
+   "functions": {
+    "_build_parser": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 18,
+     "lines": [
+      36,
+      36
+     ]
+    },
+    "_cmd_apply": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 268,
+     "lines": [
+      0,
+      4
+     ]
+    },
+    "_cmd_drift": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 105,
+     "lines": [
+      9,
+      9
+     ]
+    },
+    "_cmd_findings": {
+     "branches": [
+      7,
+      8
+     ],
+     "line": 204,
+     "lines": [
+      14,
+      15
+     ]
+    },
+    "_cmd_measure": {
+     "branches": [
+      3,
+      4
+     ],
+     "line": 179,
+     "lines": [
+      12,
+      13
+     ]
+    },
+    "_cmd_measure.report": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 193,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "_cmd_serve": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 262,
+     "lines": [
+      0,
+      2
+     ]
+    },
+    "_cmd_upgrade": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 168,
+     "lines": [
+      7,
+      7
+     ]
+    },
+    "_cmd_version": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 254,
+     "lines": [
+      0,
+      4
+     ]
+    },
+    "_days": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 97,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "_drift_json": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 119,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "_drift_text": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 136,
+     "lines": [
+      9,
+      9
+     ]
+    },
+    "_findings_json": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 229,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "_findings_text": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 241,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "_upgrade_one": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 152,
+     "lines": [
+      11,
+      11
+     ]
+    },
+    "main": {
+     "branches": [
+      10,
+      14
+     ],
+     "line": 282,
+     "lines": [
+      16,
+      20
+     ]
+    }
+   },
+   "lines": [
+    156,
+    173
+   ]
+  },
+  "src/guardrail_hub/config.py": {
+   "branches": [
+    84,
+    88
+   ],
+   "functions": {
+    "HubConfig.repo": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 138,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "_apply_env_overrides": {
+     "branches": [
+      12,
+      12
+     ],
+     "line": 356,
+     "lines": [
+      24,
+      24
+     ]
+    },
+    "_apply_measure_env": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 385,
+     "lines": [
+      8,
+      8
+     ]
+    },
+    "_config_dir": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 148,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "_data_dir": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 51,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "_default_checkouts_dir": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 58,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_default_config_candidates": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 159,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_default_measure_dir": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 63,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_optional_bool": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 209,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "_optional_int": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 202,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "_optional_project": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 230,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "_optional_str": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 195,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "_optional_subdir": {
+     "branches": [
+      3,
+      4
+     ],
+     "line": 216,
+     "lines": [
+      6,
+      7
+     ]
+    },
+    "_parse_bool_env": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 347,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "_parse_checkouts": {
+     "branches": [
+      8,
+      8
+     ],
+     "line": 276,
+     "lines": [
+      12,
+      12
+     ]
+    },
+    "_parse_lithos": {
+     "branches": [
+      12,
+      12
+     ],
+     "line": 313,
+     "lines": [
+      16,
+      16
+     ]
+    },
+    "_parse_measure": {
+     "branches": [
+      9,
+      10
+     ],
+     "line": 292,
+     "lines": [
+      13,
+      14
+     ]
+    },
+    "_parse_repos": {
+     "branches": [
+      7,
+      8
+     ],
+     "line": 238,
+     "lines": [
+      14,
+      15
+     ]
+    },
+    "_parse_server": {
+     "branches": [
+      3,
+      4
+     ],
+     "line": 265,
+     "lines": [
+      4,
+      5
+     ]
+    },
+    "_require_str": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 188,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "find_config_path": {
+     "branches": [
+      8,
+      8
+     ],
+     "line": 167,
+     "lines": [
+      10,
+      10
+     ]
+    },
+    "load_config": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 396,
+     "lines": [
+      8,
+      9
+     ]
+    }
+   },
+   "lines": [
+    224,
+    229
+   ]
+  },
+  "src/guardrail_hub/coupling.py": {
+   "branches": [
+    15,
+    16
+   ],
+   "functions": {
+    "mine_coupling": {
+     "branches": [
+      15,
+      16
+     ],
+     "line": 25,
+     "lines": [
+      29,
+      30
+     ]
+    }
+   },
+   "lines": [
+    40,
+    41
+   ]
+  },
+  "src/guardrail_hub/coverage_notes.py": {
+   "branches": [
+    38,
+    40
+   ],
+   "functions": {
+    "FileCoverage.function": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 66,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "_counted": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 112,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "_for_path": {
+     "branches": [
+      8,
+      8
+     ],
+     "line": 218,
+     "lines": [
+      11,
+      11
+     ]
+    },
+    "_is_named": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 86,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "_pair": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 103,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_unchanged": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 212,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "_valid": {
+     "branches": [
+      7,
+      8
+     ],
+     "line": 122,
+     "lines": [
+      8,
+      9
+     ]
+    },
+    "for_files": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 232,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "newest": {
+     "branches": [
+      7,
+      8
+     ],
+     "line": 153,
+     "lines": [
+      11,
+      12
+     ]
+    },
+    "notes_ref": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 97,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "parse": {
+     "branches": [
+      6,
+      6
+     ],
+     "line": 134,
+     "lines": [
+      14,
+      14
+     ]
+    },
+    "published": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 193,
+     "lines": [
+      9,
+      9
+     ]
+    }
+   },
+   "lines": [
+    131,
+    133
+   ]
+  },
+  "src/guardrail_hub/docs_render.py": {
+   "branches": [
+    16,
+    18
+   ],
+   "functions": {
+    "_HubRenderer.fence": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 29,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "_is_external": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 36,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_make_parser": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 63,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "_make_parser._rewrite_links": {
+     "branches": [
+      7,
+      8
+     ],
+     "line": 66,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "contained": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 88,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "render_markdown": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 78,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "render_plain": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 83,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "rewrite_href": {
+     "branches": [
+      7,
+      8
+     ],
+     "line": 40,
+     "lines": [
+      12,
+      13
+     ]
+    }
+   },
+   "lines": [
+    53,
+    54
+   ]
+  },
+  "src/guardrail_hub/drift.py": {
+   "branches": [
+    56,
+    58
+   ],
+   "functions": {
+    "_FoldStringConcat.visit_BinOp": {
+     "branches": [
+      10,
+      10
+     ],
+     "line": 68,
+     "lines": [
+      14,
+      14
+     ]
+    },
+    "_adapters_enabled": {
+     "branches": [
+      5,
+      6
+     ],
+     "line": 106,
+     "lines": [
+      7,
+      8
+     ]
+    },
+    "_compare_python": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 148,
+     "lines": [
+      8,
+      8
+     ]
+    },
+    "_extras": {
+     "branches": [
+      7,
+      8
+     ],
+     "line": 164,
+     "lines": [
+      11,
+      12
+     ]
+    },
+    "_load_architecture": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 117,
+     "lines": [
+      7,
+      7
+     ]
+    },
+    "_resolve": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 127,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "_string_parts": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 48,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "_strip_docstrings": {
+     "branches": [
+      10,
+      10
+     ],
+     "line": 29,
+     "lines": [
+      10,
+      10
+     ]
+    },
+    "_table": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 100,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "compare_repo": {
+     "branches": [
+      10,
+      10
+     ],
+     "line": 199,
+     "lines": [
+      19,
+      19
+     ]
+    },
+    "installed_version": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 188,
+     "lines": [
+      7,
+      7
+     ]
+    },
+    "kit_copies": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 134,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "normalized_ast_dump": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 92,
+     "lines": [
+      4,
+      4
+     ]
+    }
+   },
+   "lines": [
+    126,
+    128
+   ]
+  },
+  "src/guardrail_hub/errors.py": {
+   "branches": [
+    0,
+    0
+   ],
+   "functions": {
+    "LithosRefusal.__init__": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 33,
+     "lines": [
+      2,
+      2
+     ]
+    }
+   },
+   "lines": [
+    10,
+    10
+   ]
+  },
+  "src/guardrail_hub/findings.py": {
+   "branches": [
+    82,
+    84
+   ],
+   "functions": {
+    "Coverage.complete": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 753,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "Coverage.describe": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 756,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "Finding.key": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 111,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "Finding.over": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 116,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "FindingHistory.current": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 64,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_at_tip": {
+     "branches": [
+      6,
+      6
+     ],
+     "line": 508,
+     "lines": [
+      11,
+      11
+     ]
+    },
+    "_base_index": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 322,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "_budget": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 200,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "_churn": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 648,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_classify": {
+     "branches": [
+      6,
+      6
+     ],
+     "line": 496,
+     "lines": [
+      8,
+      8
+     ]
+    },
+    "_committed_at": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 363,
+     "lines": [
+      8,
+      8
+     ]
+    },
+    "_comparable_tail": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 274,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "_current_value": {
+     "branches": [
+      1,
+      2
+     ],
+     "line": 606,
+     "lines": [
+      4,
+      6
+     ]
+    },
+    "_day_only": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 546,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "_edge_name": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 249,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_entity": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 402,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "_exception": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 414,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "_fell_at": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 385,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "_finding": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 453,
+     "lines": [
+      14,
+      14
+     ]
+    },
+    "_gather": {
+     "branches": [
+      8,
+      8
+     ],
+     "line": 664,
+     "lines": [
+      14,
+      14
+     ]
+    },
+    "_grew_at": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 380,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "_incomparable": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 267,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "_last_fall": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 350,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "_last_rise": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 336,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "_module_of": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 408,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "_policy_error": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 287,
+     "lines": [
+      2,
+      4
+     ]
+    },
+    "_ratchet_rows": {
+     "branches": [
+      8,
+      8
+     ],
+     "line": 212,
+     "lines": [
+      11,
+      11
+     ]
+    },
+    "_rows_at": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 253,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "_streak_start": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 328,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "_threshold": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 421,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "_weight": {
+     "branches": [
+      6,
+      6
+     ],
+     "line": 227,
+     "lines": [
+      8,
+      8
+     ]
+    },
+    "_worsened_at": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 390,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "attention_board": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 686,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "build_history": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 294,
+     "lines": [
+      12,
+      12
+     ]
+    },
+    "coverage": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 767,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "cycle_members": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 207,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "exception_reviews": {
+     "branches": [
+      5,
+      6
+     ],
+     "line": 615,
+     "lines": [
+      10,
+      11
+     ]
+    },
+    "find": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 782,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "limit_margin": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 601,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "measured_findings": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 532,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "measures": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 428,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "metric_of": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 194,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "one_question": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 185,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "repo_findings": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 524,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "score": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 439,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "smaller_since": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 555,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "smaller_since.smaller": {
+     "branches": [
+      8,
+      8
+     ],
+     "line": 573,
+     "lines": [
+      15,
+      15
+     ]
+    },
+    "suggested_limit": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 596,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "summarize": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 719,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "threshold_of": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 433,
+     "lines": [
+      1,
+      1
+     ]
+    }
+   },
+   "lines": [
+    385,
+    390
+   ]
+  },
+  "src/guardrail_hub/gitio.py": {
+   "branches": [
+    31,
+    36
+   ],
+   "functions": {
+    "_access_error": {
+     "branches": [
+      4,
+      6
+     ],
+     "line": 30,
+     "lines": [
+      6,
+      8
+     ]
+    },
+    "_git": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 41,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "_git_bytes": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 56,
+     "lines": [
+      3,
+      5
+     ]
+    },
+    "_resolve_rename": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 215,
+     "lines": [
+      7,
+      7
+     ]
+    },
+    "blob_bytes": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 363,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "blob_size": {
+     "branches": [
+      1,
+      2
+     ],
+     "line": 370,
+     "lines": [
+      2,
+      3
+     ]
+    },
+    "branch_tip": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 83,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "checkout_reset": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 182,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "clone": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 118,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "current_branch": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 78,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "export_tree": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 313,
+     "lines": [
+      10,
+      14
+     ]
+    },
+    "fetch": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 141,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "fetch_evidence": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 160,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "file_size": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 381,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "first_parent_commits": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 266,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "first_parent_log": {
+     "branches": [
+      3,
+      4
+     ],
+     "line": 193,
+     "lines": [
+      7,
+      7
+     ]
+    },
+    "first_parent_numstat": {
+     "branches": [
+      7,
+      8
+     ],
+     "line": 230,
+     "lines": [
+      14,
+      15
+     ]
+    },
+    "head_sha": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 74,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "is_dirty": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 91,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "is_git_repo": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 67,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "mainline_subjects": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 289,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "note_blobs": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 172,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "remote_url": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 109,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "resolve_commit": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 340,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "set_remote_url": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 114,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "show_file": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 210,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "tree_blobs": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 347,
+     "lines": [
+      8,
+      8
+     ]
+    },
+    "tree_files": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 377,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "uncommitted": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 95,
+     "lines": [
+      5,
+      5
+     ]
+    }
+   },
+   "lines": [
+    151,
+    161
+   ]
+  },
+  "src/guardrail_hub/history.py": {
+   "branches": [
+    29,
+    36
+   ],
+   "functions": {
+    "_point": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 49,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "committed_snapshot": {
+     "branches": [
+      6,
+      8
+     ],
+     "line": 31,
+     "lines": [
+      12,
+      14
+     ]
+    },
+    "extract": {
+     "branches": [
+      10,
+      12
+     ],
+     "line": 108,
+     "lines": [
+      17,
+      19
+     ]
+    },
+    "measurement_basis": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 179,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "measurement_boundaries": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 166,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "mine_history": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 68,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "mine_measured": {
+     "branches": [
+      6,
+      6
+     ],
+     "line": 79,
+     "lines": [
+      11,
+      11
+     ]
+    },
+    "series": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 142,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "snapshot_path": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 26,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "value_status": {
+     "branches": [
+      7,
+      10
+     ],
+     "line": 185,
+     "lines": [
+      11,
+      14
+     ]
+    }
+   },
+   "lines": [
+    80,
+    87
+   ]
+  },
+  "src/guardrail_hub/hotspots.py": {
+   "branches": [
+    25,
+    26
+   ],
+   "functions": {
+    "_build_row": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 77,
+     "lines": [
+      12,
+      12
+     ]
+    },
+    "_mapping_at": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 68,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "_module_churn": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 40,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "_weighted_churn": {
+     "branches": [
+      6,
+      6
+     ],
+     "line": 49,
+     "lines": [
+      13,
+      13
+     ]
+    },
+    "decay_weight": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 35,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "mine_hotspots": {
+     "branches": [
+      7,
+      8
+     ],
+     "line": 116,
+     "lines": [
+      14,
+      15
+     ]
+    }
+   },
+   "lines": [
+    69,
+    70
+   ]
+  },
+  "src/guardrail_hub/installer.py": {
+   "branches": [
+    37,
+    42
+   ],
+   "functions": {
+    "_component_name": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 69,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "_detect_cpp_src_layout": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 61,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_detect_root_package": {
+     "branches": [
+      5,
+      6
+     ],
+     "line": 38,
+     "lines": [
+      8,
+      9
+     ]
+    },
+    "_detect_src_layout": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 50,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "_files_to_apply": {
+     "branches": [
+      6,
+      6
+     ],
+     "line": 300,
+     "lines": [
+      8,
+      8
+     ]
+    },
+    "_load_pyproject": {
+     "branches": [
+      1,
+      2
+     ],
+     "line": 28,
+     "lines": [
+      4,
+      7
+     ]
+    },
+    "_padded": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 109,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "_tiers_from_importlinter": {
+     "branches": [
+      4,
+      6
+     ],
+     "line": 74,
+     "lines": [
+      15,
+      17
+     ]
+    },
+    "_tiers_from_importlinter._mods": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 92,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "apply_kit": {
+     "branches": [
+      13,
+      14
+     ],
+     "line": 311,
+     "lines": [
+      31,
+      32
+     ]
+    },
+    "build_architecture_skeleton": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 123,
+     "lines": [
+      17,
+      17
+     ]
+    }
+   },
+   "lines": [
+    120,
+    127
+   ]
+  },
+  "src/guardrail_hub/kit.py": {
+   "branches": [
+    6,
+    12
+   ],
+   "functions": {
+    "KitFile.is_python": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 64,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "KitFile.source": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 67,
+     "lines": [
+      2,
+      4
+     ]
+    },
+    "engine": {
+     "branches": [
+      1,
+      2
+     ],
+     "line": 39,
+     "lines": [
+      5,
+      6
+     ]
+    },
+    "kit_root": {
+     "branches": [
+      1,
+      4
+     ],
+     "line": 20,
+     "lines": [
+      3,
+      7
+     ]
+    },
+    "kit_version": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 31,
+     "lines": [
+      2,
+      4
+     ]
+    },
+    "load_manifest": {
+     "branches": [
+      4,
+      6
+     ],
+     "line": 75,
+     "lines": [
+      10,
+      16
+     ]
+    }
+   },
+   "lines": [
+    44,
+    59
+   ]
+  },
+  "src/guardrail_hub/lithos_tasks.py": {
+   "branches": [
+    37,
+    38
+   ],
+   "functions": {
+    "LithosTasks.create": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 116,
+     "lines": [
+      0,
+      0
+     ]
+    },
+    "LithosTasks.decision_log": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 114,
+     "lines": [
+      0,
+      0
+     ]
+    },
+    "LithosTasks.decisions": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 112,
+     "lines": [
+      0,
+      0
+     ]
+    },
+    "LithosTasks.open_tasks": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 110,
+     "lines": [
+      0,
+      0
+     ]
+    },
+    "McpLithosTasks.__init__": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 302,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "McpLithosTasks._answer": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 346,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "McpLithosTasks._call": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 330,
+     "lines": [
+      8,
+      8
+     ]
+    },
+    "McpLithosTasks._mcp_session": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 318,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "McpLithosTasks._register": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 369,
+     "lines": [
+      7,
+      7
+     ]
+    },
+    "McpLithosTasks._write": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 356,
+     "lines": [
+      9,
+      9
+     ]
+    },
+    "McpLithosTasks.create": {
+     "branches": [
+      1,
+      2
+     ],
+     "line": 394,
+     "lines": [
+      5,
+      6
+     ]
+    },
+    "McpLithosTasks.decision_log": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 389,
+     "lines": [
+      0,
+      2
+     ]
+    },
+    "McpLithosTasks.decisions": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 384,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "McpLithosTasks.open_tasks": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 379,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "ToolSession.call_tool": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 288,
+     "lines": [
+      0,
+      0
+     ]
+    },
+    "_baseline": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 181,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "_covered": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 159,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "_decoded": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 119,
+     "lines": [
+      9,
+      9
+     ]
+    },
+    "_finding_tasks": {
+     "branches": [
+      8,
+      8
+     ],
+     "line": 166,
+     "lines": [
+      9,
+      9
+     ]
+    },
+    "alert": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 205,
+     "lines": [
+      7,
+      7
+     ]
+    },
+    "baselines": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 220,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "decision_log": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 234,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "finding_decisions": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 267,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "finding_tasks": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 226,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "newest": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 255,
+     "lines": [
+      7,
+      7
+     ]
+    },
+    "refusal": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 148,
+     "lines": [
+      7,
+      7
+     ]
+    },
+    "task_arguments": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 272,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "tool_payload": {
+     "branches": [
+      6,
+      6
+     ],
+     "line": 132,
+     "lines": [
+      8,
+      8
+     ]
+    },
+    "verdict": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 188,
+     "lines": [
+      6,
+      6
+     ]
+    }
+   },
+   "lines": [
+    197,
+    200
+   ]
+  },
+  "src/guardrail_hub/logging_setup.py": {
+   "branches": [
+    0,
+    0
+   ],
+   "functions": {
+    "configure_logging": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 10,
+     "lines": [
+      1,
+      1
+     ]
+    }
+   },
+   "lines": [
+    5,
+    5
+   ]
+  },
+  "src/guardrail_hub/mcp_answers.py": {
+   "branches": [
+    47,
+    50
+   ],
+   "functions": {
+    "LithosReader.__init__": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 130,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "LithosReader._down": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 149,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "LithosReader._unasked": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 141,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "LithosReader.decision_log": {
+     "branches": [
+      1,
+      2
+     ],
+     "line": 167,
+     "lines": [
+      8,
+      9
+     ]
+    },
+    "LithosReader.view": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 154,
+     "lines": [
+      9,
+      9
+     ]
+    },
+    "LithosView.clusters": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 88,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "LithosView.count": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 112,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "LithosView.decided_on": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 84,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "LithosView.decision": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 80,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "LithosView.decision_state": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 97,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "LithosView.payload": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 72,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "LithosView.task": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 76,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "_component_cycle": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 619,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "_file_counts": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 424,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_iso": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 195,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_module_cycle": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 606,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "_numbered": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 502,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "_reaches": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 582,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "_run_counts": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 381,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "_split_rows": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 756,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_tested_note": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 389,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "as_recorded": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 56,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "budget_rows": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 342,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "checkout_payload": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 709,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "cluster_row": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 257,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "completeness": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 199,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "coverage_payload": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 184,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "cycle_evidence": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 635,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "dependency_evidence": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 646,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "exception_rows": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 656,
+     "lines": [
+      9,
+      9
+     ]
+    },
+    "file_tested": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 428,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "finding_counts": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 687,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "finding_detail": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 231,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "finding_row": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 212,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "function_shape": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 367,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "function_tested": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 513,
+     "lines": [
+      12,
+      12
+     ]
+    },
+    "kit_source": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 699,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "module_evidence": {
+     "branches": [
+      8,
+      8
+     ],
+     "line": 555,
+     "lines": [
+      11,
+      11
+     ]
+    },
+    "module_files": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 410,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "module_shape": {
+     "branches": [
+      1,
+      2
+     ],
+     "line": 536,
+     "lines": [
+      4,
+      5
+     ]
+    },
+    "outcomes_payload": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 763,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "paged": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 314,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "policy_payload": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 326,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "private_reaches": {
+     "branches": [
+      1,
+      2
+     ],
+     "line": 591,
+     "lines": [
+      3,
+      4
+     ]
+    },
+    "published_payload": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 480,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "queue_page": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 288,
+     "lines": [
+      10,
+      10
+     ]
+    },
+    "recorded": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 51,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "repo_status": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 718,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "unpublished_note": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 457,
+     "lines": [
+      4,
+      4
+     ]
+    }
+   },
+   "lines": [
+    260,
+    263
+   ]
+  },
+  "src/guardrail_hub/measure.py": {
+   "branches": [
+    33,
+    38
+   ],
+   "functions": {
+    "_analyze": {
+     "branches": [
+      7,
+      8
+     ],
+     "line": 202,
+     "lines": [
+      19,
+      20
+     ]
+    },
+    "_config_problem": {
+     "branches": [
+      7,
+      8
+     ],
+     "line": 119,
+     "lines": [
+      12,
+      15
+     ]
+    },
+    "_in_checkout": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 115,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_outcome": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 236,
+     "lines": [
+      9,
+      10
+     ]
+    },
+    "_own_facts": {
+     "branches": [
+      1,
+      2
+     ],
+     "line": 193,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "_run_analyzer": {
+     "branches": [
+      6,
+      6
+     ],
+     "line": 166,
+     "lines": [
+      13,
+      13
+     ]
+    },
+    "_save": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 95,
+     "lines": [
+      9,
+      9
+     ]
+    },
+    "_supervise": {
+     "branches": [
+      1,
+      2
+     ],
+     "line": 148,
+     "lines": [
+      11,
+      11
+     ]
+    },
+    "backfill": {
+     "branches": [
+      6,
+      6
+     ],
+     "line": 278,
+     "lines": [
+      13,
+      13
+     ]
+    },
+    "cache_file": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 67,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "load": {
+     "branches": [
+      1,
+      2
+     ],
+     "line": 74,
+     "lines": [
+      7,
+      8
+     ]
+    },
+    "measure": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 250,
+     "lines": [
+      7,
+      9
+     ]
+    }
+   },
+   "lines": [
+    150,
+    158
+   ]
+  },
+  "src/guardrail_hub/models.py": {
+   "branches": [
+    5,
+    6
+   ],
+   "functions": {
+    "BudgetEvent.kind": {
+     "branches": [
+      5,
+      6
+     ],
+     "line": 217,
+     "lines": [
+      6,
+      7
+     ]
+    },
+    "DriftReport.clean": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 247,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "MainlineCommit.pr": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 91,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "RepoEntry.root": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 44,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "RepoSnapshot.has_metrics": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 160,
+     "lines": [
+      1,
+      1
+     ]
+    }
+   },
+   "lines": [
+    148,
+    149
+   ]
+  },
+  "src/guardrail_hub/outcomes.py": {
+   "branches": [
+    38,
+    38
+   ],
+   "functions": {
+    "Measured.judged": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 120,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "Split.left_as_is": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 373,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "Tally.not_held": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 185,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "Tally.tasks": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 181,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_Judge.held": {
+     "branches": [
+      10,
+      10
+     ],
+     "line": 282,
+     "lines": [
+      13,
+      13
+     ]
+    },
+    "_band": {
+     "branches": [
+      6,
+      6
+     ],
+     "line": 191,
+     "lines": [
+      8,
+      8
+     ]
+    },
+    "_counted": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 379,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "_judge": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 298,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "_newest": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 238,
+     "lines": [
+      7,
+      7
+     ]
+    },
+    "_parts": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 202,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "_placed": {
+     "branches": [
+      6,
+      6
+     ],
+     "line": 218,
+     "lines": [
+      9,
+      9
+     ]
+    },
+    "_smaller": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 258,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "count": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 385,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "decided_in": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 209,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "measured": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 125,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "split": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 400,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "tally": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 312,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "tally.outcomes": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 328,
+     "lines": [
+      3,
+      3
+     ]
+    }
+   },
+   "lines": [
+    171,
+    171
+   ]
+  },
+  "src/guardrail_hub/repo_scan.py": {
+   "branches": [
+    46,
+    54
+   ],
+   "functions": {
+    "_current_metrics": {
+     "branches": [
+      8,
+      8
+     ],
+     "line": 154,
+     "lines": [
+      10,
+      10
+     ]
+    },
+    "_doc_listing": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 117,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "_load_architecture": {
+     "branches": [
+      1,
+      2
+     ],
+     "line": 67,
+     "lines": [
+      4,
+      7
+     ]
+    },
+    "_load_metrics": {
+     "branches": [
+      6,
+      8
+     ],
+     "line": 51,
+     "lines": [
+      11,
+      13
+     ]
+    },
+    "_status": {
+     "branches": [
+      6,
+      6
+     ],
+     "line": 30,
+     "lines": [
+      9,
+      11
+     ]
+    },
+    "_tier_of": {
+     "branches": [
+      5,
+      6
+     ],
+     "line": 77,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "component_rows": {
+     "branches": [
+      3,
+      4
+     ],
+     "line": 86,
+     "lines": [
+      11,
+      12
+     ]
+    },
+    "measurement_status": {
+     "branches": [
+      11,
+      14
+     ],
+     "line": 126,
+     "lines": [
+      21,
+      23
+     ]
+    },
+    "scan": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 170,
+     "lines": [
+      15,
+      15
+     ]
+    }
+   },
+   "lines": [
+    114,
+    124
+   ]
+  },
+  "src/guardrail_hub/review.py": {
+   "branches": [
+    22,
+    26
+   ],
+   "functions": {
+    "_borrowed_warnings": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 129,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_committed_text": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 61,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "compare": {
+     "branches": [
+      5,
+      6
+     ],
+     "line": 139,
+     "lines": [
+      15,
+      16
+     ]
+    },
+    "current_report": {
+     "branches": [
+      3,
+      4
+     ],
+     "line": 178,
+     "lines": [
+      9,
+      12
+     ]
+    },
+    "first_parent": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 111,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "previous_revision": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 96,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "read_revision": {
+     "branches": [
+      3,
+      4
+     ],
+     "line": 72,
+     "lines": [
+      16,
+      17
+     ]
+    },
+    "untouched_warning": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 119,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "verify_source": {
+     "branches": [
+      5,
+      6
+     ],
+     "line": 32,
+     "lines": [
+      12,
+      13
+     ]
+    }
+   },
+   "lines": [
+    96,
+    102
+   ]
+  },
+  "src/guardrail_hub/store.py": {
+   "branches": [
+    80,
+    82
+   ],
+   "functions": {
+    "RepoStore.__init__": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 108,
+     "lines": [
+      20,
+      20
+     ]
+    },
+    "RepoStore._backfill_repo": {
+     "branches": [
+      3,
+      4
+     ],
+     "line": 292,
+     "lines": [
+      11,
+      15
+     ]
+    },
+    "RepoStore._backfill_repo.landed": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 303,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "RepoStore._baseline": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 566,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "RepoStore._fetch_one": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 611,
+     "lines": [
+      7,
+      7
+     ]
+    },
+    "RepoStore._full": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 523,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "RepoStore._generation": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 149,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "RepoStore._history_snapshot": {
+     "branches": [
+      8,
+      8
+     ],
+     "line": 210,
+     "lines": [
+      19,
+      19
+     ]
+    },
+    "RepoStore._landed": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 248,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "RepoStore.attention_summary": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 477,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "RepoStore.backfill": {
+     "branches": [
+      8,
+      8
+     ],
+     "line": 253,
+     "lines": [
+      16,
+      16
+     ]
+    },
+    "RepoStore.comparison": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 538,
+     "lines": [
+      7,
+      7
+     ]
+    },
+    "RepoStore.coupling": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 353,
+     "lines": [
+      13,
+      15
+     ]
+    },
+    "RepoStore.entries": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 139,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "RepoStore.entry": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 142,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "RepoStore.findings_coverage": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 436,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "RepoStore.findings_history": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 397,
+     "lines": [
+      16,
+      18
+     ]
+    },
+    "RepoStore.fleet_findings": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 460,
+     "lines": [
+      11,
+      11
+     ]
+    },
+    "RepoStore.history": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 179,
+     "lines": [
+      16,
+      18
+     ]
+    },
+    "RepoStore.hotspots": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 371,
+     "lines": [
+      15,
+      17
+     ]
+    },
+    "RepoStore.ledger": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 335,
+     "lines": [
+      13,
+      15
+     ]
+    },
+    "RepoStore.mainline_commits": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 486,
+     "lines": [
+      11,
+      15
+     ]
+    },
+    "RepoStore.measurement": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 233,
+     "lines": [
+      7,
+      7
+     ]
+    },
+    "RepoStore.measuring": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 146,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "RepoStore.quality": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 575,
+     "lines": [
+      9,
+      9
+     ]
+    },
+    "RepoStore.refresh": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 592,
+     "lines": [
+      12,
+      12
+     ]
+    },
+    "RepoStore.repo_findings": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 425,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "RepoStore.resolve_ref": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 506,
+     "lines": [
+      8,
+      10
+     ]
+    },
+    "RepoStore.revision_file": {
+     "branches": [
+      3,
+      4
+     ],
+     "line": 527,
+     "lines": [
+      8,
+      9
+     ]
+    },
+    "RepoStore.snapshot": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 153,
+     "lines": [
+      15,
+      15
+     ]
+    },
+    "RepoStore.stop": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 331,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "RepoStore.tests_coverage": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 439,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "RepoStore.tests_published": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 449,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "RepoStore.warm_findings": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 481,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "_mtime": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 74,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "_slim": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 96,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_snapshot_key": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 81,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "_tip": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 100,
+     "lines": [
+      1,
+      1
+     ]
+    }
+   },
+   "lines": [
+    340,
+    361
+   ]
+  },
+  "src/guardrail_hub/triage.py": {
+   "branches": [
+    34,
+    34
+   ],
+   "functions": {
+    "Cluster.band": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 278,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "Cluster.open": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 268,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "Cluster.pending": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 273,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "Cluster.score": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 292,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "Cluster.status": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 286,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "Cluster.targets": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 307,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "Cluster.worst": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 301,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "_cluster_id": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 315,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "_fell_since": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 128,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_measured": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 112,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "_never_landed": {
+     "branches": [
+      6,
+      6
+     ],
+     "line": 166,
+     "lines": [
+      8,
+      8
+     ]
+    },
+    "answers": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 132,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "cluster_findings": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 322,
+     "lines": [
+      9,
+      9
+     ]
+    },
+    "decision_state": {
+     "branches": [
+      6,
+      6
+     ],
+     "line": 189,
+     "lines": [
+      12,
+      12
+     ]
+    },
+    "instant": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 103,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "landed": {
+     "branches": [
+      6,
+      6
+     ],
+     "line": 137,
+     "lines": [
+      10,
+      10
+     ]
+    },
+    "marginal": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 94,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "ranked_after": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 372,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "settled": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 244,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "work_queue": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 359,
+     "lines": [
+      3,
+      3
+     ]
+    }
+   },
+   "lines": [
+    140,
+    140
+   ]
+  },
+  "src/guardrail_hub/upgrade.py": {
+   "branches": [
+    55,
+    58
+   ],
+   "functions": {
+    "Plan.blocked": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 245,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "Plan.kit_files": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 256,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "Plan.writes": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 249,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "_column": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 126,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_drop_removed_budgets": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 157,
+     "lines": [
+      12,
+      12
+     ]
+    },
+    "_entries": {
+     "branches": [
+      8,
+      8
+     ],
+     "line": 131,
+     "lines": [
+      17,
+      17
+     ]
+    },
+    "_history": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 57,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "_known": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 62,
+     "lines": [
+      3,
+      5
+     ]
+    },
+    "_listed": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 400,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_obstruction": {
+     "branches": [
+      5,
+      6
+     ],
+     "line": 301,
+     "lines": [
+      8,
+      9
+     ]
+    },
+    "_release": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 271,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "_require_older": {
+     "branches": [
+      6,
+      6
+     ],
+     "line": 279,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "_state": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 260,
+     "lines": [
+      7,
+      7
+     ]
+    },
+    "_table": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 111,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "_without": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 116,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "apply": {
+     "branches": [
+      8,
+      8
+     ],
+     "line": 350,
+     "lines": [
+      18,
+      18
+     ]
+    },
+    "describe": {
+     "branches": [
+      10,
+      10
+     ],
+     "line": 404,
+     "lines": [
+      20,
+      20
+     ]
+    },
+    "digest": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 51,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "migrate": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 195,
+     "lines": [
+      12,
+      14
+     ]
+    },
+    "plan": {
+     "branches": [
+      8,
+      8
+     ],
+     "line": 314,
+     "lines": [
+      16,
+      16
+     ]
+    },
+    "record": {
+     "branches": [
+      0,
+      2
+     ],
+     "line": 76,
+     "lines": [
+      0,
+      6
+     ]
+    },
+    "unrecorded": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 71,
+     "lines": [
+      1,
+      1
+     ]
+    }
+   },
+   "lines": [
+    204,
+    215
+   ]
+  },
+  "src/guardrail_hub/web.py": {
+   "branches": [
+    21,
+    24
+   ],
+   "functions": {
+    "_gates": {
+     "branches": [
+      3,
+      4
+     ],
+     "line": 97,
+     "lines": [
+      5,
+      6
+     ]
+    },
+    "_measure_after": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 116,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "_measure_and_warm": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 110,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "_measure_in_background": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 140,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "_published": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 130,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "_published.at_measured": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 133,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_summaries": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 122,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "_worst_level": {
+     "branches": [
+      1,
+      2
+     ],
+     "line": 84,
+     "lines": [
+      4,
+      5
+     ]
+    },
+    "bound": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 489,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "create_app": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 151,
+     "lines": [
+      47,
+      47
+     ]
+    },
+    "create_app._comparison": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 383,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "create_app._entry_or_404": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 181,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "create_app._lifespan": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 160,
+     "lines": [
+      8,
+      8
+     ]
+    },
+    "create_app._snapshots": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 187,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "create_app.api_compare_history": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 347,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "create_app.api_history": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 272,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "create_app.api_revision_changes": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 410,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "create_app.compare": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 328,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "create_app.doc_view": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 279,
+     "lines": [
+      8,
+      8
+     ]
+    },
+    "create_app.drift_panel": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 443,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "create_app.health": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 193,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "create_app.ledger_panel": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 415,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "create_app.overview": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 214,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "create_app.refresh_all": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 454,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "create_app.refresh_repo": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 464,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "create_app.repo_detail": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 235,
+     "lines": [
+      10,
+      10
+     ]
+    },
+    "create_app.repo_file": {
+     "branches": [
+      3,
+      4
+     ],
+     "line": 300,
+     "lines": [
+      8,
+      9
+     ]
+    },
+    "create_app.revision_changes": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 392,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "create_app.revision_file": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 363,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "serve": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 477,
+     "lines": [
+      5,
+      5
+     ]
+    }
+   },
+   "lines": [
+    205,
+    208
+   ]
+  },
+  "src/guardrail_hub/web_attention.py": {
+   "branches": [
+    74,
+    76
+   ],
+   "functions": {
+    "_board": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 369,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "_confirmed": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 639,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "_create_once": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 631,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "_decisions": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 405,
+     "lines": [
+      13,
+      13
+     ]
+    },
+    "_deps": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 356,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_entries": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 360,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "_facts": {
+     "branches": [
+      6,
+      6
+     ],
+     "line": 186,
+     "lines": [
+      11,
+      11
+     ]
+    },
+    "_finding_question": {
+     "branches": [
+      10,
+      10
+     ],
+     "line": 235,
+     "lines": [
+      13,
+      13
+     ]
+    },
+    "_finding_title": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 169,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "_jsonable": {
+     "branches": [
+      6,
+      6
+     ],
+     "line": 646,
+     "lines": [
+      7,
+      7
+     ]
+    },
+    "_open_tasks": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 396,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "_question": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 273,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "_review_question": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 214,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "_review_title": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 159,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "_subject": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 444,
+     "lines": [
+      8,
+      8
+     ]
+    },
+    "_tally": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 504,
+     "lines": [
+      9,
+      9
+     ]
+    },
+    "_task_page": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 579,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_task_target": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 465,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "_title": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 178,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "_usable": {
+     "branches": [
+      6,
+      6
+     ],
+     "line": 428,
+     "lines": [
+      7,
+      7
+     ]
+    },
+    "attention_json": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 559,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "attention_page": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 474,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "decisions_page": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 518,
+     "lines": [
+      7,
+      7
+     ]
+    },
+    "draft": {
+     "branches": [
+      1,
+      2
+     ],
+     "line": 281,
+     "lines": [
+      6,
+      7
+     ]
+    },
+    "measured_fleet": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 379,
+     "lines": [
+      8,
+      8
+     ]
+    },
+    "read_form": {
+     "branches": [
+      7,
+      8
+     ],
+     "line": 140,
+     "lines": [
+      11,
+      12
+     ]
+    },
+    "register": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 338,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "same_origin": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 127,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "sparkline": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 106,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "sparkline.y": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 114,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "task_create": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 611,
+     "lines": [
+      15,
+      15
+     ]
+    },
+    "task_form": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 567,
+     "lines": [
+      7,
+      7
+     ]
+    },
+    "window": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 101,
+     "lines": [
+      1,
+      1
+     ]
+    }
+   },
+   "lines": [
+    278,
+    280
+   ]
+  },
+  "src/guardrail_hub/web_mcp.py": {
+   "branches": [
+    31,
+    32
+   ],
+   "functions": {
+    "HubTools.__init__": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 200,
+     "lines": [
+      3,
+      3
+     ]
+    },
+    "HubTools._draft": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 551,
+     "lines": [
+      7,
+      7
+     ]
+    },
+    "HubTools._entry": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 211,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "HubTools._evidence": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 222,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "HubTools._fleet": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 218,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "HubTools._surroundings": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 437,
+     "lines": [
+      10,
+      10
+     ]
+    },
+    "HubTools._tested": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 426,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "HubTools.all": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 745,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "HubTools.decision_outcomes": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 603,
+     "lines": [
+      6,
+      6
+     ]
+    },
+    "HubTools.fleet_status": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 228,
+     "lines": [
+      10,
+      10
+     ]
+    },
+    "HubTools.get_cluster": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 350,
+     "lines": [
+      10,
+      10
+     ]
+    },
+    "HubTools.get_finding": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 501,
+     "lines": [
+      7,
+      7
+     ]
+    },
+    "HubTools.get_source": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 701,
+     "lines": [
+      13,
+      13
+     ]
+    },
+    "HubTools.list_exceptions": {
+     "branches": [
+      4,
+      4
+     ],
+     "line": 575,
+     "lines": [
+      10,
+      10
+     ]
+    },
+    "HubTools.list_findings": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 463,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "HubTools.repo_policy": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 664,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "HubTools.work_queue": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 286,
+     "lines": [
+      9,
+      9
+     ]
+    },
+    "_Evidence.clusters": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 131,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_Evidence.detail": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 134,
+     "lines": [
+      1,
+      1
+     ]
+    },
+    "_absent": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 114,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "_covering": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 163,
+     "lines": [
+      11,
+      11
+     ]
+    },
+    "_left_apart": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 149,
+     "lines": [
+      5,
+      5
+     ]
+    },
+    "_siblings": {
+     "branches": [
+      1,
+      2
+     ],
+     "line": 138,
+     "lines": [
+      5,
+      6
+     ]
+    },
+    "build_server": {
+     "branches": [
+      2,
+      2
+     ],
+     "line": 762,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "hub_url": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 105,
+     "lines": [
+      2,
+      2
+     ]
+    },
+    "register": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 778,
+     "lines": [
+      4,
+      4
+     ]
+    },
+    "running": {
+     "branches": [
+      0,
+      0
+     ],
+     "line": 802,
+     "lines": [
+      1,
+      1
+     ]
+    }
+   },
+   "lines": [
+    218,
+    219
+   ]
+  }
+ },
+ "format": 1,
+ "tests": "pytest tests/",
+ "tool": "coverage.py 7.18.0"
+}
