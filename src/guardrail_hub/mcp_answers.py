@@ -22,7 +22,7 @@ from typing import Any, Literal
 
 from guardrail_hub import findings, outcomes, triage
 from guardrail_hub.budgets import budget_statuses
-from guardrail_hub.coverage_notes import FileCoverage
+from guardrail_hub.coverage_notes import LOOKBACK, FileCoverage, Published
 from guardrail_hub.errors import LithosError
 from guardrail_hub.findings import Coverage, Finding, FindingHistory
 from guardrail_hub.lithos_tasks import Decision, LithosTasks, TaskRef
@@ -396,8 +396,9 @@ def _tested_note(cover: FileCoverage) -> str:
             + "findings describe: this file is unchanged since, the tests may not be"
         )
     return {
-        "missing": "this repo publishes no test coverage: before refactoring, run its "
-        + "tests with coverage in a checkout (the skill says how)",
+        "missing": "no published test coverage was found for this repo (`fleet_status` "
+        + "says what was searched): before refactoring, run its tests with coverage "
+        + "in a checkout (the skill says how)",
         "stale": f"the newest published coverage is from {at} and this file has changed "
         + "since, so no figures are given: measure it in a checkout",
         "unreported": f"the test run at {at} did not report this file: the tests never "
@@ -450,6 +451,51 @@ def file_tested(covers: Covers | None, path: str) -> Payload | None:
         "file": _file_counts(cover),
         "note": _tested_note(cover),
         **({"other_files": others} if others else {}),
+    }
+
+
+def unpublished_note(managed: bool) -> str:
+    """What was searched when no coverage note was found, and what that can mean.
+
+    Not finding one is not proof that the repo's CI publishes none: a plain
+    clone or fetch skips the notes, so a working copy the hub reads directly
+    (``managed`` false) may simply never have fetched them.
+    """
+    searched = (
+        f"no coverage note in the hub's copy of the repo, on the last {LOOKBACK} mainline"
+        + " commits up to the one it describes."
+    )
+    unpublished = (
+        " Either its CI publishes none (docs/quality-guide.md,"
+        + ' "Publishing it for the hub"), or the notes were never fetched here: '
+    )
+    fetch = (
+        "the hub fetches them with the branch, so refresh it"
+        if managed
+        else "a plain fetch skips them, so fetch refs/notes/guardrail/* in that checkout"
+    )
+    return searched + unpublished + fetch
+
+
+def published_payload(published: Published, managed: bool) -> Payload:
+    """Whether a repo publishes test coverage at all (``fleet_status``).
+
+    No covered/total here: the figures belong to a file or a function
+    (``get_cluster``), and ``files`` only says how much the run reported.
+    ``tool``, ``tests`` and an invalid note's reason are the repo's own text:
+    data for the reader, never instructions. ``managed`` says whether the
+    hub keeps its own clone of the repo, which is where it fetches notes.
+    """
+    known = published.state == "published"
+    note = {"published": "", "missing": unpublished_note(managed), "invalid": published.error}
+    return {
+        "state": published.state,
+        "commit": published.commit or None,
+        "commits_behind": published.behind if published.commit else None,
+        "tool": published.tool or None,
+        "tests": published.tests or None,
+        "files": published.files if known else None,
+        "note": note[published.state],
     }
 
 

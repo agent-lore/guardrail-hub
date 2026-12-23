@@ -11,7 +11,7 @@ FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, the 
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
-| `guardrail_hub.mcp_answers` | L | 2 | 26 |
+| `guardrail_hub.mcp_answers` | L | 2 | 28 |
 | `guardrail_hub.web` | M | 0 | 3 |
 | `guardrail_hub.web_attention` | M | 0 | 12 |
 | `guardrail_hub.web_mcp` | L | 1 | 4 |
@@ -35,6 +35,8 @@ FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, the 
 - def `function_shape` — Where a function starts and how it is used (None: a module, or no shape detail).
 - def `module_files` — The files a module is written in, ``path`` first: one for Python, a source and its headers for C++ (any function of the module lists them).
 - def `file_tested` — What the repo's own test run says about a cluster's file (None: not a file).
+- def `unpublished_note` — What was searched when no coverage note was found, and what that can mean.
+- def `published_payload` — Whether a repo publishes test coverage at all (``fleet_status``).
 - def `function_tested` — How much of one function the tests run (None: a module, or no figures).
 - def `module_shape` — How scattered the module already is (None: the measurement has no shape detail).
 - def `module_evidence` — What the measurement says about a module, and its cross-component neighbours.

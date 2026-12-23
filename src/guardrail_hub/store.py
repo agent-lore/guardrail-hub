@@ -446,6 +446,17 @@ class RepoStore:
         """
         return coverage_notes.for_files(entry, measured, paths)
 
+    def tests_published(self, entry: RepoEntry, measured: str) -> coverage_notes.Published:
+        """Whether the repo publishes test coverage, as of ``measured``: the
+        commit the caller's findings describe, so one answer is about one
+        commit ("": nothing is measured, and the tip is asked about). Not
+        cached, for the reason ``tests_coverage`` gives."""
+        try:
+            at = measured or _tip(entry)
+        except RepoAccessError as exc:
+            return coverage_notes.Published("invalid", error=str(exc))
+        return coverage_notes.published(entry, at)
+
     def fleet_findings(
         self, repo: str | None, days: int, *, new_only: bool = False
     ) -> tuple[list[findings.Finding], list[findings.Coverage]]:

@@ -2,16 +2,25 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import time
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from tests.conftest import clone_of, commit_files, commit_snapshot, git, make_metrics, make_repo
+from tests.conftest import (
+    clone_of,
+    commit_files,
+    commit_snapshot,
+    git,
+    make_measurable_repo,
+    make_metrics,
+    make_repo,
+)
 
 from guardrail_hub import checkouts
-from guardrail_hub.config import CheckoutsConfig, HubConfig, ServerConfig
+from guardrail_hub.config import CheckoutsConfig, HubConfig, MeasureConfig, ServerConfig
 from guardrail_hub.models import RepoEntry
 from guardrail_hub.web import create_app
 
@@ -67,6 +76,56 @@ def test_repo_detail(client: TestClient) -> None:
     assert "Budgets" in response.text
     assert "cross_component_module_edges" in response.text
     assert "Kit drift" in response.text
+
+
+def test_a_repo_that_publishes_no_test_coverage_says_so(client: TestClient) -> None:
+    overview, page = client.get("/").text, client.get("/repos/fixture").text
+
+    # What was searched, and that a plain fetch skips notes: not "its CI publishes none".
+    assert "no coverage note found" in overview
+    assert "on the last 200 mainline commits" in overview and "a plain fetch skips them" in overview
+    assert "<strong>Test coverage</strong>:" in page
+    assert "no note found in the hub's copy of this repo, on the last 200 mainline commits" in page
+    assert "fetch <code>refs/notes/guardrail/*</code> in that checkout" in page
+    # A checkout that is not there has a badge saying so, and no claim about its tests.
+    assert "Test coverage" not in client.get("/repos/ghost").text
+
+
+def test_a_repo_not_measured_yet_still_says_whether_it_publishes(tmp_path: Path) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    head = git(repo, "rev-parse", "HEAD").strip()
+    note = repo / ".git" / "note.json"
+    note.write_text(json.dumps({"format": 1, "tool": "t", "files": {"a.py": {"lines": [1, 2]}}}))
+    git(repo, "notes", "--ref", "refs/notes/guardrail/coverage", "add", "--file", str(note))
+    config = HubConfig(
+        repos=(RepoEntry(name="mini", path=repo, family="test"),),
+        server=ServerConfig(),
+        measure=MeasureConfig(enabled=True, dir=tmp_path / "cache"),
+    )
+
+    overview = TestClient(create_app(config)).get("/").text
+
+    assert "repo-stats" not in overview  # nothing measured: the tip is asked about
+    assert f"coverage at {head[:7]}" in overview
+
+
+def test_a_repo_whose_ci_publishes_test_coverage_shows_where_and_which_tests(
+    client: TestClient, tmp_path: Path
+) -> None:
+    repo = tmp_path / "repo"
+    head = git(repo, "rev-parse", "HEAD").strip()
+    evidence = {"format": 1, "tool": '"><script>x()</script>', "tests": "pytest -m 'not slow'"}
+    note = repo / ".git" / "note.json"
+    note.write_text(json.dumps({**evidence, "files": {"src/a.py": {"lines": [1, 2]}}}))
+    git(repo, "notes", "--ref", "refs/notes/guardrail/coverage", "add", "--file", str(note))
+
+    overview, page = client.get("/").text, client.get("/repos/fixture").text
+
+    assert f"coverage at {head[:7]}" in overview
+    assert f"published by the repo's CI at <code>{head[:7]}</code>" in page
+    # The label is the repo's text: escaped, never markup.
+    assert "running <code>pytest -m &#39;not slow&#39;</code>; 1 file reported." in page
+    assert "<script>x()" not in overview and "<script>x()" not in page
 
 
 def test_repo_detail_missing_repo_renders(client: TestClient) -> None:

@@ -43,12 +43,27 @@
           <span class="gate gate-{{ 'on' if on else 'off' }}">{{ label }}</span>
         {% endfor %}
       </p>
+      {% else %}
+      <p class="muted">{{ snapshot.status.error or "No metrics snapshot — kit not applied or diagrams never generated." }}</p>
+      {% endif %}
+      {% set tests = published.get(snapshot.entry.name) %}
+      {% if tests is not none and snapshot.status.present and snapshot.status.is_git %}
+      <p class="card-gates">
+        <span class="muted">tests</span>
+        {% if tests.state == "published" %}
+          <span class="gate gate-on" title="Its CI publishes what the tests run: {{ tests.tool or 'an unnamed tool' }}{% if tests.tests %}, running {{ tests.tests }}{% endif %}; {{ tests.files }} file{{ 's' if tests.files != 1 else '' }}{% if tests.behind %}, {{ tests.behind }} commit{{ 's' if tests.behind != 1 else '' }} before the one the hub describes{% endif %}. Evidence for a refactor, never a gate.">coverage at {{ tests.commit | short }}</span>
+        {% elif tests.state == "invalid" %}
+          <span class="state state-lapsed" title="{{ tests.error }}">coverage unreadable</span>
+        {% else %}
+          <span class="gate gate-off" title="No coverage note in the hub's copy of this repo, on the last {{ notes_searched }} mainline commits. Either its CI publishes none, or the notes were never fetched here{% if not snapshot.status.managed %}: a plain fetch skips them{% endif %}.">no coverage note found</span>
+        {% endif %}
+      </p>
+      {% endif %}
+      {% if snapshot.has_metrics %}
       <div class="repo-card-foot">
         <span class="traffic traffic-{{ worst_level(snapshot) }}">budgets {{ worst_level(snapshot) }}</span>
         <span class="muted">{{ snapshot.docs | length }} docs</span>
       </div>
-      {% else %}
-      <p class="muted">{{ snapshot.status.error or "No metrics snapshot — kit not applied or diagrams never generated." }}</p>
       {% endif %}
     </a>
     {% endfor %}

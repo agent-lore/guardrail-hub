@@ -29,6 +29,21 @@
   <p>Scope: <code>{{ metadata.get("scope", {}).get("source_root", "not recorded") }}</code>.
     Excludes {{ metadata.get("scope", {}).get("excluded", ["not recorded"]) | join(", ") }}.</p>
   {% endif %}
+  {% if snapshot.status.present and snapshot.status.is_git %}
+  <p><strong>Test coverage</strong>:
+    {% if tests.state == "published" %}
+      published by the repo's CI at <code>{{ tests.commit | short }}</code>{% if tests.behind %} ({{ tests.behind }} commit{{ 's' if tests.behind != 1 else '' }} before the one the hub describes){% endif %},
+      measured by {{ tests.tool or "an unnamed tool" }}{% if tests.tests %}, running <code>{{ tests.tests }}</code>{% endif %}; {{ tests.files }} file{{ 's' if tests.files != 1 else '' }} reported.
+      <span class="muted">Figures per file and function are in the MCP tool <code>get_cluster</code>, for code unchanged since that commit. Nothing gates on them.</span>
+    {% elif tests.state == "invalid" %}
+      the published note cannot be used: {{ tests.error }}
+    {% else %}
+      no note found in the hub's copy of this repo, on the last {{ notes_searched }} mainline commits up to the one it describes.
+      <span class="muted">Either its CI publishes none (<code>scripts/coverage_evidence.py publish</code>, described in <code>docs/quality-guide.md</code>), or the notes were never fetched here:
+        {% if snapshot.status.managed %}the hub fetches them with the branch, so refresh it.{% else %}a plain fetch skips them, so fetch <code>refs/notes/guardrail/*</code> in that checkout.{% endif %}
+        The hub never runs a repo's tests, so it knows what they run only from those notes.</span>
+    {% endif %}</p>
+  {% endif %}
   {% include "partials/quality.html" %}
 </section>
 

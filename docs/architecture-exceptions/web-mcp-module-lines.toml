@@ -1,0 +1,5 @@
+metric = "module_lines"
+target = "guardrail_hub.web_mcp"
+limit = 925
+reason = "One class with one method per MCP tool, and a third of the file is those methods' docstrings: they are the tool descriptions an agent reads, so they have to sit on the methods the endpoint registers. The shaping of every answer already lives in mcp_answers; what is left here reads the store and Lithos and hands the result over. Splitting the class by topic would spread one endpoint's tool list over several files for the sake of the count, and moving descriptions elsewhere would part each tool from what it promises. The headroom is for a further tool or longer descriptions, not for shaping logic."
+review = "Revisit when a tool method starts shaping its own answer instead of calling mcp_answers, when the endpoint gains a second group of tools with its own dependencies, or when the file passes 925 lines."

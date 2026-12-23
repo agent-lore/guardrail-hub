@@ -152,6 +152,50 @@ def newest(entry: RepoEntry, measured: str) -> Report | None:
     return None
 
 
+PublishedState = Literal["published", "missing", "invalid"]
+
+
+@dataclass(frozen=True)
+class Published:
+    """Whether a repo's CI publishes test coverage, as of one commit.
+
+    ``missing``: this copy of the repo holds no note on the last ``LOOKBACK``
+    mainline commits. A repo that never opted in looks like that, and so
+    does one whose notes were never fetched here: a plain clone or fetch
+    skips them, and only a hub-managed clone asks for them. No totals are kept: a
+    repo-wide figure would be a number to aim at, and a refactor needs the
+    figures of the code it touches.
+    """
+
+    state: PublishedState
+    commit: str = ""  # the newest commit the tests ran on
+    behind: int = 0  # mainline commits from it to the one asked about
+    tool: str = ""
+    tests: str = ""
+    files: int = 0
+    error: str = ""
+
+
+def published(entry: RepoEntry, at: str) -> Published:
+    """What the repo publishes, by the newest note at or before ``at``.
+
+    A repo that cannot be read gives ``invalid`` with git's reason, never an
+    exception.
+    """
+    try:
+        report = newest(entry, at)
+    except RepoAccessError as exc:
+        return Published("invalid", error=str(exc))
+    if report is None:
+        return Published("missing")
+    if report.error or not report.files:
+        why = report.error or "the note reports no file"
+        return Published("invalid", report.commit, report.behind, error=why)
+    return Published(
+        "published", report.commit, report.behind, report.tool, report.tests, len(report.files)
+    )
+
+
 def _unchanged(entry: RepoEntry, path: str, then: str, now: str) -> bool:
     in_repo = f"{entry.subdir.strip('/')}/{path}" if entry.subdir else path
     before = gitio.tree_blobs(entry.path, then, in_repo)
