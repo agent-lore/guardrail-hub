@@ -589,6 +589,7 @@ SUPPRESSIONS = {
     "no_cover_pragmas": 1,
     "skipped_tests": 0,
     "type_ignores": 7,
+    "unreadable_files": 0,
     "modules": {},
     "test_files": {},
 }

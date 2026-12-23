@@ -95,6 +95,24 @@ def test_prose_that_mentions_a_marker_and_layout_directives_do_not_count() -> No
     assert found == {}
 
 
+def test_a_marker_word_that_is_not_the_directive_does_not_count() -> None:
+    found = comments(
+        """
+        x = 1  # see http://example.test/rules/#noqa for the list
+        # pyright: see x=none in the docs
+        y = 2  # tracked in issue#type: ignore
+        """
+    )
+
+    assert found == {}
+
+
+def test_a_pyright_rule_switched_off_among_other_file_settings_counts() -> None:
+    found = comments("# pyright: strict, reportMissingImports=false, reportFoo = none\n")
+
+    assert found == {"type_ignores": 1}
+
+
 def test_no_branch_is_a_coverage_exclusion_too() -> None:
     assert comments("if debug:  # pragma: no branch\n    log()\n") == {"no_cover_pragmas": 1}
 
@@ -131,6 +149,31 @@ def test_cpp_ignores_a_marker_in_a_string_or_in_code() -> None:
     )
 
     assert found == {}
+
+
+def test_cpp_reads_an_unclosed_block_comment_to_the_end_of_the_file() -> None:
+    """As a compiler does. Looking for the end again from every later opener
+    would take time quadratic in the file, on a tree the hub did not write."""
+    text = "int a;  /* NOLINT never closed\nint b;  /* NOLINTNEXTLINE\nint c;  // NOLINT\n"
+
+    assert sup._cpp_comments(text) == [text[text.index("/*") :]]  # one comment, not none
+    assert comments(text, "cpp") == {"lint_suppressions": 3}
+    assert comments("/* " * 20_000 + "// NOLINT", "cpp") == {"lint_suppressions": 1}
+    assert comments('auto s = R"x(' + "/* " * 20_000 + "// NOLINT", "cpp") == {}
+
+
+def test_cpp_apostrophes_that_open_no_character_literal_hide_nothing() -> None:
+    found = comments(
+        """
+        int big = 1'000'000;  // NOLINT(readability-magic-numbers) it's fine
+        char quote = '\\'';  // NOLINT
+        char32_t wide = U'\\U0001F600';  // NOLINT
+        #error don't build this  // NOLINT
+        """,
+        "cpp",
+    )
+
+    assert found == {"lint_suppressions": 4}
 
 
 # --- skipped tests ----------------------------------------------------------- #
@@ -261,9 +304,107 @@ def test_a_skip_marker_built_for_later_use_is_conditional() -> None:
     assert found == {"conditional_skips": 1}
 
 
-def test_a_fixture_under_tests_that_is_not_valid_python_holds_no_skips() -> None:
-    """Test data may be broken on purpose; it must not stop the measurement."""
-    assert skips("@pytest.mark.skip\ndef test_broken(:\n") == {}
+def test_an_annotated_pytestmark_and_a_module_level_skip_switch_off_every_test() -> None:
+    annotated = skips(
+        """
+        import pytest
+
+        pytestmark: list = [pytest.mark.skip(reason="service retired")]
+
+        def test_one(): ...
+        def test_two(): ...
+        """
+    )
+    outright = skips(
+        """
+        import pytest
+
+        pytest.skip("not ported yet", allow_module_level=True)
+
+        def test_one(): ...
+        def test_two(): ...
+        """
+    )
+    guarded = skips(
+        """
+        import sys
+        import pytest
+
+        if sys.platform == "win32":
+            pytest.skip("posix only", allow_module_level=True)
+
+        def test_one(): ...
+        """
+    )
+
+    assert annotated == outright == {"skipped_tests": 2}
+    assert guarded == {"conditional_skips": 1}
+
+
+def test_the_modules_own_names_for_pytest_and_its_skips_are_followed() -> None:
+    renamed = skips(
+        """
+        import pytest as pt
+
+        @pt.mark.skip(reason="later")
+        def test_one(): ...
+
+        def test_two():
+            pt.skip("later")
+        """
+    )
+    imported = skips(
+        """
+        from pytest import mark, skip
+        from unittest import expectedFailure as known_bug
+
+        @mark.skip
+        def test_one(): ...
+
+        def test_two():
+            skip("later")
+
+        @known_bug
+        def test_three(): ...
+        """
+    )
+    aliased = skips(
+        """
+        import pytest
+
+        off = pytest.mark.skip
+
+        @off(reason="later")
+        def test_one(): ...
+
+        @off
+        def test_two(): ...
+        """
+    )
+
+    assert renamed == {"skipped_tests": 2}
+    assert imported == {"skipped_tests": 3}
+    assert aliased == {"skipped_tests": 2}  # and the alias itself is not a skip
+
+
+def test_a_mark_built_by_a_call_and_kept_under_a_name_counts_once_where_it_is_built() -> None:
+    """A known limit: the uses are not followed, so two tests switched off read
+    as one skip that depends on the run."""
+    found = skips(
+        """
+        import pytest
+
+        later = pytest.mark.skip(reason="later")
+
+        @later
+        def test_one(): ...
+
+        @later
+        def test_two(): ...
+        """
+    )
+
+    assert found == {"conditional_skips": 1}
 
 
 def test_cpp_counts_disabled_tests_and_runtime_skips_apart() -> None:
@@ -307,6 +448,42 @@ def test_the_section_totals_the_repo_and_names_only_what_holds_something(
         "no_cover_pragmas": 0,
         "skipped_tests": 1,
         "type_ignores": 1,
+        "unreadable_files": 0,
         "modules": {"pkg.noisy": {"lint_suppressions": 1, "type_ignores": 1}},
         "test_files": {"tests/test_noisy.py": {"skipped_tests": 1}},
     }
+
+
+UNREADABLE = {
+    "never_closed.py": b'pytest.skip()  # noqa\n"""never closed  # type: ignore\n',
+    "bad_dedent.py": b"def f():\n        pytest.skip()  # noqa\n    y = 2\n",
+    "nul_byte.py": b"import pytest  # noqa\x00\npytest.skip()\n",
+    "latin_1.py": b"x = 1  # noqa caf\xe9 pytest.skip()\n",
+}
+
+
+def test_a_file_whose_markers_cannot_be_read_is_counted_apart_and_stops_nothing(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Not UTF-8, or not Python a tokenizer or parser accepts: in the source and
+    in the tests. The figures are then partial and say so; the tree still measures."""
+    monkeypatch.setattr(sup, "REPO_ROOT", tmp_path)
+    good = tmp_path / "src" / "good.py"
+    test = tmp_path / "tests" / "test_good.py"
+    odd_sources, odd_tests = [], []
+    for name, content in UNREADABLE.items():
+        for folder, found in (("src", odd_sources), ("tests", odd_tests)):
+            path = tmp_path / folder / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+            found.append(path)
+    good.write_text("z = 2  # noqa: E501\n", encoding="utf-8")
+    test.write_text("import pytest\n\n@pytest.mark.skip\ndef test_a(): ...\n", encoding="utf-8")
+    modules = {"pkg.good": [good]} | {f"pkg.{p.stem}": [p] for p in odd_sources}
+
+    section = sup.suppression_metrics(modules, [test, *odd_tests])
+
+    assert section["unreadable_files"] == len(odd_sources) + len(odd_tests) == 8
+    assert (section["lint_suppressions"], section["skipped_tests"]) == (1, 1)
+    assert section["modules"] == {"pkg.good": {"lint_suppressions": 1}}
+    assert section["test_files"] == {"tests/test_good.py": {"skipped_tests": 1}}

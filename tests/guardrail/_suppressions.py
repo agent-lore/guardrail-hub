@@ -28,9 +28,18 @@ What counts as what:
   an ``if``, ``importorskip``, ``GTEST_SKIP``). Reported as context and never a
   budget: a test that needs a tool this machine lacks is not the same debt.
 
-The comment counts cover the measured source, per module. Skips are counted in
-the project's own tests. A marker inside a string literal is not a comment and
-is not counted.
+The comment counts cover the measured source, per module: every file under the
+source root, generated and vendored ones included. Skips are counted in the
+project's own tests. A marker inside a string literal is not a comment and is
+not counted.
+
+Known limits, all undercounts: a mark built by a call and kept under another
+name (``slow = pytest.mark.skip(reason=...)``, then ``@slow``) counts once, as
+conditional, where it is built; names are followed only through the module's
+own ``import ... as``, ``from pytest import ...`` and a plain module-level
+alias such as ``skip = pytest.mark.skip``. A file whose markers cannot be read
+(not UTF-8, or not Python that parses) is left out and counted in
+``unreadable_files``.
 """
 
 from __future__ import annotations
@@ -41,7 +50,7 @@ import pathlib
 import re
 import tokenize
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from tests.guardrail._common import LANGUAGE, REPO_ROOT
@@ -54,9 +63,12 @@ UNSUPPORTED = ("type_ignores",) if LANGUAGE == "cpp" else ()
 
 # A Python directive opens a comment, or a part of one after a further hash
 # sign: one comment can hold a type suppression and then a lint suppression.
+# A hash inside a word (a URL fragment) opens nothing.
+_PART = re.compile(r"(?:^|\s)#")
 _PYTHON = {
     "type_ignores": re.compile(
-        r"(type:\s*ignore\b|pyright:\s*ignore\b|pyright:.*=\s*(false|none)\b"
+        r"(type:\s*ignore\b|pyright:\s*ignore\b"
+        + r"|pyright:[\w=,\s]*\breport\w+\s*=\s*(false|none)\b"
         + r"|mypy:\s*(ignore-errors|disable-error-code)\b)"
     ),
     "lint_suppressions": re.compile(
@@ -68,7 +80,10 @@ _PYTHON = {
 # skip is reached through, decides whether a file is worth tokenizing or
 # parsing at all.
 _PYTHON_HINT = re.compile(r"ignore|pyright|disable|noqa|nosec|pragma", re.IGNORECASE)
-_SKIP_HINT = re.compile(r"\.(skip|xfail|importorskip|expectedFailure)")
+_SKIP_HINT = re.compile(
+    r"\.(skip|xfail|importorskip|expectedFailure)|^\s*from\s+(pytest|unittest)\s+import",
+    re.MULTILINE,
+)
 # clang-tidy and the coverage tools find their markers anywhere in a comment.
 # The markers that close a block (NOLINTEND, ..._EXCL_STOP) open nothing.
 _CPP = {
@@ -76,12 +91,16 @@ _CPP = {
     "no_cover_pragmas": re.compile(r"\b(?:LCOV|GCOVR?)_EXCL_(?!\w*STOP)\w+"),
 }
 # Comments and the literals a comment marker could hide in, in source order.
+# A block comment or raw string that is never closed runs to the end of the
+# file, as a compiler reads it: searching for its end from every opener again
+# would take time quadratic in the file. A character literal is short, so the
+# apostrophe in a digit separator (``1'000``) or in prose does not open one.
 _CPP_TOKEN = re.compile(
     r"//[^\n]*"
-    + r"|/\*.*?\*/"
-    + r'|R"([^()\\\s]{0,16})\(.*?\)\1"'
+    + r"|/\*.*?(?:\*/|\Z)"
+    + r'|R"([^()\\\s]{0,16})\(.*?(?:\)\1"|\Z)'
     + r'|"(?:\\.|[^"\\\n])*"'
-    + r"|'(?:\\.|[^'\\\n])*'",
+    + r"|'(?:\\.[^\n']{0,8}|[^'\\\n]{1,4})'",
     re.DOTALL,
 )
 _CPP_DISABLED = re.compile(
@@ -109,7 +128,7 @@ def comment_counts(text: str, language: str = "python") -> Counter[str]:
                 counts[kind] += len(marker.findall(comment))
         return counts
     for comment in _python_comments(text) if _PYTHON_HINT.search(text) else ():
-        parts = [part.strip() for part in comment.split("#")]
+        parts = [part.strip() for part in _PART.split(comment)]
         for kind, marker in _PYTHON.items():
             # Once a comment: the same line silenced for two linters is one decision.
             counts[kind] += any(marker.match(part) for part in parts)
@@ -123,6 +142,10 @@ _ALWAYS = ("mark.skip", "unittest.skip", "unittest.expectedFailure")
 _DEPENDS = ("mark.skipif", "unittest.skipIf", "unittest.skipUnless", "pytest.importorskip")
 _XFAIL = ("mark.xfail",)
 _OUTRIGHT = ("pytest.skip", "pytest.xfail")
+_EVERY = (*_ALWAYS, *_DEPENDS, *_XFAIL, *_OUTRIGHT)
+_FUNCTION = (ast.FunctionDef, ast.AsyncFunctionDef)
+# The modules whose names a test file's imports are followed for.
+_FROM = ("pytest", "unittest")
 
 
 def _dotted(node: ast.expr) -> str:
@@ -136,6 +159,45 @@ def _dotted(node: ast.expr) -> str:
 def _names(node: ast.expr, wanted: tuple[str, ...]) -> bool:
     name = _dotted(node.func if isinstance(node, ast.Call) else node)
     return any(name == want or name.endswith("." + want) for want in wanted)
+
+
+def _spell_out_aliases(tree: ast.Module) -> set[int]:
+    """Rewrite the module's own names for pytest and its skips to what they
+    stand for, so every later check reads one spelling. Returns the alias
+    definitions, which are not themselves a skip.
+
+    Followed: ``import pytest as pt``, ``from pytest import mark, skip`` and a
+    plain module-level ``skip = pytest.mark.skip``. Nothing more general.
+    """
+
+    def spell_out(aliases: dict[str, str]) -> None:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name) and node.id in aliases:
+                node.id = aliases[node.id]
+
+    imported: dict[str, str] = {}
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            imported |= {a.asname: a.name for a in node.names if a.asname and a.name in _FROM}
+        elif isinstance(node, ast.ImportFrom) and node.module in _FROM and not node.level:
+            imported |= {a.asname or a.name: f"{node.module}.{a.name}" for a in node.names}
+    spell_out(imported)
+    assigned: dict[str, str] = {}
+    definitions: set[int] = set()
+    for node in tree.body:
+        if not isinstance(node, ast.Assign) or not isinstance(node.value, ast.Attribute):
+            continue
+        target = node.targets[0]
+        if (
+            len(node.targets) == 1
+            and isinstance(target, ast.Name)
+            and target.id != "pytestmark"
+            and _names(node.value, _EVERY)
+        ):
+            assigned[target.id] = _dotted(node.value)
+            definitions.add(id(node.value))
+    spell_out(assigned)
+    return definitions
 
 
 def _always(mark: ast.expr) -> bool:
@@ -156,48 +218,52 @@ def _marks(value: ast.expr | None) -> list[ast.expr]:
     return list(value.elts) if isinstance(value, ast.List | ast.Tuple) else [value]
 
 
-def _module_marks(tree: ast.Module) -> list[ast.expr]:
-    return [
-        mark
-        for node in tree.body
-        if isinstance(node, ast.Assign)
-        and any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in node.targets)
-        for mark in _marks(node.value)
-    ]
+def _outright(statement: ast.stmt) -> list[ast.expr]:
+    """The statement, if it is a bare ``pytest.skip(...)`` or ``pytest.xfail(...)``."""
+    call = statement.value if isinstance(statement, ast.Expr) else None
+    return [call] if isinstance(call, ast.Call) and _names(call, _OUTRIGHT) else []
 
 
-_FUNCTION = (ast.FunctionDef, ast.AsyncFunctionDef)
+def _module_wide(tree: ast.Module) -> list[ast.expr]:
+    """What switches off every test of the module: an unconditional mark in
+    ``pytestmark``, or ``pytest.skip(..., allow_module_level=True)`` as a
+    statement of the module itself."""
+    off: list[ast.expr] = []
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
+        elif isinstance(node, ast.AnnAssign):  # pytestmark: list = [...]
+            targets, value = [node.target], node.value
+        else:
+            targets, value = [], None
+        if any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in targets):
+            off += [mark for mark in _marks(value) if _always(mark)]
+        off += _outright(node)
+    return off
 
 
-def _opens_with_a_skip(test: ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.expr]:
-    """The ``pytest.skip`` a test's body starts with, if it does: nothing can run
-    before it. One further down may sit behind an early return."""
-    body = test.body[1:] if ast.get_docstring(test) is not None else test.body
-    first = body[0].value if body and isinstance(body[0], ast.Expr) else None
-    return [first] if isinstance(first, ast.Call) and _names(first, _OUTRIGHT) else []
-
-
-def _tests(body: list[ast.stmt], inherited: list[ast.expr]) -> Iterable[list[ast.expr]]:
+def _tests(body: list[ast.stmt], off: list[ast.expr]) -> Iterable[list[ast.expr]]:
     """Every test function under ``body``, as what switches it off on every run."""
     for node in body:
+        if not isinstance(node, (ast.ClassDef, *_FUNCTION)):
+            continue
+        own = off + [mark for mark in node.decorator_list if _always(mark)]
         if isinstance(node, ast.ClassDef):
-            yield from _tests(node.body, inherited + node.decorator_list)
-        elif isinstance(node, _FUNCTION) and node.name.startswith("test"):
-            marks = [m for m in inherited + node.decorator_list if _always(m)]
-            yield marks + _opens_with_a_skip(node)
+            yield from _tests(node.body, own)
+        elif node.name.startswith("test"):
+            # A skip the body opens with: nothing can run before it. One further
+            # down may sit behind an early return, so it depends on the run.
+            first = node.body[1:2] if ast.get_docstring(node) is not None else node.body[:1]
+            yield own + [call for statement in first for call in _outright(statement)]
 
 
 def _python_skips(text: str) -> Counter[str]:
     if not _SKIP_HINT.search(text):
         return Counter()
-    try:
-        tree = ast.parse(text)
-    except (SyntaxError, ValueError):
-        # A file under tests/ that is not Python a test run could collect: a
-        # fixture written to be broken. It holds no test to skip.
-        return Counter()
-    skipped, used = 0, set()
-    for off in _tests(tree.body, _module_marks(tree)):
+    tree = ast.parse(text)
+    used = _spell_out_aliases(tree)
+    skipped = 0
+    for off in _tests(tree.body, _module_wide(tree)):
         skipped += bool(off)
         used |= {id(node) for node in off}
     for node in ast.walk(tree):
@@ -207,7 +273,6 @@ def _python_skips(text: str) -> Counter[str]:
             skipped += len(off)
             used |= {id(m) for m in off}
     # Every other mention of a skip is one that depends on the run.
-    every = (*_ALWAYS, *_DEPENDS, *_XFAIL, *_OUTRIGHT)
     called = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
     depends = sum(
         1
@@ -215,7 +280,7 @@ def _python_skips(text: str) -> Counter[str]:
         if isinstance(node, ast.Call | ast.Attribute)
         and id(node) not in called
         and id(node) not in used
-        and _names(node, every)
+        and _names(node, _EVERY)
     )
     return Counter(skipped_tests=skipped, conditional_skips=depends)
 
@@ -232,26 +297,43 @@ def skip_counts(text: str, language: str = "python") -> Counter[str]:
 
 
 # --------------------------------------------------------------------------- #
+# What reading one file's markers can raise: bytes that are not UTF-8, or text
+# Python cannot tokenize or parse (test data may be broken on purpose).
+_UNREADABLE = (SyntaxError, ValueError, tokenize.TokenError, RecursionError)
+
+
 def suppression_metrics(
     modules: Mapping[str, list[pathlib.Path]], test_files: list[pathlib.Path]
 ) -> dict[str, Any]:
     """The snapshot's ``suppressions`` section.
 
     Totals for the repository, then only the modules and test files that hold
-    any, each with only the kinds it holds.
+    any, each with only the kinds it holds. A file whose markers cannot be read
+    is left out of the counts and counted in ``unreadable_files``: one odd file
+    makes the figures partial, never the tree unmeasurable.
     """
     totals: Counter[str] = Counter()
+    unreadable = 0
     per_module: dict[str, dict[str, int]] = {}
     per_test_file: dict[str, dict[str, int]] = {}
+
+    def read(path: pathlib.Path, count: Callable[[str, str], Counter[str]]) -> Counter[str]:
+        nonlocal unreadable
+        try:
+            return count(path.read_text(encoding="utf-8"), LANGUAGE)
+        except _UNREADABLE:
+            unreadable += 1
+            return Counter()
+
     for module, paths in sorted(modules.items()):
         counts: Counter[str] = Counter()
         for path in paths:
-            counts += comment_counts(path.read_text(encoding="utf-8"), LANGUAGE)
+            counts += read(path, comment_counts)
         totals += counts
         if +counts:
             per_module[module] = dict(sorted((+counts).items()))
     for path in sorted(test_files):
-        counts = skip_counts(path.read_text(encoding="utf-8"), LANGUAGE)
+        counts = read(path, skip_counts)
         totals += counts
         if +counts:
             name = path.relative_to(REPO_ROOT).as_posix()
@@ -259,6 +341,7 @@ def suppression_metrics(
     measured = [kind for kind in (*KINDS, "conditional_skips") if kind not in UNSUPPORTED]
     return {
         **{kind: totals[kind] for kind in sorted(measured)},
+        "unreadable_files": unreadable,
         "modules": per_module,
         "test_files": per_test_file,
     }

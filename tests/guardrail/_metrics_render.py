@@ -231,6 +231,11 @@ def _suppressions_section(metrics: dict[str, Any]) -> list[str]:
     for kind, label in _SUPPRESSION_LABELS.items():
         value = f"**{s[kind]}**" if kind in s else "not measured for this language"
         lines.append(f"- {label}: {value}")
+    if s.get("unreadable_files"):
+        lines.append(
+            "- Files whose markers could not be read, left out of the counts above: "
+            + f"**{s['unreadable_files']}**"
+        )
     heaviest = sorted(s["modules"].items(), key=lambda item: (-sum(item[1].values()), item[0]))
     if heaviest:
         lines += ["", "Modules holding the most:", ""]

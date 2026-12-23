@@ -241,7 +241,20 @@ What is counted where:
   snapshot), not the tests. `suppressions.modules` names the modules that hold
   any. One comment counts once a kind, and a marker inside a string literal is
   not counted. `# fmt: off` is layout, not a check, and is not counted.
+- That is every file under the source root: there is no setting that leaves
+  generated or vendored files out (a `_pb2.py`, a copied-in library), here or
+  for the size metrics. A budget declared at today's count includes them, and
+  regenerating such a file can move it; `suppressions.modules` shows whether
+  one of them holds the count.
 - Skips are counted in the project's own tests (`suppressions.test_files`).
+- Names are followed only as far as the test file's own `import pytest as pt`,
+  `from pytest import mark, skip` and a plain module-level alias such as
+  `skip = pytest.mark.skip`. A mark built by a call and kept under another name
+  (`later = pytest.mark.skip(reason="...")`, then `@later`) counts once, as
+  conditional, where it is built: an undercount of `skipped_tests`.
+- A file whose markers cannot be read (not UTF-8, or not Python that parses,
+  as test data sometimes is on purpose) is left out and counted in
+  `suppressions.unreadable_files`, so the figures are known to be partial.
 - A skip that depends on the run is reported as `conditional_skips` and is not
   a budget: `skipif`, an `xfail` with a condition, a `pytest.skip` behind an
   `if` or further down a test, `importorskip`, `GTEST_SKIP`. A test that needs

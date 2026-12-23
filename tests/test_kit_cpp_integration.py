@@ -162,6 +162,7 @@ def test_suppressions_are_counted_where_cpp_has_them_and_unmeasured_where_it_doe
         "lint_suppressions": 1,
         "no_cover_pragmas": 0,
         "skipped_tests": 1,
+        "unreadable_files": 0,
         "modules": {"agent.core.engine": {"lint_suppressions": 1}},
         "test_files": {"tests/test_engine.cpp": {"conditional_skips": 1, "skipped_tests": 1}},
     }

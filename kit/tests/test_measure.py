@@ -133,6 +133,7 @@ def test_suppressions_are_counted_in_the_source_and_skips_in_the_tests(tmp_path:
         "no_cover_pragmas": 1,
         "skipped_tests": 1,
         "type_ignores": 1,
+        "unreadable_files": 0,
         "modules": {
             "mini.core": {"lint_suppressions": 1, "no_cover_pragmas": 1, "type_ignores": 1}
         },
