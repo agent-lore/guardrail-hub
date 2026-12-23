@@ -1291,11 +1291,11 @@ def test_the_dashboard_still_serves_beside_the_endpoint(hub: Hub) -> None:
         assert client.get("/attention").status_code == 200
 
 
-async def _answer_kind(app: FastAPI, method: str, params: dict[str, Any]) -> str:
-    """The content type the endpoint starts its answer to one modern request with.
+async def _first_answer(app: FastAPI, method: str, params: dict[str, Any]) -> tuple[str, bytes]:
+    """The content type and first body chunk of the answer to one modern request.
 
-    Asked of the app directly, and given up on after the first header: a test
-    client waits for the whole body, which a stream that opens never ends.
+    Asked of the app directly, and given up on after that chunk: a test client
+    waits for the whole body, which a stream that opens never ends.
     """
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
     modern = {"mcp-protocol-version": "2026-07-28", "mcp-method": method, "host": "127.0.0.1:8600"}
@@ -1314,7 +1314,8 @@ async def _answer_kind(app: FastAPI, method: str, params: dict[str, Any]) -> str
         "client": ("127.0.0.1", 50000),
         "server": ("127.0.0.1", 8600),
     }
-    started: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+    answered: asyncio.Future[tuple[str, bytes]] = asyncio.get_running_loop().create_future()
+    kind = ""
     unread = [{"type": "http.request", "body": body, "more_body": False}]
 
     async def receive() -> dict[str, Any]:
@@ -1323,13 +1324,16 @@ async def _answer_kind(app: FastAPI, method: str, params: dict[str, Any]) -> str
         return await asyncio.Future()  # the client stays connected
 
     async def send(message: Any) -> None:
-        if message["type"] == "http.response.start" and not started.done():
-            started.set_result(dict(message["headers"])[b"content-type"].decode())
+        nonlocal kind
+        if message["type"] == "http.response.start":
+            kind = dict(message["headers"])[b"content-type"].decode()
+        elif not answered.done():
+            answered.set_result((kind, message.get("body", b"")))
 
     async with app.router.lifespan_context(app):
         request = asyncio.create_task(app(scope, receive, send))
         try:
-            return await asyncio.wait_for(started, timeout=5)
+            return await asyncio.wait_for(answered, timeout=5)
         finally:
             request.cancel()
             await asyncio.gather(request, return_exceptions=True)
@@ -1338,7 +1342,8 @@ async def _answer_kind(app: FastAPI, method: str, params: dict[str, Any]) -> str
 def test_a_listen_stream_is_refused_so_no_request_outlives_its_answer(hub: Hub) -> None:
     """An open `subscriptions/listen` stream is a request with no end, and the web
     server waits for open requests before it stops. The hub never notifies."""
-    app = create_app(hub.config, lambda config: hub.store, lambda config: hub.lithos)
+    # Its own store: the app's shutdown stops the one it was built with.
+    app = create_app(hub.config, RepoStore, lambda config: hub.lithos)
     listen = {
         "notifications": {},
         "_meta": {
@@ -1348,9 +1353,10 @@ def test_a_listen_stream_is_refused_so_no_request_outlives_its_answer(hub: Hub) 
         },
     }
 
-    kind = asyncio.run(_answer_kind(app, "subscriptions/listen", listen))
+    kind, body = asyncio.run(_first_answer(app, "subscriptions/listen", listen))
 
-    assert kind.startswith("application/json")  # one answer (a refusal), not an event stream
+    assert kind.startswith("application/json"), kind  # one answer, not an event stream
+    assert json.loads(body)["error"]["message"] == "Method not found"
 
 
 def test_serve_builds_the_app_for_the_address_given_on_the_command_line(

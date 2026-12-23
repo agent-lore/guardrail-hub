@@ -119,9 +119,9 @@ reused agent's profile would be overwritten after each restart.
 
 **MCP endpoint**: `guardrail-hub serve` also answers MCP at `/mcp`
 (streamable HTTP, stateless, no authentication, same bind address as the
-dashboard). It keeps no stream open (a client's `subscriptions/listen` is
-refused: the hub never notifies, and the web server will not stop while a
-request is open). Its tools only read: they group findings into clusters (one file,
+dashboard). It keeps no stream open: a client's `subscriptions/listen` is
+refused, because the hub never notifies and the web server will not stop
+while a request is open. Its tools only read: they group findings into clusters (one file,
 one decision), keep standing findings within 25% of their threshold out of the
 work queue, and return bounded pages. What a `[budgets]` ratchet counts is in
 the queue too, one finding per thing to decide: each import cycle (a cluster

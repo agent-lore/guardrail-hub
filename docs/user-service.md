@@ -130,9 +130,9 @@ systemctl --user restart guardrail-hub.service
 
 A stop or restart takes a few seconds. Requests being answered get five
 seconds to finish and are then cancelled; a client sees a dropped connection
-and can ask again. A measuring pass stops at once: the commit it was on is
-abandoned (its analyzer process is ended, and nothing is written for it) and
-is measured by the next pass. Measurements are written whole or not at all,
+and can ask again. A measuring pass is told to stop once those requests are
+done: the commit it was on is abandoned (its analyzer process is ended, and
+nothing is written for it) and is measured by the next pass. Measurements are written whole or not at all,
 so nothing needs cleaning up. Connected MCP clients do not hold a stop: the
 endpoint keeps no stream open (it refuses `subscriptions/listen`, having
 nothing to notify), and every tool call is one request and one answer.
