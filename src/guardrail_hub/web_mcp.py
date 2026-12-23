@@ -348,12 +348,12 @@ class HubTools:
         with one caller, functions that only forward; context, never a
         finding), how often it changes (`hotspot`) and what it changes
         together with (`co_changes`); the repo's thresholds and gates; and
-        `test_coverage`: what the repo's own tests run, from the coverage its
-        CI attached to `commit`. Covered and total lines and branches for the
-        file, and per target for each function, only while `state` is
-        `measured`. `missing`, `stale` (the file changed since) and
-        `unreported` mean unknown, never untested: measure in a checkout
-        first. A C++ module's header is under `other_files`, state and all.
+        `test_coverage`: what the tests the repo's CI ran at `commit` execute
+        (`tests` names them; they may not be all it has). Covered and total
+        lines and branches for the file, and per target for each function,
+        only while `state` is `measured`. `missing`, `stale` (the file changed
+        since) and `unreported` mean unknown, never untested: measure in a
+        checkout first. A C++ module's header is under `other_files`.
         `test_evidence` is a repo-wide figure a repo may commit.
         `source` names the revision to pass to `get_source`.
 

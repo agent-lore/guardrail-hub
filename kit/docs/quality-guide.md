@@ -342,7 +342,7 @@ definitions apart by line, so with an older version those have none:
 ```bash
 coverage run --branch -m pytest
 coverage json -o .guardrail/coverage-report.json
-python scripts/coverage_evidence.py normalize .guardrail/coverage-report.json
+python scripts/coverage_evidence.py normalize .guardrail/coverage-report.json --tests "pytest"
 python scripts/coverage_evidence.py show src/<package>/<file>.py
 ```
 
@@ -351,6 +351,13 @@ function under the source root, in `.guardrail/coverage.json` (never
 committed). `show` prints them. Set `relative_files = true` under
 `[tool.coverage.run]`, and name the package in `source` so that a file the
 tests never load is reported with zeroes instead of being left out.
+
+Say which tests ran with `--tests`, in your own words and on one line (at
+most 120 characters): the pytest command, or the name of the suite. A run
+rarely holds every test a project has. One that leaves the integration suite
+out shows whatever only that suite reaches as not run, and a reader who does
+not know which run it was takes that for untested. The label travels with the
+counts, and `show` and the hub print it beside them.
 
 ### A C++ project
 
@@ -362,7 +369,8 @@ write:
 cmake -B build/coverage -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="--coverage -O0"
 cmake --build build/coverage && ctest --test-dir build/coverage
 gcovr --root . --filter src/ --lcov .guardrail/coverage.info build/coverage
-python scripts/coverage_evidence.py normalize .guardrail/coverage.info --tool "gcovr <version>"
+python scripts/coverage_evidence.py normalize .guardrail/coverage.info \
+    --tool "gcovr <version>" --tests "ctest, host build"
 python scripts/coverage_evidence.py show src/<file>.cpp src/<file>.h
 ```
 
@@ -413,11 +421,12 @@ and `compare` reads the notes back; a plain `git fetch` does not bring them.
 The hub quotes a note's figures for a file only while the file is unchanged
 since the commit the tests ran on. Otherwise it reports the coverage as stale
 and gives no number. Another tool can publish the same evidence: a JSON object
-with `"format": 1`, a `tool` name, and `files`, each path (relative to the kit
-instance) holding `lines` and optionally `branches` as `[covered, total]`, and
-`functions` by name with the same two pairs and, where known, the `line` each
-starts on. `lines` is required on every file and function. A second
-definition of a name is keyed `name@<line>`.
+with `"format": 1`, a `tool` name, optionally `tests` (one line saying which
+tests ran), and `files`, each path (relative to the kit instance) holding
+`lines` and optionally `branches` as `[covered, total]`, and `functions` by
+name with the same two pairs and, where known, the `line` each starts on.
+`lines` is required on every file and function. A second definition of a
+name is keyed `name@<line>`.
 
 ## Optional test-effectiveness evidence
 

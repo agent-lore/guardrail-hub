@@ -41,6 +41,7 @@ Test coverage per function, from a coverage.py JSON report (kit 1.9.6) or, in a 
 
 ```bash
 python scripts/coverage_evidence.py normalize <report>           # keep the counts in .guardrail/coverage.json
+python scripts/coverage_evidence.py normalize <report> --tests "<which tests ran>"  # kit 1.9.8: and say which run it was
 python scripts/coverage_evidence.py show src/<package>/<file>.py  # covered/total lines and branches per function
 python scripts/coverage_evidence.py show --rev origin/main --fetch origin <file>  # what CI published for a commit
 python scripts/coverage_evidence.py compare --base before.json   # the functions whose counts a change moved

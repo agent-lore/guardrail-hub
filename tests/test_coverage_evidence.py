@@ -269,6 +269,59 @@ def test_the_command_says_when_a_report_is_neither_kind(
     assert "--tool is for an lcov tracefile" in capsys.readouterr().err
 
 
+def _normalized_by_the_command(tmp_path: Path, report: str, *more: str) -> dict[str, Any]:
+    given, out = tmp_path / "report", tmp_path / "out.json"
+    given.write_text(report, encoding="utf-8")
+    assert coverage_evidence.main(["normalize", str(given), "--out", str(out), *more]) == 0
+    return json.loads(out.read_text(encoding="utf-8"))
+
+
+def test_the_evidence_says_which_tests_ran_when_told(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A run that leaves a suite out shows what only that suite reaches as not
+    # run, so the label travels with the counts, on one line.
+    monkeypatch.setattr(coverage_evidence, "_spans", lambda: SPANS)
+    ran = "pytest -m\n  'not integration'  tests/"
+
+    python = _normalized_by_the_command(tmp_path, json.dumps(_report()), "--tests", ran)
+    cpp = _normalized_by_the_command(tmp_path, TRACEFILE, "--tests", "ctest, host build")
+    unsaid = _normalized_by_the_command(tmp_path, json.dumps(_report()))
+
+    assert python["tests"] == "pytest -m 'not integration' tests/"
+    assert (cpp["tests"], cpp["tool"]) == ("ctest, host build", "an lcov tracefile")
+    assert "tests" not in unsaid
+    assert coverage_evidence.parse(json.dumps(python)) == python
+
+
+def test_a_label_for_the_tests_is_a_line_not_a_log(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report, out = tmp_path / "report.json", tmp_path / "out.json"
+    report.write_text(json.dumps(_report()), encoding="utf-8")
+    long = "pytest " + "tests/test_one.py " * 20
+
+    done = coverage_evidence.main(["normalize", str(report), "--out", str(out), "--tests", long])
+
+    assert done == 2
+    assert "--tests is over 120 characters" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_show_names_the_tests_that_ran() -> None:
+    evidence = {**_evidence(double=(3, 3)), "tests": "pytest -m 'not integration'"}
+
+    first = coverage_evidence.show(evidence, [])[0]
+
+    assert first == "measured by coverage.py 7.18.0, running pytest -m 'not integration'"
+    assert coverage_evidence.show(_evidence(), [])[0] == "measured by coverage.py 7.18.0"
+
+
+def test_evidence_whose_label_for_the_tests_is_not_text_is_refused() -> None:
+    with pytest.raises(coverage_evidence.EvidenceError, match="`tests` is not text"):
+        coverage_evidence.parse(json.dumps({**_evidence(), "tests": ["unit"]}))
+
+
 def test_a_tracefile_is_for_a_cpp_project(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

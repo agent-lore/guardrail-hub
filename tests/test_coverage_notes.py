@@ -30,9 +30,9 @@ COUNTS: dict[str, Any] = {
 }
 
 
-def _note(files: dict[str, Any] | None = None) -> str:
+def _note(files: dict[str, Any] | None = None, **more: Any) -> str:
     evidence = {"format": 1, "tool": "coverage.py 7.18.0", "files": files or {CORE: COUNTS}}
-    return json.dumps(evidence)
+    return json.dumps({**evidence, **more})
 
 
 def _attach(repo: Path, commit: str, text: str, ref: str = "") -> None:
@@ -65,10 +65,32 @@ def test_a_note_on_the_measured_commit_gives_the_file_and_its_functions(repo: Pa
     found = _coverage(repo)
 
     assert (found.state, found.commit, found.behind) == ("measured", _head(repo), 0)
-    assert found.tool == "coverage.py 7.18.0"
+    assert (found.tool, found.tests) == ("coverage.py 7.18.0", "")
     assert found.counts["lines"] == [1, 2]
     assert found.function("double", 1, False) == {"line": 1, "lines": [1, 1], "branches": [0, 0]}
     assert found.function("absent", 9, False) is None
+
+
+@pytest.mark.parametrize(
+    ("said", "read"),
+    [
+        ("pytest -m 'not integration'", "pytest -m 'not integration'"),
+        # The label is the repo's text: one line of it, and no more than a label.
+        ("unit\n tests", "unit tests"),
+        ("x" * 500, "x" * coverage_notes.TESTS_SHOWN),
+        (["unit"], ""),
+    ],
+)
+def test_a_note_says_which_tests_ran_in_the_repo_s_own_words(
+    repo: Path, said: object, read: str
+) -> None:
+    _attach(repo, _head(repo), _note(tests=said))
+
+    found = _coverage(repo)
+
+    assert (found.state, found.tests) == ("measured", read)
+    shown = file_tested({CORE: found}, CORE)
+    assert shown is not None and shown["tests"] == (read or None)
 
 
 def test_a_repo_that_publishes_nothing_is_missing_not_untested(repo: Path) -> None:

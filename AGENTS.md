@@ -155,7 +155,9 @@ per-function counts to each mainline commit as a git note under
 this repo's CI does it from `make coverage`). Nothing is committed to the
 tree. A C++ project publishes the same evidence from an lcov tracefile of a
 coverage build: the kit cuts its lines into functions by the spans its own
-analyzer gives, so the names and first lines are the snapshot's. A managed
+analyzer gives, so the names and first lines are the snapshot's. The evidence
+can say which tests ran (`normalize --tests`), because a run that leaves a
+suite out shows what only that suite reaches as not run. A managed
 clone fetches those refs with the branch, and `get_cluster`
 reports them as `test_coverage`: figures only for a file unchanged since the
 commit the tests ran on, otherwise `stale`, `missing` or `unreported`, which

@@ -402,12 +402,13 @@ def file_tested(covers: Covers | None, path: str) -> Payload | None:
 
     Counts, never a percentage, and only while the file is as the tests ran
     it: ``state`` says which, and ``commit`` and ``tool`` where they came from.
+    ``tests`` is the repo's own word for which tests ran (None: it did not say).
     ``covers`` holds every file of the cluster's module: the others (a C++
     module's header) follow under ``other_files``, each with its own state.
     """
-    cover = None if covers is None else covers.get(path)
-    if covers is None or cover is None:
+    if covers is None or path not in covers:
         return None
+    cover = covers[path]
     others = [
         {"path": other, "state": c.state, "file": _file_counts(c), "note": _tested_note(c)}
         for other, c in covers.items()
@@ -418,6 +419,7 @@ def file_tested(covers: Covers | None, path: str) -> Payload | None:
         "commit": cover.commit or None,
         "commits_behind": cover.behind if cover.commit else None,
         "tool": cover.tool or None,
+        "tests": cover.tests or None,
         "file": _file_counts(cover),
         "note": _tested_note(cover),
         **({"other_files": others} if others else {}),

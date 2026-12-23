@@ -25,7 +25,8 @@ test:
 coverage:
 	uv run coverage run -m pytest tests/ -q
 	uv run coverage json -q -o .guardrail/coverage-report.json
-	uv run python scripts/coverage_evidence.py normalize .guardrail/coverage-report.json
+	uv run python scripts/coverage_evidence.py normalize .guardrail/coverage-report.json \
+		--tests "pytest tests/"
 
 # Serve the dashboard against the registry in your XDG config
 # ($XDG_CONFIG_HOME/guardrail-hub/config.toml, or ./config.toml, or

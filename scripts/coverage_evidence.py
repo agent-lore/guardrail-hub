@@ -9,7 +9,9 @@ counts and nothing else:
   lines and branches, per file and per function of the measured source. For
   a C++ project it reads an lcov tracefile instead (gcovr, lcov and llvm-cov
   all write one), and cuts its lines into functions by where the kit's own
-  analyzer says each function begins and ends.
+  analyzer says each function begins and ends. ``--tests`` records which
+  tests ran: a run that leaves a suite out shows what only that suite reaches
+  as not run.
 - ``publish`` attaches that to a commit as a git note and pushes the notes ref.
   Nothing is committed to the tree, so no pull request edits a shared file. The
   guardrail hub reads the note when it fetches the repo.
@@ -19,7 +21,8 @@ counts and nothing else:
 No threshold reads these numbers and nothing here fails a build over them.
 
 Usage:
-    python scripts/coverage_evidence.py normalize REPORT [--out FILE] [--tool NAME]
+    python scripts/coverage_evidence.py normalize REPORT [--tests TEXT] [--tool NAME]
+                                                  [--out FILE]
     python scripts/coverage_evidence.py publish [--file FILE] [--commit REV]
     python scripts/coverage_evidence.py show [--file FILE | --rev REV] [PATH ...]
     python scripts/coverage_evidence.py compare (--base FILE | --base-rev REV)
@@ -55,6 +58,8 @@ Counts = Mapping[str, Any]
 # A function as the analyzer places it: its name as written, first and last line.
 Span = tuple[str, int, int]
 TRACEFILE_TOOL = "an lcov tracefile"
+# Which tests ran is a label for a reader, not the command's whole output.
+TESTS_MAX = 120
 
 
 class EvidenceError(Exception):
@@ -271,6 +276,20 @@ def normalize_tracefile(
     return {"format": FORMAT, "tool": tool or TRACEFILE_TOOL, "files": files}
 
 
+def said(tests: str) -> dict[str, str]:
+    """Which tests ran, in the project's own words, as the evidence keeps it:
+    on one line, and not at all where nothing was said.
+
+    A run rarely holds every test a project has (an integration suite runs
+    elsewhere, or not in CI). What only the missing tests reach shows as not
+    run, so the reader needs to know which run this was.
+    """
+    label = " ".join(tests.split())
+    if len(label) > TESTS_MAX:
+        raise EvidenceError(f"--tests is over {TESTS_MAX} characters: name the run")
+    return {"tests": label} if label else {}
+
+
 def _is_pair(value: object) -> bool:
     return (
         isinstance(value, list)
@@ -298,6 +317,8 @@ def parse(text: str) -> dict[str, Any]:
     files = evidence.get("files")
     if not isinstance(files, dict):
         raise EvidenceError("coverage evidence without files")
+    if not isinstance(evidence.get("tests", ""), str):
+        raise EvidenceError("coverage evidence whose `tests` is not text")
     for path, entry in files.items():
         functions = entry.get("functions", {}) if isinstance(entry, dict) else None
         if not _counted(entry) or not isinstance(functions, dict):
@@ -416,6 +437,8 @@ def _under(path: str, wanted: Sequence[str]) -> bool:
 def show(evidence: Mapping[str, Any], paths: Sequence[str]) -> list[str]:
     """Covered/total lines and branches: per file, or per function of ``paths``."""
     lines = [f"measured by {evidence.get('tool', 'an unnamed tool')}"]
+    if evidence.get("tests"):
+        lines[0] += f", running {evidence['tests']}"
     files = evidence["files"]
     if not paths:
         return lines + [f"{path}  {_run_of(files[path])}" for path in sorted(files)]
@@ -503,6 +526,8 @@ def _parser() -> argparse.ArgumentParser:
     one.add_argument("--out", type=pathlib.Path, help=local)
     tool = "what measured it, where the report does not say (an lcov tracefile)"
     one.add_argument("--tool", default="", help=tool)
+    tests = "which tests ran, in your own words (the pytest command, the suite)"
+    one.add_argument("--tests", default="", help=tests)
 
     two = commands.add_parser("publish", help="attach the evidence to a commit and push")
     two.add_argument("--file", type=pathlib.Path, help=local)
@@ -556,7 +581,7 @@ def _run(args: argparse.Namespace) -> list[str]:
     if args.command == "normalize":
         # utf-8-sig: a report redirected to a file by PowerShell starts with a mark.
         report = args.report.read_text(encoding="utf-8-sig")
-        evidence = _normalized(report, root, source, args.tool)
+        evidence = {**_normalized(report, root, source, args.tool), **said(args.tests)}
         out = args.out or local_dir / LOCAL_FILE
         if args.out is None:
             from scripts.measure import self_ignoring
