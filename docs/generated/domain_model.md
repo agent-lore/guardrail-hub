@@ -91,6 +91,11 @@ classDiagram
     +threshold Callable[[str], int | None]
     +smaller_since Callable[[str, str, datetime.datetime], bool]
   }
+  class Mention {
+    +line int
+    +kind Kind
+    +text str
+  }
   class Outcome {
     +repo str
     +metric str
@@ -111,6 +116,14 @@ classDiagram
     +files int
     +error str
   }
+  class Record {
+    +path str
+    +title str
+    +status str
+    +matched Mapping[Kind, int]
+    +more_lines int
+    +in_title bool
+  }
   class Recorded {
     +at str
     +value int | None
@@ -119,6 +132,13 @@ classDiagram
     +filed str
     +task str
     +alert str
+  }
+  class Records {
+    +state State
+    +more int
+    +read int
+    +unread int
+    +error str
   }
   class RepoSummary {
     +new int
@@ -145,6 +165,14 @@ classDiagram
   class Tally {
     +left_out int
   }
+  class Terms {
+    +paths frozenset[str]
+    +module str
+    +modules frozenset[str]
+    +file_names frozenset[str]
+    +classes frozenset[str]
+    +names frozenset[str]
+  }
   class VerdictCount {
     +count int
     +held Mapping[str, int]
@@ -161,6 +189,8 @@ classDiagram
   FleetHotspot "1" --> "1" ModuleHotspot : hotspot
   Measured "1" --> "1" Coverage : coverage
   Measured "1" --> "0..*" Finding : rows
+  Record "1" --> "0..*" Mention : mentions
+  Records "1" --> "0..*" Record : records
   Split "1" --> "0..*" VerdictCount : verdicts
   Tally "1" --> "0..*" Outcome : outcomes
 ```

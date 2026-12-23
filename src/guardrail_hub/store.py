@@ -28,12 +28,13 @@ from __future__ import annotations
 import datetime
 import logging
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from guardrail_hub import (
+    adrs,
     budget_ledger,
     checkouts,
     coupling,
@@ -456,6 +457,19 @@ class RepoStore:
         except RepoAccessError as exc:
             return coverage_notes.Published("invalid", error=str(exc))
         return coverage_notes.published(entry, at)
+
+    def decision_records(
+        self,
+        entry: RepoEntry,
+        measured: str,
+        tip: Mapping[str, Any],
+        module: str,
+        files: Sequence[str],
+    ) -> adrs.Records:
+        """The repo's decision records (``docs/adr/``) at ``measured`` that name
+        ``module``, written in ``files``. Read from the commit, never the
+        working tree, and not cached: a handful of small files per question."""
+        return adrs.mentioning(entry, measured, tip, module, files)
 
     def fleet_findings(
         self, repo: str | None, days: int, *, new_only: bool = False

@@ -380,6 +380,28 @@ async def test_an_overloaded_function_and_a_property_setter_get_their_own_figure
     }
 
 
+async def test_a_cluster_lists_the_decision_records_that_name_its_file(hub: Hub) -> None:
+    kept_none = await hub.tools.get_cluster("mini", CORE)
+    record = "---\nstatus: accepted\n---\n\n# Routing stays one function\n\n`mini.core` keeps it.\n"
+    commit_files(hub.repo, {"docs/adr/0001-routing.md": record}, "record a decision")
+    hub.store.backfill()
+
+    cluster = await hub.tools.get_cluster("mini", CORE)
+    other = await hub.tools.get_cluster("mini", "dependencies")
+
+    assert kept_none["decision_records"]["state"] == "absent"
+    found = cluster["decision_records"]
+    assert (found["state"], found["read"], found["more"]) == ("found", 1, 0)
+    (listed,) = found["records"]
+    assert (listed["path"], listed["title"], listed["status"]) == (
+        "docs/adr/0001-routing.md",
+        "Routing stays one function",
+        "accepted",
+    )
+    assert listed["lines"] == [{"line": 7, "kind": "module", "text": "`mini.core` keeps it."}]
+    assert other["decision_records"] is None  # not a file
+
+
 async def test_the_dependencies_cluster_names_the_imports_behind_each_edge(hub: Hub) -> None:
     cluster = await hub.tools.get_cluster("mini", "dependencies")
 
