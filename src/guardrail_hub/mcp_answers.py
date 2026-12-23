@@ -20,7 +20,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from guardrail_hub import findings, triage
+from guardrail_hub import findings, outcomes, triage
 from guardrail_hub.budgets import budget_statuses
 from guardrail_hub.coverage_notes import FileCoverage
 from guardrail_hub.errors import LithosError
@@ -48,12 +48,14 @@ _LITHOS_NOTES: dict[LithosState, str] = {
 }
 
 
+def recorded(d: Decision) -> triage.Recorded:
+    """One Lithos decision as the triage rule reads it."""
+    return triage.Recorded(d.resolved_at, d.value, d.about, d.verdict, d.created_at, d.id, d.alert)
+
+
 def as_recorded(decisions: Mapping[str, Decision]) -> dict[str, triage.Recorded]:
     """Lithos's decisions as the triage rule reads them."""
-    return {
-        key: triage.Recorded(d.resolved_at, d.value, d.about, d.verdict, d.created_at, d.id)
-        for key, d in decisions.items()
-    }
+    return {key: recorded(decision) for key, decision in decisions.items()}
 
 
 @dataclass(frozen=True)
@@ -136,21 +138,44 @@ class LithosReader:
         self._grace = grace
         self._outage: tuple[float, LithosView] | None = None
 
-    async def view(self) -> LithosView:
+    def _unasked(self) -> LithosView | None:
+        """Why Lithos is not asked now: it is off, or was down a moment ago."""
         if self._lithos is None:
             return LithosView("disabled")
         if self._outage is not None and self._clock() - self._outage[0] < LITHOS_RETRY_S:
             return self._outage[1]
+        return None
+
+    def _down(self, exc: LithosError) -> LithosView:
+        down = LithosView("unavailable", error=str(exc))
+        self._outage = (self._clock(), down)
+        return down
+
+    async def view(self) -> LithosView:
+        unasked = self._unasked()
+        if unasked is not None or self._lithos is None:
+            return unasked or LithosView("disabled")
         try:
             tasks, decided = await asyncio.gather(
                 self._lithos.open_tasks(), self._lithos.decisions()
             )
         except LithosError as exc:
-            down = LithosView("unavailable", error=str(exc))
-            self._outage = (self._clock(), down)
-            return down
+            return self._down(exc)
         self._outage = None
         return LithosView("ok", tasks, decided, grace=self._grace)
+
+    async def decision_log(self) -> tuple[LithosView, list[tuple[str, triage.Recorded]]]:
+        """Every completed finding task, once per finding it is about, and
+        whether Lithos could be asked (the log is empty when it could not)."""
+        unasked = self._unasked()
+        if unasked is not None or self._lithos is None:
+            return unasked or LithosView("disabled"), []
+        try:
+            log = await self._lithos.decision_log()
+        except LithosError as exc:
+            return self._down(exc), []
+        self._outage = None
+        return LithosView("ok", grace=self._grace), [(key, recorded(d)) for key, d in log]
 
 
 # ── Shaping answers ────────────────────────────────────────────────────
@@ -620,4 +645,36 @@ def repo_status(
         },
         "exceptions_needing_decision": len(reviews),
         "gates": policy_payload(history.tip if history else {})["gates"],
+    }
+
+
+# ── Decision outcomes ──────────────────────────────────────────────────
+
+NOT_HELD_SHOWN = 50
+
+
+def _split_rows(splits: Sequence[outcomes.Split], name: str) -> list[Payload]:
+    return [
+        {name: s.name, **{k: v for k, v in dataclasses.asdict(s).items() if k != "name"}}
+        for s in splits
+    ]
+
+
+def outcomes_payload(tally: outcomes.Tally | None, repo: str) -> Payload:
+    """What was decided, per metric and per repo, and what became of it.
+
+    ``tally`` is None when Lithos could not be asked: every count is then
+    ``null``, never zero. ``repo`` keeps one repo's decisions.
+    """
+    if tally is None:
+        return dict.fromkeys(("tasks", "findings", "left_out", "by_metric", "by_repo", "not_held"))
+    kept = [o for o in tally.outcomes if not repo or o.repo == repo]
+    shown = outcomes.Tally(tuple(kept))
+    return {
+        "tasks": shown.tasks,
+        "findings": len(kept),
+        "left_out": tally.left_out,
+        "by_metric": _split_rows(outcomes.split(kept, "metric"), "metric"),
+        "by_repo": _split_rows(outcomes.split(kept, "repo"), "repo"),
+        "not_held": [dataclasses.asdict(o) for o in shown.not_held[:NOT_HELD_SHOWN]],
     }

@@ -88,6 +88,11 @@ class FakeLithos:
             raise LithosError("Lithos at http://lithos is unavailable")
         return dict(self.decided)
 
+    async def decision_log(self) -> list[tuple[str, Decision]]:
+        if self.fail:
+            raise LithosError("Lithos at http://lithos is unavailable")
+        return list(self.decided.items())
+
     async def create(self, draft: TaskDraft) -> TaskRef:
         raise AssertionError("the MCP endpoint never writes to Lithos")
 
@@ -1054,6 +1059,92 @@ def _client(hub: Hub) -> TestClient:
     return TestClient(app, base_url="http://127.0.0.1:8600")  # the hub's bind address
 
 
+# ── Decision outcomes ──────────────────────────────────────────────────
+
+
+async def test_outcomes_count_what_was_decided_per_metric_and_what_became_of_it(
+    hub: Hub,
+) -> None:
+    late = "2999-01-01T00:00:00Z"
+    hub.lithos.decided = {
+        SPRAWL_COMPLEXITY: Decision(
+            "t-1", "Leave sprawl", "decision: leave", late, verdict="leave", alert="unhelpful"
+        ),
+        "mini|function_length|mini.core.sprawl": Decision("t-2", "Sprawl", "we talked", late),
+        "mini|function_complexity|mini.core.gone": Decision(
+            "t-3", "Split gone", "decision: refactor", late, value=9, verdict="refactor"
+        ),
+    }
+
+    answer = await hub.tools.decision_outcomes()
+
+    complexity, length = answer["by_metric"]
+    assert (answer["tasks"], answer["findings"], answer["left_out"]) == (3, 3, 0)
+    assert (answer["complete"], answer["measured"]) == (True, {"mini": hub.head})
+    assert answer["lithos"]["state"] == "ok"
+    assert (complexity["metric"], complexity["decided"], complexity["small_sample"]) == (
+        "function_complexity",
+        2,
+        True,
+    )
+    assert complexity["verdicts"]["leave"] == {
+        "count": 1,
+        "held": {"stands": 1},
+        "over": {"unrated": 1},
+    }
+    assert complexity["verdicts"]["refactor"] == {
+        "count": 1,
+        "held": {"resolved": 1},
+        "over": {"under": 1},
+    }
+    assert complexity["alerts"] == {"unhelpful": 1, "unrecorded": 1}
+    # An outcome that names no decision is counted, not dropped.
+    assert length["verdicts"]["unreadable"]["count"] == 1
+    assert [r["repo"] for r in answer["by_repo"]] == ["mini"]
+    assert answer["not_held"] == []
+
+
+async def test_outcomes_list_the_decisions_that_did_not_hold(hub: Hub) -> None:
+    # The finding appeared with the last commit: a decision recorded before it grew.
+    hub.lithos.decided[SPRAWL_COMPLEXITY] = Decision(
+        "t-1", "Leave sprawl", "decision: leave", "2000-01-01T00:00:00Z", verdict="leave"
+    )
+
+    answer = await hub.tools.decision_outcomes("mini")
+
+    (failed,) = answer["not_held"]
+    assert (failed["target"], failed["verdict"], failed["held"], failed["task"]) == (
+        "mini.core.sprawl",
+        "leave",
+        "grew",
+        "t-1",
+    )
+
+
+async def test_outcomes_are_null_not_zero_when_lithos_cannot_be_asked(hub: Hub) -> None:
+    hub.lithos.fail = True
+
+    answer = await hub.tools.decision_outcomes()
+
+    assert answer["lithos"]["state"] == "unavailable"
+    assert answer["measured"] == {"mini": hub.head}
+    for name in ("tasks", "findings", "left_out", "by_metric", "by_repo", "not_held"):
+        assert answer[name] is None
+
+
+async def test_outcomes_keep_one_repo_s_decisions_and_refuse_an_unknown_repo(hub: Hub) -> None:
+    hub.lithos.decided = {
+        SPRAWL_COMPLEXITY: Decision("t-1", "", "decision: leave", "2999-01-01T00:00:00Z"),
+        "elsewhere|function_length|a.b": Decision("t-2", "", "decision: leave", "2999-01-01"),
+    }
+
+    answer = await hub.tools.decision_outcomes("mini")
+
+    assert (answer["findings"], answer["left_out"]) == (1, 1)
+    with pytest.raises(ToolError, match="unknown repo"):
+        await hub.tools.decision_outcomes("elsewhere")
+
+
 def test_the_endpoint_lists_read_only_tools_with_readable_descriptions(hub: Hub) -> None:
     with _client(hub) as client:
         tools = _rpc(client, "tools/list").json()["result"]["tools"]
@@ -1066,6 +1157,7 @@ def test_the_endpoint_lists_read_only_tools_with_readable_descriptions(hub: Hub)
         "get_finding",
         "list_exceptions",
         "repo_policy",
+        "decision_outcomes",
         "get_source",
     ]
     assert all(t["annotations"]["readOnlyHint"] for t in tools)

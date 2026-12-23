@@ -75,6 +75,11 @@ class FakeLithos:
             raise LithosError("Lithos at http://lithos timed out listing completed tasks")
         return dict(self.decided)
 
+    async def decision_log(self) -> list[tuple[str, Decision]]:
+        if self.fail_decisions:
+            raise LithosError("Lithos at http://lithos timed out listing completed tasks")
+        return list(self.decided.items())
+
     async def create(self, draft: TaskDraft) -> TaskRef:
         if self.fail_create:
             raise LithosError("Lithos at http://lithos is unavailable")
@@ -721,3 +726,51 @@ def test_unused_headroom_asks_to_lower_the_limit() -> None:
     ).description
 
     assert "lower the limit in `run.toml` to 104 (today's value of 90 plus 15%)" in text
+
+
+# ── The Decisions page ─────────────────────────────────────────────────
+
+
+def test_the_decisions_page_counts_outcomes_per_metric_and_lists_what_did_not_hold(
+    hub: Hub,
+) -> None:
+    route = "mini|function_complexity|mini.core.route"
+    hub.lithos.decided = {
+        route: Decision(
+            "t-grew-0001", "Route", "decision: leave", "2000-01-01T00:00:00Z", verdict="leave"
+        ),
+        "mini|function_length|mini.core.gone": Decision(
+            "t-2", "Gone", "no verdict here", "2026-12-01T00:00:00Z"
+        ),
+    }
+
+    page = hub.client.get("/decisions")
+    other = hub.client.get("/decisions", params={"repo": "mini"})
+
+    assert page.status_code == 200 and other.status_code == 200
+    assert "2 findings decided by 2 tasks" in page.text
+    assert '<code class="muted">function_complexity</code>' in page.text
+    assert "unreadable" in page.text
+    # The route appeared after that decision: it is listed as one that did not hold.
+    assert "state-grew" in page.text and "t-grew-0" in page.text
+    assert hub.client.get("/decisions", params={"repo": "nope"}).status_code == 404
+
+
+def test_the_decisions_page_says_so_when_nothing_is_decided(hub: Hub) -> None:
+    page = hub.client.get("/decisions")
+
+    assert page.status_code == 200
+    assert "No completed finding task yet" in page.text
+
+
+def test_the_decisions_page_renders_with_lithos_down_or_off(tmp_path: Path) -> None:
+    down = _hub(tmp_path / "down")
+    down.lithos.fail_decisions = True
+    off = _hub(tmp_path / "off", lithos=False)
+
+    failed, disabled = down.client.get("/decisions"), off.client.get("/decisions")
+
+    assert failed.status_code == 200 and disabled.status_code == 200
+    assert "Decisions could not be read from Lithos" in failed.text
+    assert "no <code>[lithos]</code> table" in disabled.text
+    assert "findings decided" not in failed.text + disabled.text

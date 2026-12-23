@@ -100,6 +100,40 @@ Every exception at the tip with `state`: `ok`, `lapsed`, `near_limit`, `retired`
 
 `limits` (thresholds), `gates` (`enforce_new`, `enforce_worsened`, `enforce_new_edges`: what blocks a pull request there), `policies`, `seam_modules` (the files the repo declares as one module each, whose shared private names are not counted as reaches; empty for most repos), `budgets[]` (each repo-wide count the repo ratchets, with `limit`, measured `actual`, `policy` and `state`: `ok` or `held` at its count, `slack` when the count fell and the budget should follow it down, `breach`, or `unknown` for a key that is not measured or that the kit removed; `note` then says which keys to delete), and `kit`: the canonical and installed kit versions and `drifted_files`. Drifted kit files are fixed by re-applying the kit, never by editing them. The kit is read from the hub's checkout as it stands, not from the measured commit: `kit.read_from` gives its `branch`, `head` and whether it is `dirty`, and when `managed` is false that is someone's working copy, so drift there may be an unmerged branch.
 
+## decision_outcomes(repo="")
+
+Not a step of triage: what the decisions made so far say about the guardrails themselves. Read it when someone asks whether a threshold is worth having, and when you write up a triage wave.
+
+It counts every finding a completed Lithos task decided, `by_metric` and `by_repo` (one task that decided five findings counts five times; `tasks` is the number of tasks). Each row has `decided`, `small_sample` (fewer than 10 decided findings: too few to argue from), `alerts` (what the outcomes' `alert:` lines say, and `unrecorded`), and under `verdicts` one entry each for `refactor`, `accept`, `policy`, `leave` and `unreadable`:
+
+- `count`. `unreadable` is an outcome whose first line names no decision the hub can read: counted, never dropped.
+- `held`: what became of those findings, by what the hub measures now.
+- `over`: how far over its threshold the task recorded the finding: `under` (at or below it, which is what a refactor's corrected record says), `marginal` (within 25%), `over` (up to double), `far_over`, `unrated` (no value recorded, or a metric with no threshold).
+
+| `held` | Meaning |
+|---|---|
+| `resolved` | no longer a finding: under its threshold, or gone |
+| `smaller` | still a finding, and smaller than when its task was filed |
+| `stands` | still a finding, and it has not grown since the decision |
+| `grew` | it rose, or came back, after the decision |
+| `lapsed` | accepted, and now over the limit its exception file allows |
+| `not_landed` | a decision to refactor that the measurements never showed (see `decision_state`) |
+| `unverified` | the hub's history starts after the decision, so it cannot tell |
+| `superseded` | a later task decided the same finding again |
+| `unknown` | the repo is not measured, or its policy cannot be applied |
+
+`not_held` lists the decisions that are `grew`, `lapsed` or `not_landed`, newest first (at most 50), each with its `task`. A finding a task lists and cannot decide (`inapplicable`) is not counted. `left_out` counts the decided findings the hub cannot place: a repo it does not know, or a metric it does not measure. When Lithos cannot be asked every count is `null`.
+
+Reading it:
+
+- Most of a metric's findings end in `accept` or `leave`: the threshold asks a question whose answer is usually "fine as it is". Look at `over` before concluding anything. `marginal` ones are what the triage floor already keeps out of the queue. Many at `over` are a case for a higher threshold in that repo. `far_over` ones are large cohesive code, which is what an exception file is for, and say nothing against the threshold.
+- Refactors that are `resolved` or `smaller`, with `useful` alerts: the threshold is earning its keep.
+- Many `grew` or `not_landed`: a follow-through problem. Changing the threshold would not fix it.
+- Many `unreadable`: the outcomes are not in the form the skill asks for, and the rest of the counts are weaker for it.
+- `small_sample`: say so and stop. Ten findings in one file decided by one task are one judgment, not ten.
+
+The counts change nothing by themselves, and you do not act on them: report what they suggest to the person who owns the repo's policy. Never edit a threshold, a gate or a budget because of this view.
+
 ## get_source(repo, path, revision="", start=1, limit=400)
 
 Lines of a text file at one commit, at most 1000 a call. Pass `source.path` and `source.revision` from `get_cluster`, on every page, so you read the code its findings describe. `measured` in the answer is the commit the hub describes now: if it differs from `revision`, the hub has moved on, so fetch the cluster again before deciding. With no `revision` you get the measured commit; if `coverage` is `unmeasured`, the default branch. Paths are relative to the project root; anything outside it is refused. Use it to read; make changes in a checkout.

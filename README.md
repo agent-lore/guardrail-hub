@@ -20,6 +20,9 @@ Two jobs:
    comparisons, budget traffic-lights, rendered diagrams, a kit-drift panel,
    per-repo hotspots (mainline churn x complexity), and a fleet-wide budget
    ledger (every ratchet raise/lower, mined from architecture.toml history).
+   With Lithos configured, a Decisions page counts what the completed finding
+   tasks decided (refactor, accept, policy, leave) per metric and repo, and
+   whether each decision held.
    Monorepos register one entry per kit instance via `subdir` (see
    `config.example.toml`).
 
@@ -73,6 +76,7 @@ claude mcp add --transport http guardrail-hub http://127.0.0.1:8600/mcp
 | `list_findings` / `get_finding` | individual findings; one finding with a Lithos task draft |
 | `list_exceptions` | accepted exceptions and which need a decision |
 | `repo_policy` | a repo's thresholds, gates and kit drift |
+| `decision_outcomes` | what was decided so far per metric and repo, and whether it held |
 | `get_source` | a file at the commit the findings describe |
 
 Findings are grouped into clusters because a decision is about a file, not a

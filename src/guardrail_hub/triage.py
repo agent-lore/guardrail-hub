@@ -75,6 +75,8 @@ class Recorded:
     ``verdict`` is what the task says was decided ("" where it does not say),
     and ``filed`` when the task was created: a refactor is looked for from then.
     ``task`` is the task's id: one task can decide several findings in a file.
+    ``alert`` is whether the task says the alert was worth raising ("" where
+    it does not): no rule here reads it, and the count of outcomes does.
     """
 
     at: str
@@ -83,6 +85,7 @@ class Recorded:
     verdict: str = ""
     filed: str = ""
     task: str = ""
+    alert: str = ""
 
 
 _STATUS_ORDER: dict[Status, int] = {"new": 0, "worsened": 1, "standing": 2}
@@ -125,7 +128,12 @@ def _fell_since(finding: Finding, filed: datetime.datetime | None) -> bool:
     return filed is not None and finding.fell_at is not None and finding.fell_at >= filed
 
 
-def _answers(recorded: Recorded, metric: str) -> bool:
+def smaller(finding: Finding, recorded: Recorded) -> bool:
+    """Whether the finding has got smaller at some commit since its task was filed."""
+    return _fell_since(finding, _instant(recorded.filed))
+
+
+def answers(recorded: Recorded, metric: str) -> bool:
     """Whether the recorded decision can be about a finding of ``metric``."""
     return not recorded.about or one_question(metric, metric_of(recorded.about))
 
@@ -150,11 +158,11 @@ def landed(
     present = {f.key: f for f in findings}
     shown = set()
     for key, recorded in decided.items():
-        if not _answers(recorded, metric_of(key)):
+        if not answers(recorded, metric_of(key)):
             continue
         finding = present.get(key)
         gone = finding is None and key not in at_tip
-        if gone or (finding is not None and _fell_since(finding, _instant(recorded.filed))):
+        if gone or (finding is not None and smaller(finding, recorded)):
             shown.add(recorded.task)
     return frozenset(shown - {""})
 
@@ -226,7 +234,7 @@ def decision_state(
     recorded = decided.get(finding.key)
     if recorded is None:
         return "none"
-    if not _answers(recorded, finding.metric):
+    if not answers(recorded, finding.metric):
         return "inapplicable"
     state = _measured(finding, _instant(recorded.at))
     if state is None:

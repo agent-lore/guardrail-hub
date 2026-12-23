@@ -5,6 +5,9 @@ for a window of 7, 30, 90 or 180 days, its JSON, and the Lithos task action,
 a confirm form that creates one task per finding. The task action is the
 hub's one write to an outside service, so its POST is same-origin only,
 re-checks for an existing task, and answers with post/redirect/get.
+
+The Decisions page is the same group looking back: what the completed tasks
+decided, per metric and repo, and what the hub measures for that code now.
 """
 
 from __future__ import annotations
@@ -20,11 +23,11 @@ from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from guardrail_hub import findings, triage
+from guardrail_hub import findings, outcomes, triage
 from guardrail_hub.errors import LithosError, LithosRefusal
 from guardrail_hub.findings import AttentionBoard, ExceptionReview, Finding, FindingHistory
 from guardrail_hub.lithos_tasks import Decision, LithosTasks, TaskDraft, TaskRef, baselines
-from guardrail_hub.mcp_answers import as_recorded
+from guardrail_hub.mcp_answers import NOT_HELD_SHOWN, as_recorded, recorded
 from guardrail_hub.models import RepoEntry
 from guardrail_hub.store import RepoStore
 
@@ -372,6 +375,20 @@ async def _board(store: RepoStore, days: int, repo: str) -> AttentionBoard:
     return findings.attention_board(rows, days, datetime.date.today())
 
 
+def measured_fleet(store: RepoStore) -> dict[str, outcomes.Measured]:
+    """Every repo as judging a recorded decision needs it (``outcomes.tally``)."""
+    rows, covered = store.fleet_findings(None, findings.DEFAULT_WINDOW)
+    by_repo: dict[str, list[Finding]] = {}
+    for row in rows:
+        by_repo.setdefault(row.repo, []).append(row)
+    return {
+        entry.name: outcomes.measured(
+            store.findings_history(entry), cover, by_repo.get(entry.name, ())
+        )
+        for entry, cover in zip(store.entries, covered, strict=True)
+    }
+
+
 async def _open_tasks(lithos: LithosTasks | None) -> tuple[dict[str, TaskRef], str]:
     if lithos is None:
         return {}, ""
@@ -476,6 +493,58 @@ async def attention_page(
             "projects": {e.name: e.lithos_project for e in deps.store.entries},
             "created": created,
             "labels": LABELS,
+        },
+    )
+
+
+async def _tally(deps: _Deps) -> tuple[outcomes.Tally | None, str]:
+    """Every decided finding and what became of it; None and why when Lithos cannot say."""
+    if deps.lithos is None:
+        return None, ""
+    try:
+        log = await deps.lithos.decision_log()
+    except LithosError as exc:
+        return None, str(exc)
+    fleet = await asyncio.to_thread(measured_fleet, deps.store)
+    said = [(key, recorded(decision)) for key, decision in log]
+    return outcomes.tally(said, fleet, grace=deps.grace), ""
+
+
+@router.get("/decisions", response_class=HTMLResponse)
+async def decisions_page(request: Request, repo: str = "") -> HTMLResponse:
+    """What was decided about findings, per metric and repo, and whether it held."""
+    deps = _deps(request)
+    entries = _entries(deps.store, repo)
+    tally, lithos_error = await _tally(deps)
+    kept = [o for o in (tally.outcomes if tally else ()) if not repo or o.repo == repo]
+    shown = outcomes.Tally(tuple(kept))
+    covered = [
+        findings.coverage(e.name, await asyncio.to_thread(deps.store.findings_history, e))
+        for e in entries
+    ]
+    return deps.templates.TemplateResponse(
+        request,
+        "decisions.html",
+        {
+            "active_view": "decisions",
+            "repo": repo,
+            "repos": [e.name for e in deps.store.entries],
+            "lithos_enabled": deps.lithos is not None,
+            "lithos_error": lithos_error,
+            "not_current": [c for c in covered if not c.complete],
+            "left_out": tally.left_out if tally else 0,
+            "tasks": shown.tasks,
+            "total": outcomes.count("all", kept),
+            "by_metric": outcomes.split(kept, "metric"),
+            "by_repo": outcomes.split(kept, "repo"),
+            "not_held": shown.not_held[:NOT_HELD_SHOWN],
+            "verdicts": outcomes.VERDICT_ORDER,
+            "held_order": outcomes.HELD_ORDER,
+            "held_titles": outcomes.HELD_MEANS,
+            "not_held_states": outcomes.NOT_HELD,
+            "band_order": outcomes.BAND_ORDER,
+            "band_titles": outcomes.BAND_MEANS,
+            "min_sample": outcomes.MIN_SAMPLE,
         },
     )
 

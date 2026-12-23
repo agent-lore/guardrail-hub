@@ -423,6 +423,17 @@ def _threshold(tip: Mapping[str, Any], metric: str) -> int | None:
     return int(limits.get(metric, engine().ENTITY_LIMITS[metric]))
 
 
+def measures(metric: str) -> bool:
+    """Whether ``metric`` is one the hub reports findings for (a key from Lithos is untrusted)."""
+    return metric in engine().ENTITY_LIMITS or metric in RATCHETS or metric == engine().EDGE_METRIC
+
+
+def threshold_of(tip: Mapping[str, Any], metric: str) -> int | None:
+    """The repo's review threshold for ``metric``; None where the metric has
+    none, or is not one the kit judges (a key from Lithos is untrusted)."""
+    return _threshold(tip, metric) if metric in engine().ENTITY_LIMITS else None
+
+
 def score(over: float, churn: float, age_days: int, accepted: bool) -> float:
     """Rank: how far over, times how busy the code is, times how recent."""
     weight = ACCEPTED_WEIGHT if accepted else 1.0
