@@ -225,6 +225,22 @@ def _commit(root: pathlib.Path, rev: str) -> str:
     return resolved.strip() if resolved else rev
 
 
+def _adopt(root: pathlib.Path, ref: str, pushed: str) -> None:
+    """Move this clone's ``ref`` to the notes just pushed, unless it has them.
+
+    A publisher that shares this git directory can push after this one and
+    move the ref first. Its notes are built on these, so the ref stays there.
+    """
+    for _ in range(PUSH_ATTEMPTS):
+        found = _git("rev-parse", "--verify", "--quiet", ref, cwd=root, check=False)
+        held = (found or "").strip()
+        included = ("merge-base", "--is-ancestor", pushed, held)
+        if held and _call(*included, cwd=root).returncode == 0:
+            return
+        if _git("update-ref", ref, pushed, held, cwd=root, check=False) is not None:
+            return
+
+
 def publish(root: pathlib.Path, file: pathlib.Path, rev: str, remote: str) -> str:
     """Attach ``file`` to ``rev`` as its note and push the notes ref.
 
@@ -235,7 +251,7 @@ def publish(root: pathlib.Path, file: pathlib.Path, rev: str, remote: str) -> st
     same ref can land in between (two merges, two jobs), so each attempt
     starts again from the remote's notes. A push refused for any other reason
     fails every attempt, and git's own words are reported. Afterwards this
-    clone's notes are the remote's.
+    clone's notes hold what was pushed.
     """
     file = file.resolve()
     parse(file.read_text(encoding="utf-8"))
@@ -251,7 +267,7 @@ def publish(root: pathlib.Path, file: pathlib.Path, rev: str, remote: str) -> st
             _git(*_IDENTITY, *note, commit, cwd=root)
             pushed = _call("push", "--quiet", remote, f"{outgoing}:{ref}", cwd=root)
             if pushed.returncode == 0:
-                _git("update-ref", ref, outgoing, cwd=root)
+                _adopt(root, ref, outgoing)
                 return ref
             refused = pushed.stderr.strip()
     finally:

@@ -220,6 +220,35 @@ def test_two_publishers_sharing_a_git_directory_both_get_their_note_there(
     assert _git(job, "for-each-ref", "refs/notes/guardrail-outgoing") == ""
 
 
+def test_a_publisher_that_finishes_late_keeps_the_notes_another_put_here_since(
+    tmp_path: Path, remote: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Linked worktrees share their refs. The second publisher starts and ends
+    # between the first one's push and its update of the notes they share.
+    job = _clone(remote, tmp_path / "job")
+    first = _commit(job, "a.py")
+    second = _commit(job, "b.py")
+    linked = tmp_path / "linked"
+    _git(job, "worktree", "add", "--quiet", "--detach", str(linked))
+    later = tmp_path / "later"
+    later.mkdir()
+    after = _written(later, _evidence(double=(3, 3)))
+    real = coverage_evidence._call
+
+    def overtaken(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
+        done = real(*args, cwd=cwd)
+        if args[0] == "push" and cwd == job:
+            coverage_evidence.publish(linked, after, second, "origin")
+        return done
+
+    monkeypatch.setattr(coverage_evidence, "_call", overtaken)
+    coverage_evidence.publish(job, _written(tmp_path, _evidence(double=(1, 3))), first, "origin")
+
+    for clone in (job, linked):
+        assert coverage_evidence.read_note(clone, first) == _evidence(double=(1, 3))
+        assert coverage_evidence.read_note(clone, second) == _evidence(double=(3, 3))
+
+
 def test_a_push_the_remote_refuses_is_reported_in_git_s_own_words(
     tmp_path: Path, remote: Path
 ) -> None:
