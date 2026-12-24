@@ -222,9 +222,9 @@ class HubTools:
 
     async def _evidence(self, repo: str, days: int) -> _Evidence:
         entry = self._entry(repo)
-        rows, covered = await self._fleet(repo, days)
-        history = await asyncio.to_thread(self._store.findings_history, entry)
-        return _Evidence(entry, history, rows, covered[0])
+        gather = self._store.repo_evidence
+        history, rows, covered = await asyncio.to_thread(gather, entry, window(days))
+        return _Evidence(entry, history, rows, covered)
 
     async def fleet_status(self, days: int = findings.DEFAULT_WINDOW) -> Payload:
         """Where the fleet stands: start here.

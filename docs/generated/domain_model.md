@@ -173,6 +173,7 @@ classDiagram
   }
   class Terms {
     +paths frozenset[str]
+    +others frozenset[str]
     +module str
     +modules frozenset[str]
     +file_names frozenset[str]

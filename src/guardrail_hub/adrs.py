@@ -8,7 +8,8 @@ because nobody thought to look.
 
 A record is matched by what it names, strongest first:
 
-- ``path``: the file's path, or the end of it (``lcma/edges.py``);
+- ``path``: the file's path, or the end of it (``lcma/edges.py``) where no
+  other module's file ends the same way;
 - ``module``: its dotted module name, alone or leading a longer name;
 - ``file name``: the bare file name, where no other module's file has it;
 - ``class``: a class the module defines, where the name is a compound
@@ -76,6 +77,7 @@ class Terms:
     """What a record has to name for it to be about one module's file."""
 
     paths: frozenset[str]
+    others: frozenset[str]  # the files of every other module
     module: str
     modules: frozenset[str]  # every module of the repo: the longest one owns a dotted name
     file_names: frozenset[str]
@@ -86,10 +88,20 @@ class Terms:
     def kind(self, token: str) -> Kind | None:
         """How ``token`` names the module (None: it does not)."""
         if "/" in token:
-            return "path" if any(_same_file(path, token) for path in self.paths) else None
+            return "path" if self._file(token) else None
         if token in self.file_names:
             return "file name"
         return self._dotted(token) if "." in token else self._word(token)
+
+    def _file(self, written: str) -> bool:
+        """Whether a written path is this module's file and cannot be another's.
+
+        It is the file it fits best: the end of a path names no file where two
+        end the same way (`api/config.py` under two packages), and a path with
+        more in front is the longest file path it ends with.
+        """
+        mine = max((_fit(path, written) for path in self.paths), default=0)
+        return mine > 0 and all(_fit(other, written) < mine for other in self.others)
 
     def _dotted(self, name: str) -> Kind | None:
         """A dotted name belongs to the longest module it starts with; one no
@@ -116,9 +128,17 @@ class Terms:
         return ""
 
 
-def _same_file(path: str, token: str) -> bool:
-    """Whether a written path is this file: the same, its tail, or it with more in front."""
-    return path == token or path.endswith("/" + token) or token.endswith("/" + path)
+def _fit(path: str, written: str) -> int:
+    """How much of a written path is the file at ``path`` (0: another file).
+
+    The same path fits best, then its tail or it with more in front, by how
+    many characters the two share.
+    """
+    if path == written:
+        return len(path) + 1
+    if path.endswith("/" + written):
+        return len(written)
+    return len(path) if written.endswith("/" + path) else 0
 
 
 def _classes(tip: Mapping[str, Any]) -> dict[str, set[str]]:
@@ -160,6 +180,7 @@ def terms(tip: Mapping[str, Any], module: str, files: Sequence[str]) -> Terms:
     modules = frozenset(map(str, tip.get("modules") or {}))
     return Terms(
         paths=frozenset(files),
+        others=frozenset(elsewhere),
         module=module,
         modules=modules,
         depth=max((name.count(".") + 1 for name in modules), default=0),
@@ -239,31 +260,51 @@ def status_of(lines: Sequence[str]) -> str:
     return ""
 
 
-def _words(line: str) -> Iterator[str]:
-    """What a line could name a module by: its paths whole, and every other
-    run of name characters (`EdgeStore-backed` is `EdgeStore` and `backed`)."""
-    for token in _TOKEN.findall(line):
+def _words(line: str) -> Iterator[tuple[str, int]]:
+    """What a line could name a module by, and where in the line each starts:
+    its paths whole, and every other run of name characters
+    (`EdgeStore-backed` is `EdgeStore` and `backed`)."""
+    for found in _TOKEN.finditer(line):
+        token, at = found[0], found.start()
         if "/" in token:
-            yield token.strip("./-")
-        else:
-            yield from (part.strip(".") for part in token.split("-"))
+            yield token.strip("./-"), at + len(token) - len(token.lstrip("./-"))
+            continue
+        for part in token.split("-"):
+            yield part.strip("."), at + len(part) - len(part.lstrip("."))
+            at += len(part) + 1
 
 
-def _line_kind(line: str, wanted: Terms) -> Kind | None:
-    """The strongest way ``line`` names the module."""
-    kinds: list[Kind] = [kind for word in _words(line) if (kind := wanted.kind(word))]
-    return min(kinds, key=_RANK.__getitem__, default=None)
+def _line_hit(line: str, wanted: Terms) -> tuple[Kind, int] | None:
+    """The strongest way ``line`` names the module, and where it first does."""
+    hits: list[tuple[Kind, int]] = [
+        (kind, at) for word, at in _words(line) if (kind := wanted.kind(word))
+    ]
+    return min(hits, key=lambda hit: (_RANK[hit[0]], hit[1]), default=None)
+
+
+def _excerpt(line: str, at: int, limit: int) -> str:
+    """A line as the hub quotes it, cut so that what matched at ``at`` is in it.
+
+    A match is quoted so the reader can tell a passing mention from a
+    decision, which a cut that stops short of it cannot show.
+    """
+    lead = limit // 3
+    if at <= limit - lead:
+        return _shown(line, limit)
+    start = at - lead
+    space = line.find(" ", start, at)
+    return "…" + _shown(line[start if space < 0 else space + 1 :], limit - 1)
 
 
 def read_record(path: str, text: str, wanted: Terms) -> Record | None:
     """The record at ``path`` if it names the module (None: it does not)."""
     lines = text.splitlines()
-    hits: list[tuple[int, Kind]] = [
-        (at, kind) for at, line in enumerate(lines, 1) if (kind := _line_kind(line, wanted))
+    hits: list[tuple[int, Kind, int]] = [
+        (at, *hit) for at, line in enumerate(lines, 1) if (hit := _line_hit(line, wanted))
     ]
     if not hits:
         return None
-    counts = Counter(kind for _, kind in hits)
+    counts = Counter(kind for _, kind, _ in hits)
     strongest = sorted(hits, key=lambda hit: (_RANK[hit[1]], hit[0]))[:LINES_SHOWN]
     titled = _title_line(lines)
     title = lines[titled - 1][2:] if titled else path.rsplit("/", 1)[-1]
@@ -273,10 +314,11 @@ def read_record(path: str, text: str, wanted: Terms) -> Record | None:
         status=status_of(lines),
         matched={kind: counts[kind] for kind in KINDS if counts[kind]},
         mentions=tuple(
-            Mention(at, kind, _shown(lines[at - 1], LINE_SHOWN)) for at, kind in sorted(strongest)
+            Mention(at, kind, _excerpt(lines[at - 1], column, LINE_SHOWN))
+            for at, kind, column in sorted(strongest)
         ),
         more_lines=len(hits) - len(strongest),
-        in_title=any(at == titled for at, _ in hits),
+        in_title=any(at == titled for at, _, _ in hits),
     )
 
 
@@ -344,16 +386,21 @@ def read(entry: RepoEntry, sha: str) -> Library:
     """The repo's decision records at ``sha``: Markdown files directly under
     ``DIRECTORY`` of the kit instance. Raises RepoAccessError.
 
-    Those ``_chosen`` leaves out are counted as unread.
+    Those ``_chosen`` leaves out are counted as unread, and so is one that
+    is not UTF-8: `get_source` refuses such a file, so a record listed from
+    one would be a path nobody can open.
     """
     prefix = f"{entry.subdir.strip('/')}/" if entry.subdir else ""
     listed = gitio.tree_entries(entry.path, sha, f"{prefix}{DIRECTORY}/")
     records = [row for row in listed if row[0].endswith(".md")]
     chosen = _chosen(records)
     contents = gitio.blobs_bytes(entry.path, [oid for _, oid in chosen])
-    texts = {
-        path.removeprefix(prefix): contents[oid].decode("utf-8", "replace") for path, oid in chosen
-    }
+    texts = {}
+    for path, oid in chosen:
+        try:
+            texts[path.removeprefix(prefix)] = contents[oid].decode("utf-8")
+        except UnicodeDecodeError:
+            continue
     return Library(texts, unread=len(records) - len(texts))
 
 
@@ -378,7 +425,7 @@ def payload(found: Records) -> dict[str, Any]:
     note = _NOTES[found.state]
     if found.unread:
         note += f" {found.unread} left unread: too large, too many (the newest are read), a"
-        note += " symbolic link, or under a file name the hub does not quote."
+        note += " symbolic link, not UTF-8 text, or under a file name the hub does not quote."
     return {
         "state": found.state,
         "directory": f"{DIRECTORY}/",
