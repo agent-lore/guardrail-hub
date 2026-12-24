@@ -6,6 +6,7 @@ Lithos is always a fake here: no test talks to a real Lithos.
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import json
 from dataclasses import dataclass, field
@@ -13,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from mcp.server.mcpserver.exceptions import ToolError
 from tests.conftest import (
@@ -23,7 +25,7 @@ from tests.conftest import (
     mini_architecture,
 )
 
-from guardrail_hub import mcp_answers, triage
+from guardrail_hub import mcp_answers, measure, triage
 from guardrail_hub.config import HubConfig, LithosConfig, MeasureConfig, ServerConfig
 from guardrail_hub.errors import LithosError
 from guardrail_hub.lithos_tasks import (
@@ -39,7 +41,7 @@ from guardrail_hub.lithos_tasks import (
 from guardrail_hub.mcp_answers import LITHOS_RETRY_S, LithosReader
 from guardrail_hub.models import RepoEntry
 from guardrail_hub.store import RepoStore
-from guardrail_hub.web import create_app, serve
+from guardrail_hub.web import STOP_GRACE_S, create_app, serve
 from guardrail_hub.web_mcp import HubTools, hub_url
 
 # Eleven branches: complexity 12, accepted below by an exception at its limit.
@@ -149,6 +151,7 @@ async def test_fleet_status_counts_what_is_open_and_says_which_commit(hub: Hub) 
     assert status["not_current"] == []
     assert mini["coverage"]["state"] == "current"
     assert mini["coverage"]["measured"] == hub.head
+    assert (mini["coverage"]["history_pending"], status["provisional"]) == (0, [])
     assert mini["checkout"] == {"managed": False, "fetched_at": "", "error": ""}
     # sprawl is too long and too complex, and Api -> Store is new; route is accepted.
     assert mini["findings"] == {"open": 3, "accepted": 1, "new": 3, "worsened": 0, "marginal": 0}
@@ -1001,6 +1004,35 @@ async def test_a_newer_unmeasured_commit_makes_every_answer_say_so(hub: Hub) -> 
     assert found["task_draft"] is None  # the finding may already be gone
 
 
+async def test_a_repo_whose_history_is_still_being_measured_is_current_and_provisional(
+    tmp_path: Path,
+) -> None:
+    # What a kit release leaves for the first minutes: each repo's newest commit, no more.
+    repo, (_, _, head) = make_measurable_repo(tmp_path)
+    config = HubConfig(
+        repos=(RepoEntry(name="mini", path=repo),),
+        server=ServerConfig(),
+        measure=MeasureConfig(enabled=True, dir=tmp_path / "cache"),
+    )
+    measure.measure(config.measure.dir, config.repos[0], head)
+    tools = HubTools(RepoStore(config), None, URL)
+
+    status = await tools.fleet_status()
+    queue = await tools.work_queue()
+
+    (mini,) = status["repos"]
+    # Current, and still not a complete answer: the dependency this commit
+    # added reads as standing until an older commit is measured, so it is in
+    # no list yet.
+    assert (status["complete"], status["not_current"]) == (False, [])
+    assert (queue["complete"], mini["findings"]["open"]) == (False, 0)
+    assert (mini["coverage"]["state"], mini["coverage"]["history_pending"]) == ("current", 2)
+    assert mini["coverage"]["note"].startswith("2 mainline commits still to measure")
+    # Every answer names it, so "nothing new" is not read out of a history not yet measured.
+    assert [c["repo"] for c in status["provisional"]] == ["mini"]
+    assert [c["history_pending"] for c in queue["provisional"]] == [2]
+
+
 async def test_an_unmeasured_repo_is_incomplete_not_clean(tmp_path: Path) -> None:
     repo, _ = make_measurable_repo(tmp_path)
     config = HubConfig(
@@ -1015,6 +1047,9 @@ async def test_an_unmeasured_repo_is_incomplete_not_clean(tmp_path: Path) -> Non
 
     assert status["complete"] is False
     assert status["repos"][0]["coverage"]["state"] == "unmeasured"
+    # All three commits are still to measure, and the count says so from the start.
+    assert status["repos"][0]["coverage"]["history_pending"] == 3
+    assert status["provisional"] == []  # "unmeasured" is the stronger word for it
     assert queue["clusters"] == []
     assert queue["not_current"][0]["note"].startswith("no hub measurement yet")
     with pytest.raises(ToolError, match="no hub measurement yet"):  # not "it is gone"
@@ -1299,6 +1334,74 @@ def test_the_dashboard_still_serves_beside_the_endpoint(hub: Hub) -> None:
         assert client.get("/attention").status_code == 200
 
 
+async def _first_answer(app: FastAPI, method: str, params: dict[str, Any]) -> tuple[str, bytes]:
+    """The content type and first body chunk of the answer to one modern request.
+
+    Asked of the app directly, and given up on after that chunk: a test client
+    waits for the whole body, which a stream that opens never ends.
+    """
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
+    modern = {"mcp-protocol-version": "2026-07-28", "mcp-method": method, "host": "127.0.0.1:8600"}
+    headers = [(k.encode(), v.encode()) for k, v in {**HEADERS, **modern}.items()]
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/mcp",
+        "raw_path": b"/mcp",
+        "query_string": b"",
+        "root_path": "",
+        "headers": headers,
+        "client": ("127.0.0.1", 50000),
+        "server": ("127.0.0.1", 8600),
+    }
+    answered: asyncio.Future[tuple[str, bytes]] = asyncio.get_running_loop().create_future()
+    kind = ""
+    unread = [{"type": "http.request", "body": body, "more_body": False}]
+
+    async def receive() -> dict[str, Any]:
+        if unread:
+            return unread.pop()
+        return await asyncio.Future()  # the client stays connected
+
+    async def send(message: Any) -> None:
+        nonlocal kind
+        if message["type"] == "http.response.start":
+            kind = dict(message["headers"])[b"content-type"].decode()
+        elif not answered.done():
+            answered.set_result((kind, message.get("body", b"")))
+
+    async with app.router.lifespan_context(app):
+        request = asyncio.create_task(app(scope, receive, send))
+        try:
+            return await asyncio.wait_for(answered, timeout=5)
+        finally:
+            request.cancel()
+            await asyncio.gather(request, return_exceptions=True)
+
+
+def test_a_listen_stream_is_refused_so_no_request_outlives_its_answer(hub: Hub) -> None:
+    """An open `subscriptions/listen` stream is a request with no end, and the web
+    server waits for open requests before it stops. The hub never notifies."""
+    # Its own store: the app's shutdown stops the one it was built with.
+    app = create_app(hub.config, RepoStore, lambda config: hub.lithos)
+    listen = {
+        "notifications": {},
+        "_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientInfo": {"name": "test", "version": "0"},
+            "io.modelcontextprotocol/clientCapabilities": {},
+        },
+    }
+
+    kind, body = asyncio.run(_first_answer(app, "subscriptions/listen", listen))
+
+    assert kind.startswith("application/json"), kind  # one answer, not an event stream
+    assert json.loads(body)["error"]["message"] == "Method not found"
+
+
 def test_serve_builds_the_app_for_the_address_given_on_the_command_line(
     hub: Hub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1311,6 +1414,8 @@ def test_serve_builds_the_app_for_the_address_given_on_the_command_line(
     assert serve(host="0.0.0.0", port=8700) == 0
 
     assert (served["host"], served["port"]) == ("0.0.0.0", 8700)
+    # A request that never ends must not hold a stop until the service is killed.
+    assert served["timeout_graceful_shutdown"] == STOP_GRACE_S
     # Reached by a network name, on the overridden port: not refused as a foreign host.
     with TestClient(served["app"], base_url="http://hub.test:8700") as client:
         assert _rpc(client, "tools/list").status_code == 200

@@ -46,8 +46,9 @@ Two jobs, two surfaces:
    `guardrail-hub findings [--repo R]
    [--new] [--since 30d] [--json]` lists the same ranked findings in a
    terminal; it exits 3, naming each repo on stderr, when a repo is
-   unmeasured, behind its newest commit, or has a policy that cannot be
-   applied, so an incomplete answer never reads as a clean one. The same
+   unmeasured, behind its newest commit, has a policy that cannot be
+   applied, or has a history the hub is still measuring, so an incomplete
+   answer never reads as a clean one. The same
    process serves a read-only MCP endpoint at `/mcp` for agents (see "MCP
    endpoint" below); the `guardrails` skill in `agent-skills/` is its guide.
 
@@ -98,7 +99,18 @@ mainline commit with `git archive`, runs the canonical kit's
 outcome under `$XDG_DATA_HOME/guardrail-hub/metrics/<repo>/<kit version>/` —
 so every commit is a point, the whole history is measured by one analyzer, and
 a kit upgrade re-measures it. The pass runs in the background on serve startup
-and after each refresh (newest commits first); `guardrail-hub measure` runs it
+and after each refresh: every repo's newest commit first, then each repo's
+recent commits, then the rest of each history, newest first, so a kit release
+leaves the fleet `current` within minutes. Until a repo's history is measured
+its answer is not complete: a finding older than the oldest commit measured so
+far reads as standing, and a dependency that reads as standing is not listed
+at all. Every answer names such repos as `provisional` with the count still to
+measure (`coverage.history_pending`), and `complete` is false while it names
+one. A working copy parked off its default branch has its HEAD measured after
+that repo's whole mainline, so its card waits for the last round. A commit the hub cannot measure for a reason
+outside the commit (the analyzer times out on it) is tried again by every
+pass and is not counted there: the count is what no pass has reached.
+`guardrail-hub measure` runs the pass
 in the foreground (`--pre-adoption` also measures commits from before the kit,
 using today's `architecture.toml` for the component split only — its policy
 and recorded outcomes are never attributed to the older commit, and views name
@@ -120,7 +132,9 @@ reused agent's profile would be overwritten after each restart.
 
 **MCP endpoint**: `guardrail-hub serve` also answers MCP at `/mcp`
 (streamable HTTP, stateless, no authentication, same bind address as the
-dashboard). Its tools only read: they group findings into clusters (one file,
+dashboard). It keeps no stream open: a client's `subscriptions/listen` is
+refused, because the hub never notifies and the web server will not stop
+while a request is open. Its tools only read: they group findings into clusters (one file,
 one decision), keep standing findings within 25% of their threshold out of the
 work queue, and return bounded pages. What a `[budgets]` ratchet counts is in
 the queue too, one finding per thing to decide: each import cycle (a cluster

@@ -59,6 +59,8 @@ class FindingHistory:
     boundary: str = ""
     # Each commit's committer timestamp (ISO 8601), by sha, where it is known.
     times: Mapping[str, str] = field(default_factory=dict)
+    # Mainline commits the hub has still to measure (``Coverage.provisional``).
+    pending: int = 0
 
     @property
     def current(self) -> bool:
@@ -154,6 +156,9 @@ class AttentionBoard:
     behind: tuple[str, ...] = ()
     # Repos whose policy cannot be applied, with why.
     errors: tuple[tuple[str, str], ...] = ()
+    # Repos whose history is still being measured, from the histories the
+    # rows above were read from (``Coverage.provisional``).
+    provisional: tuple[Coverage, ...] = ()
 
 
 # ── What a ratchet counts, one finding per thing to decide ─────────────
@@ -659,6 +664,7 @@ class _Gathered:
     unmeasured: list[str] = field(default_factory=list)
     behind: list[str] = field(default_factory=list)
     errors: list[tuple[str, str]] = field(default_factory=list)
+    provisional: list[Coverage] = field(default_factory=list)
 
 
 def _gather(
@@ -678,6 +684,8 @@ def _gather(
             continue
         if not history.current:
             gathered.behind.append(name)
+        elif history.pending:
+            gathered.provisional.append(coverage(name, history))
         gathered.findings += repo_findings(history, days, today, _churn(repo_hotspots))
         gathered.exceptions += exception_reviews(history)
     return gathered
@@ -701,6 +709,7 @@ def attention_board(
         unmeasured=tuple(g.unmeasured),
         behind=tuple(g.behind),
         errors=tuple(g.errors),
+        provisional=tuple(g.provisional),
     )
 
 
@@ -748,10 +757,32 @@ class Coverage:
     # some of it out (a dependency older than the window), so a key missing
     # from them is gone from the code only when it is missing here too.
     at_tip: frozenset[str] = frozenset()
+    pending: int = 0  # mainline commits still to measure
+
+    @property
+    def current(self) -> bool:
+        """Whether the findings describe the newest mainline commit."""
+        return self.state == "current"
 
     @property
     def complete(self) -> bool:
-        return self.state == "current"
+        """Whether the answer leaves nothing out: the newest commit, read
+        against a history that is all measured (``provisional``)."""
+        return self.current and not self.pending
+
+    def provisional(self) -> str:
+        """Why a current repo's answer is not settled yet ("": it is).
+
+        Each finding is compared with the oldest commit measured so far, so
+        until the history is measured one older than that reads as standing.
+        A dependency that reads as standing is the architecture and is not
+        listed: one added in the window is then missing from the answer.
+        """
+        if not self.pending or not self.current:
+            return ""
+        still = f"{self.pending} mainline commits still to measure"
+        missing = "a dependency added in the window may be missing"
+        return f"{still}: {missing}, and what is new or worse, and since when, is provisional"
 
     def describe(self) -> str:
         """One line on why the answer is incomplete ("" when it is complete)."""
@@ -776,7 +807,8 @@ def coverage(repo: str, history: FindingHistory | None) -> Coverage:
         for (metric, target), series in history.values.items()
         if series[-1] is not None
     )
-    return Coverage(repo, state, sha, date, history.head or sha, history.error, at_tip)
+    head = history.head or sha
+    return Coverage(repo, state, sha, date, head, history.error, at_tip, history.pending)
 
 
 def find(board_findings: Iterable[Finding], key: str) -> Finding | None:

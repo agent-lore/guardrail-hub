@@ -535,7 +535,7 @@ async def decisions_page(request: Request, repo: str = "") -> HTMLResponse:
             "repos": [e.name for e in deps.store.entries],
             "lithos_enabled": deps.lithos is not None,
             "lithos_error": lithos_error,
-            "not_current": [c for c in covered if not c.complete],
+            "not_current": [c for c in covered if not c.current],
             "left_out": tally.left_out if tally else 0,
             "tasks": shown.tasks,
             "total": outcomes.count("all", kept),
