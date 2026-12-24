@@ -11,7 +11,7 @@ Frozen value types shared across tiers: snapshots, metric points, budgets, drift
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
-| `guardrail_hub.models` | S | 13 | 0 |
+| `guardrail_hub.models` | S | 15 | 0 |
 
 ## Public API
 
@@ -24,6 +24,8 @@ Frozen value types shared across tiers: snapshots, metric points, budgets, drift
 - class `BudgetStatus` — A single [budgets] entry compared against the measured metrics.
 - class `ComponentRow` — Per-component stats merged from the metrics snapshot's three sections.
 - class `RepoSnapshot` — Everything the dashboard shows for one repo's current worktree state.
+- class `CommitConvention` — How far a repo's mainline subjects follow the commit convention.
+- class `FixChurn` — The part of a module's churn that came from fixes.
 - class `ModuleHotspot` — Where risk concentrates: decay-weighted mainline churn x complexity.
 - class `CouplingPair` — Two modules in different components that keep changing in the same commits.
 - class `BudgetEvent` — One change to a [budgets] value or an accepted exception in a repo's history.

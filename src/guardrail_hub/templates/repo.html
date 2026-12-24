@@ -103,11 +103,17 @@
 {% endif %}
 
 {% if hotspots %}
+{% set convention = hotspots[0].fixes.convention %}
 <section class="panel">
   <h2>Hotspots <span class="muted">(recency-weighted mainline churn × current complexity, per module)</span></h2>
+  <p class="muted">Fix churn and fix commits count the commits whose subject opens with <code>fix</code>. They are evidence and are not part of the score.
+    {{ convention.prefixed }} of the {{ convention.commits }} commits read say what kind of change they are (<code>fix:</code>, <code>feat:</code>, …).
+    {% if convention.partial %}<strong>That is too few to count fixes by, so the fix figures are partial:</strong> a module showing none may still have been fixed.{% endif %}</p>
   <table class="data-table">
     <thead>
       <tr><th>Module</th><th>Component</th><th class="num">Churn (decayed)</th><th class="num">Commits</th>
+          <th class="num">Fix churn{% if convention.partial %} (partial){% endif %}</th>
+          <th class="num">Fix commits{% if convention.partial %} (partial){% endif %}</th>
           <th class="num">SLOC</th><th class="num">Max cx</th><th class="num">Score</th><th>Method</th></tr>
     </thead>
     <tbody>
@@ -117,6 +123,8 @@
         <td>{% if h.component %}<a href="/repos/{{ snapshot.entry.name }}/docs/components/{{ h.component }}.md">{{ h.component }}</a>{% endif %}</td>
         <td class="num">{{ h.churn }}</td>
         <td class="num">{{ h.commits }}</td>
+        <td class="num">{{ h.fixes.churn }}</td>
+        <td class="num">{{ h.fixes.commits }} <span class="muted">({{ '%.0f' | format(h.fixes.share * 100) }}%)</span></td>
         <td class="num">{{ h.sloc if h.sloc else "–" }}</td>
         <td class="num">{{ h.max_complexity }}</td>
         <td class="num"><strong>{{ h.score }}</strong></td>

@@ -31,7 +31,7 @@ The one git subprocess seam (rev-parse, status, first-parent log, show, clone/fe
 - def `checkout_reset` — Hard-repoint the local ``branch`` (and worktree) at the remote-tracking tip.
 - def `first_parent_log` — ``(short sha, YYYY-MM-DD)`` per first-parent commit of ``ref`` touching any path given.
 - def `show_file` — File content at a commit. Raises RepoAccessError when absent at that commit.
-- def `first_parent_numstat` — ``(date YYYY-MM-DD, [(path, churn_lines), ...])`` per first-parent commit.
+- def `first_parent_numstat` — ``(date, subject, [(path, churn_lines), ...])`` per first-parent commit.
 - def `first_parent_commits` — Full commit identity and committer timestamp, in mainline order.
 - def `mainline_subjects` — ``(sha, YYYY-MM-DD, subject)`` of first-parent commits, newest first.
 - def `export_tree` — Extract a commit's tree (or one subdirectory of it) into ``dest``.
