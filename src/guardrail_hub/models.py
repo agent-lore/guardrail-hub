@@ -162,12 +162,44 @@ class RepoSnapshot:
 
 
 @dataclass(frozen=True)
+class CommitConvention:
+    """How far a repo's mainline subjects follow the commit convention.
+
+    ``prefixed`` of the ``commits`` read open with a conventional type
+    (``fix:``, ``feat(scope):``, ...). A fix can only be counted where the
+    subject says so: ``partial`` marks a repo where too few do.
+    """
+
+    prefixed: int = 0
+    commits: int = 0
+    partial: bool = True
+
+
+@dataclass(frozen=True)
+class FixChurn:
+    """The part of a module's churn that came from fixes.
+
+    ``churn`` and ``commits`` count the commits whose subject opens with
+    ``fix``; ``share`` is those commits over all the module's commits. Where
+    ``convention.partial`` is true the figures are a lower bound, and zero
+    does not mean the module was never fixed.
+    """
+
+    churn: float = 0.0
+    commits: int = 0
+    share: float = 0.0
+    convention: CommitConvention = CommitConvention()
+
+
+@dataclass(frozen=True)
 class ModuleHotspot:
     """Where risk concentrates: decay-weighted mainline churn x complexity.
 
     ``churn`` is recency-decayed line churn from real numstat history;
     ``score`` normalizes it by module size where per-module metrics exist
     (churn density x complexity), else falls back to the raw product.
+    ``fixes`` is evidence of what the complexity has cost. It never moves
+    ``score``.
     """
 
     module: str
@@ -178,6 +210,7 @@ class ModuleHotspot:
     max_complexity: int
     score: float
     method: str = "churn density x module complexity"
+    fixes: FixChurn = FixChurn()
 
 
 @dataclass(frozen=True)

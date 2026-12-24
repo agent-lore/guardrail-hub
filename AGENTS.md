@@ -38,7 +38,8 @@ Two jobs, two surfaces:
 2. **Dashboard** — `guardrail-hub serve` renders repo cards, budget
    traffic-lights, metric trends (the hub measures every mainline commit of
    each repo itself — see "Hub measurement" below), Mermaid diagrams, the
-   drift panel, per-repo hotspots (mainline churn x current complexity), and
+   drift panel, per-repo hotspots (mainline churn x current complexity, with
+   the part of that churn that came from `fix` commits beside it), and
    the fleet-wide budget ledger (`/ledger` — every ratchet raise/lower mined
    from `architecture.toml` history; frequent raises mark weak ratchets), and
    the Attention page (`/attention`): findings new or worse in a 7/30/90/180-day
@@ -208,6 +209,16 @@ copy on the last 200 mainline commits: a working copy the hub reads directly
 may never have fetched the notes, which a plain fetch skips. No threshold or gate reads a coverage
 figure, here or in the kit.
 
+**Fix churn**: churn does not say what kind of change it was, so each hotspot
+row also gives the churn and the commits that were fixes: mainline commits
+whose subject opens with the conventional type `fix` (`fix:`, `fix(scope):`,
+`fix!:`; a revert is not a fix). The repo page, the fleet hotspots and
+`get_cluster`'s `hotspot.fixes` show it, with how many of the commits read
+name a kind at all: under 60% (`hotspots.MIN_CONVENTION_SHARE`) the fix
+figures are marked partial, so a low count is not read as "no fixes". It is
+evidence for a decision and never part of a hotspot's or a finding's score: a
+rank that followed a commit-message habit would be easy to mistrust.
+
 ## Layout
 
 Strict src layout, flat modules in three layers (import-linter enforced):
@@ -218,7 +229,7 @@ Strict src layout, flat modules in three layers (import-linter enforced):
   subprocess seam: canonical kit over an exported commit, cached), `repo_scan`
   (worktree → RepoSnapshot), `budgets`, `history` (the per-commit series, from
   hub measurements or committed snapshots), `hotspots` (churn x
-  complexity over the mined series), `budget_ledger` ([budgets] change events),
+  complexity over the mined series, and how much of the churn was fixes), `budget_ledger` ([budgets] change events),
   `checkouts` (hub-managed default-branch clones), `store` (cache keyed on
   HEAD sha + mtimes), `docs_render` (markdown-it + mermaid fences +
   escape-link rewriting), `drift` (normalized AST compare),

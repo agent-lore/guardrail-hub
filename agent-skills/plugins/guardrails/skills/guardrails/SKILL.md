@@ -59,7 +59,7 @@ Two kinds of cluster are not in the queue. Leave both alone:
 
 ### 3. Read the evidence, then the code
 
-`get_cluster(repo, cluster)` returns each finding with its trend and the commit it dates from, the module's size, component and tier, which modules import it, its churn (`hotspot`), what it changes together with (`co_changes`), existing exceptions, the repo's `policy.gates`, `prior_decision` per finding, and `test_coverage`: how much of the file and of each function the repo's tests run, where its CI publishes that.
+`get_cluster(repo, cluster)` returns each finding with its trend and the commit it dates from, the module's size, component and tier, which modules import it, its churn and how much of it was fixes (`hotspot`, `hotspot.fixes`), what it changes together with (`co_changes`), existing exceptions, the repo's `policy.gates`, `prior_decision` per finding, and `test_coverage`: how much of the file and of each function the repo's tests run, where its CI publishes that.
 
 If the repo keeps them, read `CONTEXT.md` (its domain vocabulary: name things with it) and `docs/adr/` for the area. An ADR is a decision already made, exactly like `prior_decision`, and it stays in force until someone revises it. Do not propose what it declined as if it were new. If the friction is real (the condition it names has come true, or there is evidence it did not have), say so explicitly: name the ADR, describe the concrete friction, and propose reopening it as its own decision for a person to make.
 
