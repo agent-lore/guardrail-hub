@@ -4,10 +4,19 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from tests.conftest import commit_files, git, make_metrics, make_repo
 
-from guardrail_hub.hotspots import HALF_LIFE_DAYS, MAX_COMMIT_MODULES, decay_weight, mine_hotspots
-from guardrail_hub.models import RepoEntry
+from guardrail_hub.hotspots import (
+    HALF_LIFE_DAYS,
+    MAX_COMMIT_MODULES,
+    MIN_CONVENTION_SHARE,
+    commit_type,
+    convention_of,
+    decay_weight,
+    mine_hotspots,
+)
+from guardrail_hub.models import CommitConvention, RepoEntry
 
 
 def entry_for(repo: Path) -> RepoEntry:
@@ -105,3 +114,117 @@ def test_mega_commits_are_skipped(fixture_repo: Path) -> None:
     rows = {r.module: r for r in mine_hotspots(entry_for(fixture_repo), "HEAD", make_metrics())}
 
     assert rows["fixture.core"].commits == 3  # the sweep did not count
+
+
+# --- fix commits ---------------------------------------------------------------- #
+@pytest.mark.parametrize(
+    ("subject", "kind"),
+    [
+        ("fix: a crash on an empty file", "fix"),
+        ("fix(parser): a crash on an empty file", "fix"),
+        ("fix!: drop the old flag", "fix"),
+        ("fix(api)!: drop the old flag (#12)", "fix"),
+        ("Fix: a crash", "fix"),
+        ("feat: fix the layout while adding search", "feat"),
+        ("revert: fix: a crash on an empty file", "revert"),  # undoing a fix is not a fix
+        ('Revert "fix: a crash on an empty file"', None),
+        ("fix a crash", None),
+        ("fix:a crash", None),
+        ("fixes: a crash", None),
+        ("hotfix: a crash", None),
+        ("Note: fix: this is prose", None),
+        ("Merge pull request #7 from someone/fix/crash", None),
+        ("", None),
+    ],
+)
+def test_a_commit_s_kind_is_the_conventional_type_its_subject_opens_with(
+    subject: str, kind: str | None
+) -> None:
+    assert commit_type(subject) == kind
+
+
+def _same_change(repo: Path, module: str, kinds: list[str]) -> None:
+    """One commit per kind, each changing one line of ``module``'s file."""
+    for i, kind in enumerate(kinds):
+        commit_files(repo, {f"src/fixture/{module}.py": f"a = {i}\n"}, message=f"{kind}: {i}")
+
+
+def test_three_fixes_show_as_fix_churn_where_three_features_do_not(fixture_repo: Path) -> None:
+    _same_change(fixture_repo, "core", ["fix", "fix(core)", "fix!"])
+    _same_change(fixture_repo, "web", ["feat", "feat", "refactor"])
+    metrics = make_metrics()
+    metrics["modules"]["fixture.web"] = dict(metrics["modules"]["fixture.core"])
+
+    rows = mine_hotspots(entry_for(fixture_repo), "HEAD", metrics)
+
+    fixed, featured = sorted(rows, key=lambda r: -r.fixes.churn)
+    assert (fixed.module, featured.module) == ("fixture.core", "fixture.web")
+    assert (fixed.fixes.commits, fixed.fixes.churn, fixed.fixes.share) == (3, 5.0, 1.0)
+    assert (featured.fixes.commits, featured.fixes.churn, featured.fixes.share) == (0, 0.0, 0.0)
+    # Evidence only: the same size of change gives the same churn and the same score.
+    assert (fixed.churn, fixed.commits, fixed.score) == (
+        featured.churn,
+        featured.commits,
+        featured.score,
+    )
+
+
+def test_a_module_s_fix_share_is_its_fix_commits_over_all_its_commits(fixture_repo: Path) -> None:
+    _same_change(fixture_repo, "core", ["feat", "fix", "feat", "chore"])
+
+    (core,) = mine_hotspots(entry_for(fixture_repo), "HEAD", make_metrics())
+
+    assert (core.commits, core.fixes.commits, core.fixes.share) == (4, 1, 0.25)
+    assert core.fixes.churn == 2.0  # the second commit: one line out, one in
+    assert core.churn == 7.0
+
+
+def test_a_repo_that_rarely_names_the_kind_of_change_has_partial_fix_figures(
+    fixture_repo: Path,
+) -> None:
+    # The fixture's first commit is untyped too: 1 typed subject of 4.
+    _same_change(fixture_repo, "core", ["fix"])
+    for i in range(2):
+        commit_files(fixture_repo, {"src/fixture/core.py": f"b = {i}\n"}, message=f"Mend it {i}")
+
+    (core,) = mine_hotspots(entry_for(fixture_repo), "HEAD", make_metrics())
+
+    assert core.fixes.convention == CommitConvention(prefixed=1, commits=4, partial=True)
+    assert core.fixes.commits == 1  # counted, and marked as an undercount
+
+
+def test_a_repo_that_names_the_kind_of_change_has_whole_fix_figures(fixture_repo: Path) -> None:
+    _same_change(fixture_repo, "core", ["fix", "feat", "docs"])
+    _same_change(fixture_repo, "web", ["chore"])
+
+    rows = mine_hotspots(entry_for(fixture_repo), "HEAD", make_metrics())
+
+    # Every row carries the repo's figure: 4 typed subjects of 5 mined.
+    typed = CommitConvention(prefixed=4, commits=5, partial=False)
+    assert {r.fixes.convention for r in rows} == {typed}
+
+
+def test_a_fix_that_sweeps_the_repo_counts_for_no_module(fixture_repo: Path) -> None:
+    _same_change(fixture_repo, "core", ["feat"])
+    sweep = {f"src/fixture/web/mod{i:02d}.py": "x = 1\n" for i in range(MAX_COMMIT_MODULES)}
+    commit_files(fixture_repo, {**sweep, "src/fixture/core.py": "a = 99\n"}, message="fix: sweep")
+
+    rows = {r.module: r for r in mine_hotspots(entry_for(fixture_repo), "HEAD", make_metrics())}
+
+    assert (rows["fixture.core"].commits, rows["fixture.core"].fixes.commits) == (1, 0)
+
+
+@pytest.mark.parametrize(("typed", "partial"), [(0, True), (5, True), (6, False), (10, False)])
+def test_fix_figures_are_partial_under_the_stated_share_of_typed_subjects(
+    typed: int, partial: bool
+) -> None:
+    assert MIN_CONVENTION_SHARE == 0.6
+    subjects = ["feat: x"] * typed + ["Mend it"] * (10 - typed)
+
+    convention = convention_of([("2026-01-01", subject, []) for subject in subjects])
+
+    assert convention == CommitConvention(prefixed=typed, commits=10, partial=partial)
+
+
+def test_no_history_says_nothing_about_fixes() -> None:
+    assert convention_of([]) == CommitConvention(prefixed=0, commits=0, partial=True)
