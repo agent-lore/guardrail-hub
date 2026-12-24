@@ -8,7 +8,12 @@ from pathlib import Path
 import pytest
 from tests.conftest import apply_core_kit, make_monorepo, make_repo
 
-from guardrail_hub.drift import compare_repo, installed_version, normalized_ast_dump
+from guardrail_hub.drift import (
+    compare_repo,
+    installed_version,
+    normalized_ast_dump,
+    written_dump,
+)
 from guardrail_hub.kit import kit_root
 from guardrail_hub.models import RepoEntry
 
@@ -106,6 +111,66 @@ def test_reformatted_and_regenericized_file_is_same(tmp_path: Path) -> None:
     target.write_text(source, encoding="utf-8")
 
     assert _statuses(entry)["tests/guardrail/_common.py"] == "same"
+    # The same in logic, and the report still says its wording is not the kit's.
+    assert compare_repo(entry).written_differently == ("tests/guardrail/_common.py",)
+
+
+def test_a_pristine_application_is_written_as_the_kit_writes_it(tmp_path: Path) -> None:
+    assert compare_repo(_kitted_repo(tmp_path)).written_differently == ()
+
+
+WRITTEN = '''
+def f(x, y):
+    """What f does.
+
+    And why.
+    """
+    # add them
+    return call(x, "one " + "two", y)  # the sum
+'''
+
+
+def test_how_a_file_is_written_does_not_depend_on_its_layout() -> None:
+    rewrapped = """
+def f(
+    x,
+    y,
+):
+        '''What f does.
+
+        And why.
+        '''
+        #add   them
+        return (
+            call(
+                x,
+                'one '
+                + 'two',
+                y,
+            )
+        ) # the sum
+"""
+    assert written_dump(WRITTEN) == written_dump(rewrapped)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("# add them", "# add the two"),
+        ("And why.", "And why not."),
+        ('"one " + "two"', '"one two"'),
+        ('"one " + "two"', '"one " "two"'),
+        ("  # the sum", ""),
+    ],
+)
+def test_a_reworded_comment_docstring_or_literal_split_is_written_differently(
+    old: str, new: str
+) -> None:
+    reworded = WRITTEN.replace(old, new)
+
+    assert reworded != WRITTEN
+    assert normalized_ast_dump(reworded) == normalized_ast_dump(WRITTEN)
+    assert written_dump(reworded) != written_dump(WRITTEN)
 
 
 def test_logic_edit_differs(tmp_path: Path) -> None:
