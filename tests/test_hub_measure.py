@@ -272,6 +272,8 @@ def test_analyzer_timeout_is_not_a_verdict_so_the_next_pass_tries_again(
     monkeypatch.setattr(measure, "_POLL_S", 0.05)
     outcomes: list[Measurement] = []
 
+    stopped = measure.measure(cache, entry, grown, should_stop=lambda: True)
+    untouched = measure.pending(cache, entry, grown, 1)
     first = measure.backfill(cache, entry, grown, limit=1, on_result=outcomes.append)
     second = measure.backfill(cache, entry, grown, limit=1, on_result=outcomes.append)
 
@@ -279,6 +281,10 @@ def test_analyzer_timeout_is_not_a_verdict_so_the_next_pass_tries_again(
     assert (first, second) == (1, 1)
     assert [o.error for o in outcomes] == ["analyzer timed out"] * 2
     assert measure.load(cache, entry, grown) is None
+    # An abandoned analysis is no attempt: the commit is still to come. One
+    # that ran and timed out is not, or the count would never reach 0.
+    assert (stopped.error, untouched) == ("stopped before the analyzer finished", 1)
+    assert measure.pending(cache, entry, grown, 1) == 0
 
 
 def test_borrowed_config_measures_the_code_but_claims_no_policy_or_outcomes(
