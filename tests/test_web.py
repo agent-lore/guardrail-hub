@@ -215,8 +215,11 @@ def test_the_drift_panel_says_which_repo_has_kit_files_worded_differently(tmp_pa
 
     page = TestClient(create_app(config)).get("/drift").text
 
-    assert "1 of them match in logic and are written" in " ".join(page.split())
-    assert "guardrail-hub upgrade --repo fixture --dry-run" in page
+    text = " ".join(page.split())
+    assert "1 of them match in logic and are written" in text
+    # Named here: the command reads the working copy, which may be on another commit.
+    assert "That is not drift: <code>tests/guardrail/_index.py</code>." in text
+    assert "In a working copy, <code>guardrail-hub upgrade --repo fixture --dry-run</code>" in text
 
 
 def test_health(client: TestClient) -> None:
