@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from guardrail_hub import outcomes, triage
+from guardrail_hub import adrs, outcomes, triage
 from guardrail_hub.kit import engine
 from guardrail_hub.web_mcp import HubTools
 
@@ -79,3 +79,12 @@ def test_the_outcomes_prose_names_the_sample_and_the_bands_the_view_uses() -> No
 
 def test_the_suggested_limit_is_the_margin_the_prose_names() -> None:
     assert engine().suggested_limit(100) == 100 + MARGIN
+
+
+def test_the_decision_record_bounds_in_prose_are_the_ones_applied() -> None:
+    reference = (SKILL / "references/hub-tools.md").read_text(encoding="utf-8")
+
+    assert f"up to {adrs.LINES_SHOWN} lines that name the file" in reference
+    assert f"cut at {adrs.LINE_SHOWN} characters" in reference
+    assert f"At most {adrs.RECORDS_SHOWN} records are listed" in reference
+    assert f"`{adrs.DIRECTORY}/*.md`" in reference
