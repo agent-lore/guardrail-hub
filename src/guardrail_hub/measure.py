@@ -39,7 +39,7 @@ import tempfile
 import time
 import tomllib
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Container
 from pathlib import Path, PurePosixPath
 
 from guardrail_hub import gitio
@@ -108,8 +108,29 @@ def _save(cache_dir: Path, entry: RepoEntry, result: Measurement) -> None:
         with os.fdopen(handle, "wb") as raw, gzip.open(raw, "wt", encoding="utf-8") as text:
             json.dump(record, text, sort_keys=True)
         os.replace(partial, path)
+        _tried_file(cache_dir, entry, result.sha).unlink(missing_ok=True)
     finally:
         Path(partial).unlink(missing_ok=True)
+
+
+def _tried_file(cache_dir: Path, entry: RepoEntry, sha: str) -> Path:
+    """The note that an attempt on ``sha`` failed for a reason outside the commit."""
+    return cache_file(cache_dir, entry, sha).with_name(f"{sha}.tried")
+
+
+def _note_tried(cache_dir: Path, entry: RepoEntry, sha: str) -> None:
+    """Record that a pass has been through ``sha`` and has no outcome to cache.
+
+    Nothing reads this as an outcome: the commit is measured again by every
+    later pass. It only keeps ``pending`` from counting, for ever, a commit
+    that fails every time.
+    """
+    path = _tried_file(cache_dir, entry, sha)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    except OSError as exc:
+        logger.warning("cannot note the attempt on %s %s: %s", entry.name, sha[:12], exc)
 
 
 def _in_checkout(entry: RepoEntry, rel: str) -> str:
@@ -262,17 +283,48 @@ def measure(
     adoption. Sizes and complexity are then exact; component boundaries are
     today's, laid over yesterday's code; the borrowed policy and outcomes are
     left out. ``should_stop`` abandons a running analysis. A failure of the
-    environment is returned uncached.
+    environment is returned uncached, and noted as tried (see ``pending``)
+    unless the analysis was abandoned.
     """
     try:
         result = _outcome(entry, sha, config_from, should_stop)
     except (_TryAgain, RepoAccessError, OSError) as exc:
+        if not should_stop():
+            _note_tried(cache_dir, entry, sha)
         return Measurement(sha=sha, status="failed", error=str(exc))
     try:
         _save(cache_dir, entry, result)
     except OSError as exc:
         logger.warning("cannot cache the measurement of %s %s: %s", entry.name, sha[:12], exc)
+        _note_tried(cache_dir, entry, sha)
     return result
+
+
+def pending(cache_dir: Path, entry: RepoEntry, ref: str, limit: int) -> int:
+    """How many of the newest ``limit`` mainline commits of ``ref`` no pass
+    has reached yet: no cached outcome, and no note of a failed attempt.
+
+    A commit that cannot be measured on this machine (the analyzer times out
+    on it every time) is tried again by each pass, but is not pending: a
+    count that never reaches 0 says nothing. Counted by which files are
+    there, without reading them: reading every cache entry costs more than a
+    question asked on each answer should.
+    """
+    commits = gitio.first_parent_commits(entry.path, ref, entry.subdir or ".", limit)
+    files = (
+        (cache_file(cache_dir, entry, sha), _tried_file(cache_dir, entry, sha))
+        for sha, _ in commits
+    )
+    return sum(not (cached.exists() or tried.exists()) for cached, tried in files)
+
+
+def _owed(cached: Measurement | None, pre_adoption: bool, force: bool) -> bool:
+    """Whether a pass measures a commit whose cached outcome is ``cached``:
+    one that has none, every one when forced, and with ``pre_adoption`` one
+    found to predate the kit."""
+    if cached is None or force:
+        return True
+    return pre_adoption and cached.error == NOT_ADOPTED
 
 
 def backfill(
@@ -283,6 +335,7 @@ def backfill(
     limit: int,
     pre_adoption: bool = False,
     force: bool = False,
+    skip: Container[str] = (),
     on_result: Callable[[Measurement], None] = lambda _: None,
     should_stop: Stop = lambda: False,
 ) -> int:
@@ -290,7 +343,10 @@ def backfill(
 
     Newest first, so the current state appears before the deep history.
     ``pre_adoption`` retries commits that predate the kit, borrowing ``ref``'s
-    architecture.toml; ``force`` re-measures everything. Returns how many
+    architecture.toml; ``force`` re-measures everything. ``skip`` holds the
+    commits to leave alone whatever the cache says: a caller that comes back
+    for more of the same history names what it has already tried. It is read
+    as the pass goes, so it may grow from ``on_result``. Returns how many
     commits were measured in this pass.
     """
     commits = gitio.first_parent_commits(entry.path, ref, entry.subdir or ".", limit)
@@ -298,9 +354,7 @@ def backfill(
     for sha, _ in reversed(commits):
         if should_stop():
             break
-        cached = load(cache_dir, entry, sha)
-        retry = pre_adoption and cached is not None and cached.error == NOT_ADOPTED
-        if cached is not None and not force and not retry:
+        if sha in skip or not _owed(load(cache_dir, entry, sha), pre_adoption, force):
             continue
         result = measure(
             cache_dir,

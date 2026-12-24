@@ -23,7 +23,7 @@ from tests.conftest import (
     mini_architecture,
 )
 
-from guardrail_hub import web_attention
+from guardrail_hub import measure, web_attention
 from guardrail_hub.config import HubConfig, LithosConfig, MeasureConfig, ServerConfig
 from guardrail_hub.errors import LithosError, LithosRefusal
 from guardrail_hub.findings import ExceptionReview, ExceptionState, Finding
@@ -795,6 +795,27 @@ def test_the_decisions_page_shows_what_each_verdict_s_outcomes_say_of_the_alert(
 
     assert "Was the alert worth raising" in page
     assert '<th class="num">unhelpful</th>' in page
+
+
+def test_the_attention_page_says_when_a_repo_s_history_is_still_being_measured(
+    tmp_path: Path,
+) -> None:
+    repo, (_, _, head) = make_measurable_repo(tmp_path)
+    config = HubConfig(
+        repos=(RepoEntry(name="mini", path=repo, family="test"),),
+        server=ServerConfig(),
+        measure=MeasureConfig(enabled=True, dir=tmp_path / "cache"),
+    )
+    measure.measure(config.measure.dir, config.repos[0], head)
+    partly = TestClient(create_app(config), base_url="http://127.0.0.1:8600")
+
+    page = partly.get("/attention").text
+    RepoStore(config).backfill()
+    settled = TestClient(create_app(config), base_url="http://127.0.0.1:8600").get("/attention")
+
+    assert "mini: 2 mainline commits still to measure" in page
+    assert "is listed as standing, and a dependency that did is not listed" in page
+    assert "still to measure" not in settled.text
 
 
 def test_the_decisions_page_says_so_when_nothing_is_decided(hub: Hub) -> None:

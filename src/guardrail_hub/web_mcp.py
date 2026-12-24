@@ -246,7 +246,12 @@ class HubTools:
         the same) or `invalid`. Only a publishing repo has figures in
         `get_cluster`. `complete` is false
         when any repo is not current (`not_current` says which and why): its
-        numbers describe an older commit, or nothing at all.
+        numbers describe an older commit, or nothing at all. It is also false
+        while a current repo's history is still being measured
+        (`provisional`, in every answer, names those repos):
+        `coverage.history_pending` counts the mainline commits to go (after a
+        kit release, every one), and while it is not 0 a dependency added in
+        the window may be missing and what is new or worse is provisional.
         """
         rows, covered = await self._fleet("", days)
         lithos = await self._lithos.view()
@@ -574,7 +579,7 @@ class HubTools:
         fileable = (
             lithos.state == "ok"
             and bool(entry.lithos_project)
-            and evidence.covered.complete
+            and evidence.covered.current
             and finding.key not in lithos.open
         )
         if not fileable or history is None:
@@ -778,9 +783,15 @@ class HubTools:
 
 
 def build_server(tools: HubTools) -> MCPServer:
-    # log_level=None: the hub configures logging itself.
+    # log_level=None: the hub configures logging itself. subscriptions=False:
+    # the hub never notifies, and a client's open `subscriptions/listen` stream
+    # is a request the web server waits on before it will stop.
     server = MCPServer(
-        "guardrail-hub", instructions=INSTRUCTIONS, version=__version__, log_level=None
+        "guardrail-hub",
+        instructions=INSTRUCTIONS,
+        version=__version__,
+        log_level=None,
+        subscriptions=False,
     )
     for tool in tools.all():
         # Unstructured: one JSON text block, not the same answer twice.

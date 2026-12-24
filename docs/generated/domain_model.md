@@ -28,6 +28,7 @@ classDiagram
     +head str
     +error str
     +at_tip frozenset[str]
+    +pending int
   }
   class ExceptionReview {
     +repo str
@@ -82,6 +83,7 @@ classDiagram
     +error str
     +boundary str
     +times Mapping[str, str]
+    +pending int
   }
   class FleetHotspot {
     +repo str
@@ -186,6 +188,7 @@ classDiagram
   }
   class ModuleHotspot
   <<Models>> ModuleHotspot
+  AttentionBoard "1" --> "0..*" Coverage : provisional
   AttentionBoard "1" --> "0..*" ExceptionReview : exceptions
   AttentionBoard "1" --> "0..*" Finding : new_or_worse
   AttentionBoard "1" --> "0..*" Finding : offenders

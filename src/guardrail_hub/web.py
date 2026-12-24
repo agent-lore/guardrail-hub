@@ -147,6 +147,11 @@ def _measure_in_background(app: FastAPI, store: RepoStore, name: str | None = No
 
 LithosFactory = Callable[[LithosConfig], LithosTasks]
 
+# How long a stop waits for requests still being answered. The web server runs
+# the app's own shutdown (which ends the measuring pass) only after them, and
+# with no limit one request that never ends holds the process until it is killed.
+STOP_GRACE_S = 5
+
 
 def create_app(
     config: HubConfig,
@@ -249,7 +254,10 @@ def create_app(
                 "active_view": "overview",
                 "snapshot": snapshot,
                 "measuring": store.measuring,
-                "pending_count": sum(1 for p in points if p.status == "pending"),
+                # Older commits a running pass has not reached are no points yet.
+                "pending_count": max(
+                    coverage.pending, sum(1 for p in points if p.status == "pending")
+                ),
                 "measured_count": sum(1 for p in points if p.status == "measured"),
                 "failed_count": sum(1 for p in points if p.status == "invalid"),
                 "history_count": len(points),
@@ -481,7 +489,11 @@ def serve(config_path: Path | None = None, host: str | None = None, port: int | 
     config = bound(load_config(config_path), host, port)
     configure_logging(config.log_level)
     uvicorn.run(
-        create_app(config), host=config.server.host, port=config.server.port, log_config=None
+        create_app(config),
+        host=config.server.host,
+        port=config.server.port,
+        log_config=None,
+        timeout_graceful_shutdown=STOP_GRACE_S,
     )
     return 0
 
