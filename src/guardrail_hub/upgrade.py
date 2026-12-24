@@ -2,14 +2,20 @@
 
 ``apply`` ports the kit into a repo that has none and refuses to touch one that
 has. This is the other half: a repo that already holds a kit, on an older
-version. Three rules keep it safe to run across a fleet:
+version. These rules keep it safe to run across a fleet:
 
 * A kit file is replaced only when its content is a **known canonical state**:
   this kit version or an earlier one, compared the way drift compares (by
   normalized AST, so a reformatted port still matches). Anything else was
-  edited in that repo, and is refused, never overwritten. One whose logic is
-  already this version's is not touched at all, so a kit change to comments,
-  docstrings or layout alone does not reach a repo that has the file.
+  edited in that repo, and is refused, never overwritten.
+* A file whose logic is already this version's is compared a second time, by
+  how it is written: comments, docstrings and where a literal is split, with
+  the layout left out. Written as this version writes it, it is not touched,
+  so a repo's formatter may rewrap it for ever. Written as an earlier kit
+  version wrote it, it is replaced, which is how a kit change to a comment or
+  a docstring alone arrives. Written as no kit version wrote it, somebody
+  reworded it in that repo: it is kept and named, and replaced only when
+  asked (``refresh_text``).
 * ``docs/architecture.toml`` is migrated as text, so the comments and the order
   a repo wrote survive. Only keys the kit has removed are deleted.
 * Nothing is committed, pushed or run. The hub never executes a monitored
@@ -21,7 +27,8 @@ an ignored file included), one reached through a symbolic link, or one
 something else occupies is refused.
 
 ``kit_history.json`` is the record of canonical states: for each kit file,
-the digest of every content it has had on this repo's mainline.
+the digest of every content it has had on this repo's mainline, by logic and
+by how it was written.
 """
 
 from __future__ import annotations
@@ -31,13 +38,14 @@ import hashlib
 import json
 import re
 import tomllib
+from collections import defaultdict
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from guardrail_hub import gitio
-from guardrail_hub.drift import installed_version, kit_copies, normalized_ast_dump
+from guardrail_hub.drift import installed_version, kit_copies, normalized_ast_dump, written_dump
 from guardrail_hub.errors import KitError
 from guardrail_hub.installer import ARCHITECTURE_TOML, VERSION_FILE
 from guardrail_hub.kit import KitFile, engine, kit_root, kit_version, load_manifest
@@ -54,33 +62,72 @@ def digest(path: str, text: str) -> str:
     return hashlib.sha256(subject.encode("utf-8")).hexdigest()[:16]
 
 
-def _history() -> dict[str, frozenset[str]]:
+def text_digest(path: str, text: str) -> str:
+    """What identifies how a kit file is written, whatever a formatter did to its layout."""
+    subject = written_dump(text) if path.endswith(".py") else text
+    return hashlib.sha256(subject.encode("utf-8")).hexdigest()[:16]
+
+
+# The two tables of the history, and the digest each holds.
+DIGESTS: dict[str, Callable[[str, str], str]] = {"logic": digest, "text": text_digest}
+
+
+def _history() -> dict[str, dict[str, frozenset[str]]]:
     recorded = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
-    return {path: frozenset(digests) for path, digests in recorded.items()}
+    if set(recorded) != set(DIGESTS):
+        # One table of paths is the file as it was before it kept wording: read as
+        # empty it would call every kit file edited, and recording would drop it all.
+        raise KitError(
+            f"{HISTORY_FILE.name} does not hold the tables {sorted(DIGESTS)}: restore it from "
+            + "the mainline (a merge may have taken an older copy)"
+        )
+    return {
+        kind: {path: frozenset(digests) for path, digests in recorded[kind].items()}
+        for kind in DIGESTS
+    }
 
 
-def _known(kit_file: KitFile, content: str) -> bool:
-    """Whether ``content`` is a state this kit file has had on the hub's mainline."""
+def _known(kit_file: KitFile, content: str, kind: str = "logic") -> bool:
+    """Whether ``content`` is a state this kit file has had on the hub's mainline.
+
+    By ``logic``, or by ``text``: the same comments, docstrings and literal
+    splits as one of those states, which also means the same logic.
+    """
     try:
-        found = digest(kit_file.path, content)
+        found = DIGESTS[kind](kit_file.path, content)
     except SyntaxError:
         return False
-    return any(found in _history().get(path, ()) for path in (kit_file.path, *kit_file.alt_paths))
+    states = _history()[kind]
+    return any(found in states.get(path, ()) for path in (kit_file.path, *kit_file.alt_paths))
 
 
 def unrecorded() -> list[str]:
     """Kit files whose current content is missing from the history (a kit change not recorded)."""
-    return [f.path for f in load_manifest() if not _known(f, f.source())]
+    return [
+        f.path for f in load_manifest() if not all(_known(f, f.source(), kind) for kind in DIGESTS)
+    ]
 
 
 def record() -> list[str]:
     """Add the canonical kit's current state to the history; returns the paths added."""
     added = unrecorded()
-    recorded = {path: set(digests) for path, digests in _history().items()}
+    recorded = {
+        kind: {path: set(digests) for path, digests in table.items()}
+        for kind, table in _history().items()
+    }
     for kit_file in load_manifest():
-        recorded.setdefault(kit_file.path, set()).add(digest(kit_file.path, kit_file.source()))
+        for kind, of in DIGESTS.items():
+            found = of(kit_file.path, kit_file.source())
+            recorded[kind].setdefault(kit_file.path, set()).add(found)
     HISTORY_FILE.write_text(
-        json.dumps({path: sorted(recorded[path]) for path in sorted(recorded)}, indent=1) + "\n",
+        json.dumps(
+            {
+                kind: {path: sorted(table[path]) for path in sorted(table)}
+                for kind, table in recorded.items()
+            },
+            indent=1,
+        )
+        + "\n",
         encoding="utf-8",
     )
     return added
@@ -233,6 +280,9 @@ class Plan:
     installed: str
     target: str
     replace: tuple[str, ...] = ()  # on an earlier canonical state: safe to replace
+    refresh: tuple[str, ...] = ()  # this version's logic, written as an earlier one wrote it
+    overwrite: tuple[str, ...] = ()  # this version's logic, reworded here: replaced on request
+    kept: tuple[str, ...] = ()  # the same, not asked for: left as the repo has it
     add: tuple[str, ...] = ()  # kit files the repo does not have yet
     modified: tuple[str, ...] = ()  # edited in the repo: refused
     uncommitted: tuple[str, ...] = ()  # the working copy has changes the upgrade would mix with
@@ -254,18 +304,26 @@ class Plan:
 
     @property
     def kit_files(self) -> tuple[str, ...]:
-        return (*self.replace, *self.add)
+        return (*self.replace, *self.refresh, *self.overwrite, *self.add)
 
 
 def _state(kit_file: KitFile, found: Path) -> str:
-    """``same``, ``behind`` (an earlier canonical state) or ``modified``."""
+    """Where a repo's copy stands against the canonical file.
+
+    By logic: ``behind`` (an earlier canonical state) or ``modified``. With
+    this version's logic, by how it is written: ``same``, ``stale`` (as an
+    earlier version wrote it) or ``reworded`` (as none did).
+    """
+    path, canonical = kit_file.path, kit_file.source()
     try:
         content = found.read_text(encoding="utf-8")
-        if digest(kit_file.path, content) == digest(kit_file.path, kit_file.source()):
+        if digest(path, content) != digest(path, canonical):
+            return "behind" if _known(kit_file, content) else "modified"
+        if text_digest(path, content) == text_digest(path, canonical):
             return "same"
     except (SyntaxError, UnicodeDecodeError):
         return "modified"
-    return "behind" if _known(kit_file, content) else "modified"
+    return "stale" if _known(kit_file, content, "text") else "reworded"
 
 
 def _release(version: str) -> tuple[int, ...]:
@@ -311,8 +369,12 @@ def _obstruction(root: Path, path: str) -> str | None:
     return None
 
 
-def plan(root: Path) -> Plan:
-    """What it takes to bring the kit under ``root`` to the canonical version."""
+def plan(root: Path, *, refresh_text: bool = False) -> Plan:
+    """What it takes to bring the kit under ``root`` to the canonical version.
+
+    ``refresh_text`` also replaces a file with this version's logic whose
+    comments, docstrings or literal splits were changed in the repo.
+    """
     config = root / ARCHITECTURE_TOML
     if not root.is_dir() or not gitio.is_git_repo(root):
         raise KitError(f"{root} is not a directory in a git repository")
@@ -320,12 +382,14 @@ def plan(root: Path) -> Plan:
         raise KitError(f"no kit is installed under {root}: use `guardrail-hub apply` first")
     installed, target = installed_version(root), kit_version()
     _require_older(root, installed, target)
-    states: dict[str, list[str]] = {"same": [], "behind": [], "modified": [], "missing": []}
+    states: defaultdict[str, list[str]] = defaultdict(list)
     for kit_file, found in kit_copies(root):
         if found is None:
             states["missing"].append(kit_file.path)
         else:
             states[_state(kit_file, found)].append(found.relative_to(root).as_posix())
+    reworded = tuple(states["reworded"])
+    overwrite, kept = (reworded, ()) if refresh_text else ((), reworded)
     raw = config.read_bytes()
     migrated = migrate(raw)
     drafted = Plan(
@@ -333,6 +397,9 @@ def plan(root: Path) -> Plan:
         installed=installed,
         target=target,
         replace=tuple(states["behind"]),
+        refresh=tuple(states["stale"]),
+        overwrite=overwrite,
+        kept=kept,
         add=tuple(states["missing"]),
         modified=tuple(states["modified"]),
         config_notes=migrated.notes,
@@ -392,26 +459,55 @@ Nothing was committed, pushed or run. In the repo:
      step 1, and the next upgrade would refuse it
   3. make check, make diagrams, make metrics-diff CHECK=1
   4. review the diff, commit, open the pull request
-A kit file whose logic was already this version's is left as the repo has it: its comments
-and line breaks stay the repo's, so a long line an older kit put there is still there.
+A kit file already written as this version writes it is left as the repo has it, so the
+line breaks its formatter chose stay. One reworded in the repo is kept unless
+`--refresh-text` was given.
 """
+
+
+# By (already on this kit version, written): a repo on this version has files to
+# refresh, add or migrate, and no version to move to.
+_HEADLINE = {
+    (False, False): "would upgrade kit {old} -> {new}",
+    (False, True): "upgraded kit {old} -> {new}",
+    (True, False): "would refresh kit {new}",
+    (True, True): "refreshed kit {new}",
+}
 
 
 def _listed(title: str, paths: tuple[str, ...]) -> list[str]:
     return [f"  {title}:", *(f"    {path}" for path in paths)] if paths else []
 
 
+def _kept(planned: Plan) -> list[str]:
+    if not planned.kept:
+        return []
+    return [
+        *_listed("KEPT, reworded in this repo (logic is this kit version's)", planned.kept),
+        "  Their comments, docstrings or the places a literal is split are no kit version's, so "
+        + "somebody changed them here. They do not stop the upgrade. `--refresh-text` replaces "
+        + "them with the kit's text: read that diff, a note added here goes with it.",
+    ]
+
+
 def describe(name: str, planned: Plan, *, applied: bool) -> str:
     """The plan as a person reads it, and what to do next."""
     settled = not (planned.writes or planned.blocked or planned.undecided)
-    if planned.installed == planned.target and settled:
-        return f"{name}: kit {planned.target}, nothing to do\n"
-    verb = "upgraded" if applied else "would upgrade"
-    lines = [f"{name}: {verb} kit {planned.installed} -> {planned.target} in {planned.root}"]
+    on_target = planned.installed == planned.target
+    if on_target and settled:
+        return "\n".join([f"{name}: kit {planned.target}, nothing to do", *_kept(planned)]) + "\n"
+    headline = _HEADLINE[on_target, applied].format(old=planned.installed, new=planned.target)
+    lines = [f"{name}: {headline} in {planned.root}"]
     lines += _listed("replace (on an earlier kit version)", planned.replace)
+    lines += _listed(
+        "replace (logic is current; comments, docstrings or literal splits are an earlier kit's)",
+        planned.refresh,
+    )
+    lines += _listed("replace (--refresh-text: reworded in this repo)", planned.overwrite)
     lines += _listed("add (new in the kit)", planned.add)
     lines += _listed(f"migrate {ARCHITECTURE_TOML}", planned.config_notes)
     lines += _listed("LEFT FOR A DECISION, not changed", planned.undecided)
+    lines += _kept(planned)
     if planned.modified:
         lines += _listed(
             "REFUSED, edited in this repo (logic matches no kit version)", planned.modified

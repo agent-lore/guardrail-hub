@@ -14,14 +14,19 @@ Two jobs, two surfaces:
    project instead (quoted-`#include` graph, no compiler needed; Python-only
    views omitted/zeroed). `guardrail-hub drift` reports every registered
    repo's divergence from the canon (AST-normalized, so formatting/docstring
-   differences don't count). `guardrail-hub upgrade --repo R` (or `--all`,
+   differences don't count; it says how many files match in logic and are
+   worded differently). `guardrail-hub upgrade --repo R` (or `--all`,
    with `--dry-run` to only say what would change) brings an installed kit up
    to the canon in the working copy: it replaces a kit file only when its
    logic is a state the canonical kit has had (`kit_history.json`), refuses
-   one edited in the repo, leaves one whose logic is already current exactly
-   as the repo has it (so a kit change to comments or layout alone does not
-   arrive), deletes config keys the kit removed, and never commits, pushes or
-   runs anything there. The repo's own import-order settings must leave the
+   one edited in the repo, deletes config keys the kit removed, and never
+   commits, pushes or runs anything there. A file whose logic is already
+   current is compared again by how it is written (comments, docstrings and
+   where a literal is split, never the layout): worded as an earlier kit
+   version worded it, it is replaced, so a kit change to a comment alone
+   arrives; rewrapped by the repo's formatter, it is left alone; worded as no
+   kit version worded it, it is kept and named, and `--refresh-text` replaces
+   it. The repo's own import-order settings must leave the
    kit's imports where they are, or the next upgrade refuses the files they
    move as edited: a ruff target older than Python 3.11 moves `tomllib`, and
    so does an isort setting that reorders within a section. It also refuses a path with an
@@ -270,7 +275,9 @@ never patch the applied files.
    re-applied to `tests/guardrail/` so the dogfood byte-identity test passes.
    Then `make kit-history` records the new state, so `upgrade` recognises a
    repo on this kit version later (`tests/test_upgrade.py` fails until it is
-   run and committed, and also checks every kit state the mainline released). A kit version that changes what `architecture.toml`
+   run and committed, and also checks every kit state the mainline released).
+   A change to a comment or a docstring alone is a state to record as well:
+   the history keeps each file's logic and its wording. A kit version that changes what `architecture.toml`
    may contain adds a step to `upgrade.MIGRATIONS`.
 2. **All git access goes through `gitio`, the analyzer child process
    through `measure`, and Lithos through `lithos_tasks`** — no `subprocess`
