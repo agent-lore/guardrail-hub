@@ -155,6 +155,7 @@ classDiagram
   }
   class ModuleHotspot
   <<Models>> ModuleHotspot
+  AttentionBoard "1" --> "0..*" Coverage : provisional
   AttentionBoard "1" --> "0..*" ExceptionReview : exceptions
   AttentionBoard "1" --> "0..*" Finding : new_or_worse
   AttentionBoard "1" --> "0..*" Finding : offenders

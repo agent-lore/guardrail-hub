@@ -7,9 +7,11 @@ analyzer); tests that need a not-yet-measured state build their own store.
 
 from __future__ import annotations
 
+import json
 import threading
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,7 +25,7 @@ from tests.conftest import (
     mini_architecture,
 )
 
-from guardrail_hub import gitio, kit, measure, repo_scan, review
+from guardrail_hub import findings, gitio, kit, measure, repo_scan, review
 from guardrail_hub.cli import main
 from guardrail_hub.config import HubConfig, MeasureConfig, ServerConfig
 from guardrail_hub.history import series as history_series
@@ -587,7 +589,8 @@ def test_a_pass_measures_every_repo_s_newest_commit_before_any_repo_s_history(
     # Two commits of each are still to measure, and the answer says what that leaves open.
     assert [c.pending for c in covered] == [2, 2, 2]
     assert covered[0].provisional().startswith("2 mainline commits still to measure")
-    assert covered[0].complete and covered[0].describe() == ""
+    assert covered[0].current and covered[0].describe() == ""
+    assert not covered[0].complete
 
     config_file = tmp_path / "config.toml"
     config_file.write_text(
@@ -596,9 +599,12 @@ def test_a_pass_measures_every_repo_s_newest_commit_before_any_repo_s_history(
         encoding="utf-8",
     )
     cli = ["findings", "--config", str(config_file)]
-    # The findings are right, so the plain list is an answer; "what is new" is not one yet.
-    assert main(cli) == 0
-    assert "a: 2 mainline commits still to measure" in capsys.readouterr().err
+    # Not an answer yet, for the plain list either: the dependency each tip
+    # added reads as standing with nothing older measured, so it is not listed.
+    assert main([*cli, "--json"]) == 3
+    partly = capsys.readouterr()
+    assert "a: 2 mainline commits still to measure" in partly.err
+    assert (json.loads(partly.out)["complete"], json.loads(partly.out)["findings"]) == (False, [])
     assert main([*cli, "--new"]) == 3
 
     # The pass that follows takes the rest, and nothing stays provisional.
@@ -606,7 +612,142 @@ def test_a_pass_measures_every_repo_s_newest_commit_before_any_repo_s_history(
     assert rest.backfill() == 6
     settled = [rest.findings_coverage(entry) for entry in rest.entries]
     assert [(c.pending, c.provisional()) for c in settled] == [(0, "")] * 3
+    capsys.readouterr()
+    assert main([*cli, "--json"]) == 0
+    whole = json.loads(capsys.readouterr().out)
+    assert whole["complete"] is True
+    assert [(f["repo"], f["metric"], f["target"], f["status"]) for f in whole["findings"]] == [
+        (name, "component_edge", "Api -> Store", "new") for name in ("a", "b", "c")
+    ]
     assert main([*cli, "--new"]) == 0
+
+
+def test_a_parked_head_waits_for_the_mainline_and_delays_no_other_repo_s_tip(
+    tmp_path: Path,
+) -> None:
+    config, shas = _fleet(tmp_path)
+    parked_repo = config.repos[0].path
+    git(parked_repo, "checkout", "-q", "-b", "feature")
+    git(parked_repo, "commit", "-q", "--allow-empty", "-m", "work in progress", "--no-verify")
+    parked = git(parked_repo, "rev-parse", "HEAD").strip()
+    landed: list[tuple[str, str]] = []
+
+    RepoStore(config).backfill(on_result=lambda repo, sha, _outcome: landed.append((repo, sha)))
+
+    assert landed[:3] == [(name, shas[name][-1]) for name in ("a", "b", "c")]
+    mainline = {(name, sha) for name, repo_shas in shas.items() for sha in repo_shas}
+    assert set(landed[:-1]) == mainline and landed[-1] == ("a", parked)
+
+
+def test_a_stopped_pass_leaves_the_parked_head_unmeasured(tmp_path: Path) -> None:
+    repo, (pre_kit, _, _) = make_measurable_repo(tmp_path)
+    git(repo, "checkout", "-q", "-b", "feature")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "work in progress", "--no-verify")
+    parked = git(repo, "rev-parse", "HEAD").strip()
+    config = _config(repo, tmp_path / "cache")
+    store = RepoStore(config)
+
+    def stop_at_the_end_of_the_mainline(_repo: str, sha: str, _outcome: str) -> None:
+        if sha == pre_kit:
+            store.stop()
+
+    store.backfill(on_result=stop_at_the_end_of_the_mainline)
+
+    assert measure.load(config.measure.dir, config.repos[0], parked) is None
+
+
+def test_the_repo_page_says_when_its_findings_wait_for_the_history(tmp_path: Path) -> None:
+    repo, (_, _, grown) = make_measurable_repo(tmp_path)
+    config = _config(repo, tmp_path / "cache")
+    measure.measure(config.measure.dir, config.repos[0], grown)
+
+    partly = TestClient(create_app(config)).get("/repos/mini").text
+    RepoStore(config).backfill()
+    settled = TestClient(create_app(config)).get("/repos/mini").text
+
+    # "No findings at the tip" is on the page, and must not be read alone.
+    assert "2 mainline commits still to measure: a dependency added in the window" in partly
+    assert "a dependency that did is not listed" in partly
+    assert "still to measure" not in settled
+
+
+def test_a_repo_with_nothing_measured_counts_what_is_pending_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    config = _config(repo, tmp_path / "cache")
+    store, entry = RepoStore(config), config.repos[0]
+    counted: list[str] = []
+    count = measure.pending
+
+    def counting(cache: Path, entry: RepoEntry, ref: str, limit: int) -> int:
+        counted.append(ref)
+        return count(cache, entry, ref, limit)
+
+    monkeypatch.setattr(measure, "pending", counting)
+
+    answers = [store.findings_coverage(entry).pending for _ in range(3)]
+
+    assert (answers, len(counted)) == ([3, 3, 3], 1)
+
+
+def test_a_pre_adoption_pass_borrows_the_config_for_a_head_parked_before_the_kit(
+    tmp_path: Path,
+) -> None:
+    # The checkout's HEAD is on the mainline here, so it is the walk's to
+    # measure, with the borrowed config: measured ahead of the walk it was
+    # found to predate the kit, and the walk then left it alone as tried.
+    repo, (pre_kit, _, grown) = make_measurable_repo(tmp_path)
+    git(repo, "checkout", "-q", "--detach", pre_kit)
+    config = _config(repo, tmp_path / "cache")
+
+    RepoStore(config).backfill(pre_adoption=True)
+
+    result = measure.load(config.measure.dir, config.repos[0], pre_kit)
+    assert result is not None
+    assert (result.status, result.borrowed_config) == ("measured", grown)
+
+
+def test_a_repo_with_nothing_measured_says_how_much_is_still_to_measure(tmp_path: Path) -> None:
+    repo, (_, _, grown) = make_measurable_repo(tmp_path)
+    config = _config(repo, tmp_path / "cache")
+    store, entry = RepoStore(config), config.repos[0]
+
+    cold = store.findings_coverage(entry)
+    measure.measure(config.measure.dir, entry, grown)
+    warm = RepoStore(config).findings_coverage(entry)
+
+    assert (cold.state, cold.pending, cold.provisional()) == ("unmeasured", 3, "")
+    assert (warm.state, warm.pending) == ("current", 2)
+
+
+def test_a_measurement_landing_while_an_answer_is_built_leaves_the_warning_in_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The pass finishes between the answer's two reads. The history read
+    # first is the unsettled one, so the count must be at least as old.
+    repo, (_, _, grown) = make_measurable_repo(tmp_path)
+    config = _config(repo, tmp_path / "cache")
+    entry = config.repos[0]
+    measure.measure(config.measure.dir, entry, grown)
+    store = RepoStore(config)
+    build = findings.build_history
+
+    def then_the_pass_finishes(*args: Any, **kwargs: Any) -> findings.FindingHistory | None:
+        built = build(*args, **kwargs)
+        RepoStore(config).backfill()  # another process, as the service is to the CLI
+        return built
+
+    monkeypatch.setattr(findings, "build_history", then_the_pass_finishes)
+
+    rows, (covered,) = store.fleet_findings(None, 30)
+
+    assert rows == []  # the dependency the tip added still reads as standing here
+    assert (covered.pending, covered.complete) == (2, False)
+    monkeypatch.setattr(findings, "build_history", build)
+    after, (settled,) = RepoStore(config).fleet_findings(None, 30)
+    assert [(f.target, f.status) for f in after] == [("Api -> Store", "new")]
+    assert settled.complete
 
 
 @pytest.mark.parametrize("cached", [0, 1, 3])

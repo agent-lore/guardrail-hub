@@ -245,11 +245,12 @@ class HubTools:
         the same) or `invalid`. Only a publishing repo has figures in
         `get_cluster`. `complete` is false
         when any repo is not current (`not_current` says which and why): its
-        numbers describe an older commit, or nothing at all.
-        `coverage.history_pending` counts the mainline commits still to
-        measure (after a kit release, every one). While it is not 0 the
-        repo's findings are right and what is new or worse is provisional:
-        `provisional`, in every answer, names those repos.
+        numbers describe an older commit, or nothing at all. It is also false
+        while a current repo's history is still being measured
+        (`provisional`, in every answer, names those repos):
+        `coverage.history_pending` counts the mainline commits to go (after a
+        kit release, every one), and while it is not 0 a dependency added in
+        the window may be missing and what is new or worse is provisional.
         """
         rows, covered = await self._fleet("", days)
         lithos = await self._lithos.view()
@@ -560,7 +561,7 @@ class HubTools:
         fileable = (
             lithos.state == "ok"
             and bool(entry.lithos_project)
-            and evidence.covered.complete
+            and evidence.covered.current
             and finding.key not in lithos.open
         )
         if not fileable or history is None:

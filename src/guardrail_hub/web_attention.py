@@ -376,13 +376,6 @@ async def _board(store: RepoStore, days: int, repo: str) -> AttentionBoard:
     return findings.attention_board(rows, days, datetime.date.today())
 
 
-def _provisional(store: RepoStore, repo: str) -> list[findings.Coverage]:
-    """The repos whose history is still being measured: what is new or worse
-    in them is not settled until it is (``Coverage.provisional``)."""
-    covered = (store.findings_coverage(entry) for entry in _entries(store, repo))
-    return [cover for cover in covered if cover.provisional()]
-
-
 def measured_fleet(store: RepoStore, decided: Iterable[str]) -> dict[str, outcomes.Measured]:
     """Every repo as judging the decisions about ``decided`` (finding keys)
     needs it (``outcomes.tally``).
@@ -493,7 +486,6 @@ async def attention_page(
         {
             "active_view": "attention",
             "board": board,
-            "provisional": await asyncio.to_thread(_provisional, deps.store, repo),
             "decisions": decisions,
             "decisions_error": decisions_error,
             "windows": findings.WINDOWS,
@@ -543,7 +535,7 @@ async def decisions_page(request: Request, repo: str = "") -> HTMLResponse:
             "repos": [e.name for e in deps.store.entries],
             "lithos_enabled": deps.lithos is not None,
             "lithos_error": lithos_error,
-            "not_current": [c for c in covered if not c.complete],
+            "not_current": [c for c in covered if not c.current],
             "left_out": tally.left_out if tally else 0,
             "tasks": shown.tasks,
             "total": outcomes.count("all", kept),

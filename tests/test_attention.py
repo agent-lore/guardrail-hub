@@ -814,7 +814,7 @@ def test_the_attention_page_says_when_a_repo_s_history_is_still_being_measured(
     settled = TestClient(create_app(config), base_url="http://127.0.0.1:8600").get("/attention")
 
     assert "mini: 2 mainline commits still to measure" in page
-    assert "is listed as standing" in page
+    assert "is listed as standing, and a dependency that did is not listed" in page
     assert "still to measure" not in settled.text
 
 

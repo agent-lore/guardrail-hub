@@ -691,5 +691,29 @@ def test_a_finding_older_than_what_is_measured_so_far_reads_standing_and_says_ho
     assert early.history_from is not None and early.history_from.date() == ago(2)
     # The repo's coverage is what says this is temporary.
     waiting = findings.coverage("repo", dataclasses.replace(partly, pending=2))
-    assert waiting.complete and "2 mainline commits still to measure" in waiting.provisional()
-    assert findings.coverage("repo", whole).provisional() == ""
+    assert waiting.current and not waiting.complete
+    assert "2 mainline commits still to measure" in waiting.provisional()
+    settled = findings.coverage("repo", whole)
+    assert settled.complete and settled.provisional() == ""
+
+
+def test_a_dependency_added_in_the_window_is_missing_until_its_history_is_measured() -> None:
+    # Why a repo whose history is still being measured is not a complete
+    # answer: a standing dependency is the architecture and is not listed,
+    # and with no older commit measured a new one reads as standing.
+    commits = [(ago(60), measured({})), (ago(10), measured({}, edges=(("Api", "Store"),)))]
+    partly, whole = _partly(commits, {1}), _partly(commits, {0, 1})
+
+    early = repo_findings(partly, 30, TODAY, {})
+    late = repo_findings(whole, 30, TODAY, {})
+
+    assert [(f.metric, f.target, f.status) for f in late] == [
+        ("component_edge", "Api -> Store", "new")
+    ]
+    assert early == []
+    board = findings.attention_board(
+        [("repo", dataclasses.replace(partly, pending=1), ())], 30, TODAY
+    )
+    assert [(c.repo, c.complete) for c in board.provisional] == [("repo", False)]
+    assert "a dependency added in the window may be missing" in board.provisional[0].provisional()
+    assert findings.attention_board([("repo", whole, ())], 30, TODAY).provisional == ()

@@ -62,7 +62,7 @@
 {% if decisions_error %}<p class="banner banner-warning">Recorded decisions could not be read from Lithos, so a finding that was already decided may show a task action: {{ decisions_error }}</p>{% endif %}
 {% if board.unmeasured %}<p class="muted">Not measured yet: {{ board.unmeasured | join(", ") }}.</p>{% endif %}
 {% if board.behind %}<p class="banner banner-warning">Newest commit not measured yet in {{ board.behind | join(", ") }}: their rows describe the last measured commit, and task actions are off until the measuring pass catches up.</p>{% endif %}
-{% for cover in provisional %}<p class="banner banner-warning">{{ cover.repo }}: {{ cover.provisional() }}. A finding that appeared before the oldest commit measured so far is listed as standing.</p>{% endfor %}
+{% for cover in board.provisional %}<p class="banner banner-warning">{{ cover.repo }}: {{ cover.provisional() }}. A finding that appeared before the oldest commit measured so far is listed as standing, and a dependency that did is not listed.</p>{% endfor %}
 {% for repo_name, error in board.errors %}<p class="banner banner-warning">{{ repo_name }}: its policy cannot be applied, so it is left out: {{ error }}</p>{% endfor %}
 
 <section class="panel">

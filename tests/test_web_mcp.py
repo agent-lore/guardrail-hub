@@ -1011,7 +1011,11 @@ async def test_a_repo_whose_history_is_still_being_measured_is_current_and_provi
     queue = await tools.work_queue()
 
     (mini,) = status["repos"]
-    assert (status["complete"], status["not_current"]) == (True, [])
+    # Current, and still not a complete answer: the dependency this commit
+    # added reads as standing until an older commit is measured, so it is in
+    # no list yet.
+    assert (status["complete"], status["not_current"]) == (False, [])
+    assert (queue["complete"], mini["findings"]["open"]) == (False, 0)
     assert (mini["coverage"]["state"], mini["coverage"]["history_pending"]) == ("current", 2)
     assert mini["coverage"]["note"].startswith("2 mainline commits still to measure")
     # Every answer names it, so "nothing new" is not read out of a history not yet measured.
@@ -1033,6 +1037,9 @@ async def test_an_unmeasured_repo_is_incomplete_not_clean(tmp_path: Path) -> Non
 
     assert status["complete"] is False
     assert status["repos"][0]["coverage"]["state"] == "unmeasured"
+    # All three commits are still to measure, and the count says so from the start.
+    assert status["repos"][0]["coverage"]["history_pending"] == 3
+    assert status["provisional"] == []  # "unmeasured" is the stronger word for it
     assert queue["clusters"] == []
     assert queue["not_current"][0]["note"].startswith("no hub measurement yet")
     with pytest.raises(ToolError, match="no hub measurement yet"):  # not "it is gone"

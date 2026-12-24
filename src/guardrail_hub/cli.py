@@ -74,9 +74,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "findings",
         help="findings at each tip, ranked, from hub measurements",
         epilog=f"Exit status {_INCOMPLETE} when any repo's findings are incomplete: not measured, "
-        + "behind its newest commit, or its policy cannot be applied (each is named on stderr). "
-        + "Also with --new while a repo's history is still being measured: a new finding can "
-        + "read as standing until it is.",
+        + "behind its newest commit, its policy cannot be applied, or its history still being "
+        + "measured (each is named on stderr). Until the history is measured a new finding can "
+        + "read as standing, and a dependency added in the window is not listed.",
     )
     found.add_argument("--config", type=Path, default=None, help="explicit config path")
     found.add_argument("--repo", default=None, help="limit to one registered repo")
@@ -217,22 +217,21 @@ def _cmd_findings(args: argparse.Namespace) -> int:
         sys.stdout.write(_findings_json(rows, covered))
     else:
         sys.stdout.write(_findings_text(rows))
-    return _INCOMPLETE if _left_open(covered, args.new) else 0
+    return _INCOMPLETE if _left_open(covered) else 0
 
 
-def _left_open(covered: list[Any], new_only: bool) -> bool:
-    """Say on stderr what each repo's answer leaves open; whether that makes
-    the answer one that must not read as clean.
+def _left_open(covered: list[Any]) -> bool:
+    """Say on stderr what each repo's answer leaves open; whether any does.
 
-    A repo that is not current always does. One whose history is still being
-    measured has its findings right, but a new one can read as standing: so
-    it does only when the question was what is new.
+    A repo that is not current, and one whose history is still being
+    measured: there a dependency added in the window is missing from the
+    list, so even the plain list must not read as clean.
     """
-    notes = [(c.repo, c.describe(), c.provisional()) for c in covered]
-    for repo, incomplete, unsettled in notes:
-        if incomplete or unsettled:
-            sys.stderr.write(f"guardrail-hub: {repo}: {incomplete or unsettled}\n")
-    return any(incomplete or (new_only and unsettled) for _, incomplete, unsettled in notes)
+    notes = [(c.repo, c.describe() or c.provisional()) for c in covered]
+    for repo, note in notes:
+        if note:
+            sys.stderr.write(f"guardrail-hub: {repo}: {note}\n")
+    return any(note for _, note in notes)
 
 
 # What the JSON says of each repo. The fields are named, so one the hub adds

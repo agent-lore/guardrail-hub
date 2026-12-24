@@ -45,8 +45,9 @@ Two jobs, two surfaces:
    `guardrail-hub findings [--repo R]
    [--new] [--since 30d] [--json]` lists the same ranked findings in a
    terminal; it exits 3, naming each repo on stderr, when a repo is
-   unmeasured, behind its newest commit, or has a policy that cannot be
-   applied, so an incomplete answer never reads as a clean one. The same
+   unmeasured, behind its newest commit, has a policy that cannot be
+   applied, or has a history the hub is still measuring, so an incomplete
+   answer never reads as a clean one. The same
    process serves a read-only MCP endpoint at `/mcp` for agents (see "MCP
    endpoint" below); the `guardrails` skill in `agent-skills/` is its guide.
 
@@ -100,10 +101,12 @@ a kit upgrade re-measures it. The pass runs in the background on serve startup
 and after each refresh: every repo's newest commit first, then each repo's
 recent commits, then the rest of each history, newest first, so a kit release
 leaves the fleet `current` within minutes. Until a repo's history is measured
-its tip findings are right and its window statuses are not: a finding older
-than the oldest commit measured so far reads as standing, and every answer
-names such repos as `provisional` with the count still to measure
-(`coverage.history_pending`). A commit the hub cannot measure for a reason
+its answer is not complete: a finding older than the oldest commit measured so
+far reads as standing, and a dependency that reads as standing is not listed
+at all. Every answer names such repos as `provisional` with the count still to
+measure (`coverage.history_pending`), and `complete` is false while it names
+one. A working copy parked off its default branch has its HEAD measured after
+that repo's whole mainline, so its card waits for the last round. A commit the hub cannot measure for a reason
 outside the commit (the analyzer times out on it) is tried again by every
 pass and is not counted there: the count is what no pass has reached.
 `guardrail-hub measure` runs the pass

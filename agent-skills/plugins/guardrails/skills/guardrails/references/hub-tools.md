@@ -12,9 +12,9 @@ The hub measures the **default branch** of each registered repo. It never sees y
 
 | Field | Meaning |
 |---|---|
-| `complete` | `false` when any repo in the answer is not `current` |
+| `complete` | `false` when any repo in the answer is not `current`, or is `provisional` |
 | `not_current` | those repos, each with `state` and a `note` saying why |
-| `provisional` | current repos whose history the hub is still measuring (it re-measures everything after a kit release, newest commits first). Their findings are right. Their window statuses are not settled: a finding that appeared before the oldest commit measured so far reads `standing`, with `since_date` and `history_from` at that commit. Do not report "nothing new" for such a repo; `coverage.history_pending` is how many commits are left |
+| `provisional` | current repos whose history the hub is still measuring (it re-measures everything after a kit release, newest commits first). The findings listed are right, but a dependency added in the window may be missing: an old dependency is not a finding, and with no older commit measured a new one reads as old. Their window statuses are not settled: a finding that appeared before the oldest commit measured so far reads `standing`, with `since_date` and `history_from` at that commit. Do not report "nothing new" for such a repo; `coverage.history_pending` is how many commits are left |
 | `measured` | in list answers: the commit each queried repo's rows describe. If it changes between two pages, start the list again |
 | `coverage.state` | `current`; `behind` (the newest commit is not measured yet, try again shortly); `unmeasured` (nothing measured); `invalid` (the repo's policy cannot be applied, so nothing is counted) |
 | `lithos.state` | `ok`; `unavailable` (Lithos could not be asked); `disabled` (the hub has no Lithos configured) |

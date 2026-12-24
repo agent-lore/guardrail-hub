@@ -144,6 +144,7 @@ class RepoStore:
         self._couplings: dict[str, tuple[str, tuple[CouplingPair, ...]]] = {}
         self._hotspots: dict[str, tuple[str, tuple[ModuleHotspot, ...]]] = {}
         self._findings: dict[str, tuple[str, findings.FindingHistory | None]] = {}
+        self._unmeasured: dict[str, int] = {}  # commits to measure, where none is yet
         self._commits: dict[str, tuple[str, tuple[MainlineCommit, ...]]] = {}
 
     @property
@@ -369,17 +370,32 @@ class RepoStore:
                 on_result=landed,
                 should_stop=self._stopping.is_set,
             )
-            # A worktree parked off the default branch: its HEAD is what the
-            # repo card shows, and the mainline walk never reaches it.
-            head = gitio.head_sha(entry.path)
-            untried = head not in tried and measure.load(cache, entry, head) is None
-            if untried and not self._stopping.is_set():
-                landed(measure.measure(cache, entry, head, should_stop=self._stopping.is_set))
-                done += 1
+            if depth is None:
+                done += self._measure_parked_head(entry, tried, landed)
             return done
         except Exception:  # a background pass must outlive any one repo's surprise
             logger.exception("measuring %s failed", name)
             return 0
+
+    def _measure_parked_head(
+        self, entry: RepoEntry, tried: set[str], landed: Callable[[Measurement], None]
+    ) -> int:
+        """Measure the checkout's HEAD where the mainline walk did not (1 if so).
+
+        A worktree parked off the default branch: its HEAD is what the repo
+        card shows, and the walk never reaches it. Only once the whole
+        mainline has been walked: a HEAD that is on it is the walk's to
+        measure (with the options of the pass, which this does not apply),
+        and no repo's parked HEAD is worth another repo's newest commit.
+        """
+        cache = self._config.measure.dir
+        head = gitio.head_sha(entry.path)
+        if head in tried or measure.load(cache, entry, head) is not None:
+            return 0
+        if self._stopping.is_set():
+            return 0
+        landed(measure.measure(cache, entry, head, should_stop=self._stopping.is_set))
+        return 1
 
     def stop(self) -> None:
         """Ask a running backfill to finish its current commit and return."""
@@ -458,12 +474,17 @@ class RepoStore:
         try:
             tip = _tip(entry)
         except RepoAccessError:
+            with self._lock:
+                self._unmeasured.pop(entry.name, None)
             return None
         key = f"{tip}:{self._generation(entry.name)}"
         with self._lock:
             cached = self._findings.get(entry.name)
             if cached is not None and cached[0] == key:
                 return cached[1]
+        # Counted before the measurements are read: one that lands in between
+        # then leaves a warning too many, never a history taken for settled.
+        pending = self._pending(entry, tip)
         # Every mainline point, measured or not: the newest is what "current" means.
         points = self.history(entry)
         commits = [(p.sha, p.date) for p in points]
@@ -472,9 +493,11 @@ class RepoStore:
             entry.name, commits, lambda sha: self._full(entry, sha), times
         )
         if result is not None:
-            result = replace(result, pending=self._pending(entry, tip))
+            result = replace(result, pending=pending)
         with self._lock:
             self._findings[entry.name] = (key, result)
+            # No history to carry the count: kept beside it (``_covered``).
+            self._unmeasured[entry.name] = pending if result is None else 0
         return result
 
     def _pending(self, entry: RepoEntry, tip: str) -> int:
@@ -498,7 +521,22 @@ class RepoStore:
         return sorted(rows, key=lambda f: -f.score)
 
     def findings_coverage(self, entry: RepoEntry) -> findings.Coverage:
-        return findings.coverage(entry.name, self.findings_history(entry))
+        return self._covered(entry, self.findings_history(entry))
+
+    def _covered(
+        self, entry: RepoEntry, history: findings.FindingHistory | None
+    ) -> findings.Coverage:
+        """Which commit ``history`` (as ``findings_history`` just gave it)
+        describes, and how much is still to measure.
+
+        A history carries its own count. A repo with nothing measured has no
+        history to carry one: the count taken when that was found is used.
+        """
+        cover = findings.coverage(entry.name, history)
+        if history is not None:
+            return cover
+        with self._lock:
+            return replace(cover, pending=self._unmeasured.get(entry.name, 0))
 
     def tests_coverage(
         self, entry: RepoEntry, measured: str, paths: list[str]
@@ -530,7 +568,7 @@ class RepoStore:
         covered: list[findings.Coverage] = []
         for entry in (e for e in self.entries if repo in (None, e.name)):
             history = self.findings_history(entry)
-            covered.append(findings.coverage(entry.name, history))
+            covered.append(self._covered(entry, history))
             if history is None:
                 continue
             churn = {h.module: h.churn for h in self.hotspots(entry)}

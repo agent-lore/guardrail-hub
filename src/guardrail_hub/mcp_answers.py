@@ -203,12 +203,14 @@ def completeness(covered: Sequence[Coverage]) -> Payload:
     ``measured`` names every queried repo, rows or not, so a caller can tell
     that the ranked set changed between two pages or since a detail call.
     ``provisional`` names the current repos whose history is still being
-    measured: their findings are right, their window statuses not yet.
+    measured: a dependency added in the window may be missing from their
+    findings, and their window statuses are not settled. ``complete`` is
+    false while either list names a repo.
     """
     return {
         "complete": all(c.complete for c in covered),
         "measured": {c.repo: c.measured for c in covered},
-        "not_current": [coverage_payload(c) for c in covered if not c.complete],
+        "not_current": [coverage_payload(c) for c in covered if not c.current],
         "provisional": [coverage_payload(c) for c in covered if c.provisional()],
     }
 
