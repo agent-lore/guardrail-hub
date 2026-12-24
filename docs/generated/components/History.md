@@ -3,7 +3,7 @@
 
 # History
 
-The time-series layer: the hub's own per-commit measurements (canonical analyzer, cached), the metric history built from them, plus the hotspot derivation, the budget-change ledger, change-coupling mining, findings over time (when each finding appeared, how it moved, which exceptions need a decision), triage (findings grouped into one decision per file, with a floor under which nothing is queued), decision outcomes (what the completed finding tasks decided, per metric and repo, and whether each decision held), and the test coverage a repo's CI publishes as git notes, joined to the measured commit.
+The time-series layer: the hub's own per-commit measurements (canonical analyzer, cached), the metric history built from them, plus the hotspot derivation, the budget-change ledger, change-coupling mining, findings over time (when each finding appeared, how it moved, which exceptions need a decision), triage (findings grouped into one decision per file, with a floor under which nothing is queued), decision outcomes (what the completed finding tasks decided, per metric and repo, and whether each decision held), the test coverage a repo's CI publishes as git notes, joined to the measured commit, and the architecture decision records (docs/adr/) that name a file.
 
 **Tier:** Core
 
@@ -11,6 +11,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
+| `guardrail_hub.adrs` | M | 5 | 6 |
 | `guardrail_hub.archmap` | XS | 1 | 1 |
 | `guardrail_hub.budget_ledger` | S | 0 | 4 |
 | `guardrail_hub.coupling` | XS | 0 | 1 |
@@ -24,6 +25,19 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 | `guardrail_hub.triage` | M | 2 | 9 |
 
 ## Public API
+
+### `guardrail_hub.adrs`
+- class `Terms` — What a record has to name for it to be about one module's file.
+- def `terms` — What names ``module`` (written in ``files``) and no other module of the repo.
+- class `Mention`
+- class `Record` — One decision record that names the module, and where.
+- class `Records` — The decision records that name one module, as of one commit.
+- def `status_of` — The status a record states near its top: ``status: accepted`` in front matter, ``- **Status:** Accepted``, or the line under a ``## Status`` heading.
+- def `read_record` — The record at ``path`` if it names the module (None: it does not).
+- class `Library` — A repo's decision records as of one commit: a function of that commit, so it can be kept for as long as the commit is the one asked about.
+- def `select` — The records of ``library`` that name the module, strongest first.
+- def `read` — The repo's decision records at ``sha``: Markdown files directly under ``DIRECTORY`` of the kit instance. Raises RepoAccessError.
+- def `payload` — What `get_cluster` says about the decision records that name a file.
 
 ### `guardrail_hub.archmap`
 - class `ArchMap` — Module naming + component ownership rules of one kit instance.
