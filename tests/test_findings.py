@@ -641,3 +641,79 @@ def test_a_commit_known_only_by_the_day_of_the_moment_leaves_no_sure_baseline() 
     assert findings.smaller_since(_timed(h, 40, 30, 20))(
         "function_complexity", "pkg.a.run", _at_noon(30) - datetime.timedelta(hours=1)
     )
+
+
+# ── A history that is only partly measured ─────────────────────────────
+
+
+def _partly(
+    commits: list[tuple[datetime.date, dict[str, Any]]], measured: set[int]
+) -> findings.FindingHistory:
+    """The history of ``commits`` when only those at the ``measured`` indexes are."""
+    shas = [(f"{i:040x}", date) for i, (date, _) in enumerate(commits)]
+    known = {f"{i:040x}": commits[i][1] for i in measured}
+    built = build_history("repo", shas, known.get)
+    assert built is not None
+    return built
+
+
+def test_a_commit_not_measured_yet_is_left_out_not_read_as_no_finding() -> None:
+    commits = [
+        (ago(60), measured({"pkg.a.run": 12})),
+        (ago(20), measured({"pkg.a.run": 12})),  # the pass has not reached this one
+        (ago(2), measured({"pkg.a.run": 12})),
+    ]
+
+    found = by_target(repo_findings(_partly(commits, {0, 2}), 30, TODAY, {}))["pkg.a.run"]
+
+    # Had the gap counted as "no finding then", this would be new, and dated two days ago.
+    assert (found.status, found.trend, found.since_date) == ("standing", (12, 12), ago(60))
+    assert found.grew_at is None
+
+
+def test_a_finding_older_than_what_is_measured_so_far_reads_standing_and_says_how_far_back() -> (
+    None
+):
+    # It appeared ten days ago, inside the window; only the newest commit is measured.
+    commits = [
+        (ago(60), measured({"pkg.a.run": 5})),
+        (ago(10), measured({"pkg.a.run": 12})),
+        (ago(2), measured({"pkg.a.run": 12})),
+    ]
+    partly, whole = _partly(commits, {2}), _partly(commits, {0, 1, 2})
+
+    early = by_target(repo_findings(partly, 30, TODAY, {}))["pkg.a.run"]
+    late = by_target(repo_findings(whole, 30, TODAY, {}))["pkg.a.run"]
+
+    assert (late.status, late.since_date) == ("new", ago(10))
+    # Not known yet, and the row says where its knowledge starts: nothing before two days ago.
+    assert (early.status, early.since_date, early.grew_at) == ("standing", ago(2), None)
+    assert early.history_from is not None and early.history_from.date() == ago(2)
+    # The repo's coverage is what says this is temporary.
+    waiting = findings.coverage("repo", dataclasses.replace(partly, pending=2))
+    assert waiting.current and not waiting.complete
+    assert "2 mainline commits still to measure" in waiting.provisional()
+    settled = findings.coverage("repo", whole)
+    assert settled.complete and settled.provisional() == ""
+
+
+def test_a_dependency_added_in_the_window_is_missing_until_its_history_is_measured() -> None:
+    # Why a repo whose history is still being measured is not a complete
+    # answer: a standing dependency is the architecture and is not listed,
+    # and with no older commit measured a new one reads as standing.
+    commits = [(ago(60), measured({})), (ago(10), measured({}, edges=(("Api", "Store"),)))]
+    partly, whole = _partly(commits, {1}), _partly(commits, {0, 1})
+
+    early = repo_findings(partly, 30, TODAY, {})
+    late = repo_findings(whole, 30, TODAY, {})
+
+    assert [(f.metric, f.target, f.status) for f in late] == [
+        ("component_edge", "Api -> Store", "new")
+    ]
+    assert early == []
+    board = findings.attention_board(
+        [("repo", dataclasses.replace(partly, pending=1), ())], 30, TODAY
+    )
+    assert [(c.repo, c.complete) for c in board.provisional] == [("repo", False)]
+    assert "a dependency added in the window may be missing" in board.provisional[0].provisional()
+    assert findings.attention_board([("repo", whole, ())], 30, TODAY).provisional == ()

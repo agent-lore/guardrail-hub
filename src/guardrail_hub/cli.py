@@ -81,7 +81,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "findings",
         help="findings at each tip, ranked, from hub measurements",
         epilog=f"Exit status {_INCOMPLETE} when any repo's findings are incomplete: not measured, "
-        + "behind its newest commit, or its policy cannot be applied (each is named on stderr).",
+        + "behind its newest commit, its policy cannot be applied, or its history still being "
+        + "measured (each is named on stderr). Until the history is measured a new finding can "
+        + "read as standing, and a dependency added in the window is not listed.",
     )
     found.add_argument("--config", type=Path, default=None, help="explicit config path")
     found.add_argument("--repo", default=None, help="limit to one registered repo")
@@ -233,14 +235,25 @@ def _cmd_findings(args: argparse.Namespace) -> int:
     if not config.measure.enabled:
         raise GuardrailHubError("findings need hub measurement ([measure] is disabled)")
     rows, covered = RepoStore(config).fleet_findings(args.repo, args.since, new_only=args.new)
-    incomplete = [c for c in covered if not c.complete]
     if args.json:
         sys.stdout.write(_findings_json(rows, covered))
     else:
         sys.stdout.write(_findings_text(rows))
-    for c in incomplete:
-        sys.stderr.write(f"guardrail-hub: {c.repo}: {c.describe()}\n")
-    return _INCOMPLETE if incomplete else 0
+    return _INCOMPLETE if _left_open(covered) else 0
+
+
+def _left_open(covered: list[Any]) -> bool:
+    """Say on stderr what each repo's answer leaves open; whether any does.
+
+    A repo that is not current, and one whose history is still being
+    measured: there a dependency added in the window is missing from the
+    list, so even the plain list must not read as clean.
+    """
+    notes = [(c.repo, c.describe() or c.provisional()) for c in covered]
+    for repo, note in notes:
+        if note:
+            sys.stderr.write(f"guardrail-hub: {repo}: {note}\n")
+    return any(note for _, note in notes)
 
 
 # What the JSON says of each repo. The fields are named, so one the hub adds
@@ -252,7 +265,10 @@ def _findings_json(rows: list[Any], covered: list[Any]) -> str:
     document = {
         "complete": all(c.complete for c in covered),
         "repos": [
-            {**{name: getattr(c, name) for name in _REPO_FIELDS}, "note": c.describe()}
+            {
+                **{name: getattr(c, name) for name in _REPO_FIELDS},
+                "note": c.describe() or c.provisional(),
+            }
             for c in covered
         ],
         "findings": [dataclasses.asdict(f) for f in rows],
