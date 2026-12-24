@@ -11,7 +11,7 @@ The one git subprocess seam (rev-parse, status, first-parent log, show, clone/fe
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
-| `guardrail_hub.gitio` | M | 0 | 25 |
+| `guardrail_hub.gitio` | M | 0 | 27 |
 
 ## Public API
 
@@ -37,6 +37,8 @@ The one git subprocess seam (rev-parse, status, first-parent log, show, clone/fe
 - def `export_tree` — Extract a commit's tree (or one subdirectory of it) into ``dest``.
 - def `resolve_commit` — Resolve a revision without allowing it to become a git option.
 - def `tree_blobs` — ``(path, blob id)`` for each file listed at ``sha`` under ``paths``.
+- def `tree_entries` — ``(path, mode, blob id, size)`` for each file listed at ``sha`` under ``path``.
+- def `blobs_bytes` — The raw content of several blobs by object id, read by one git process.
 - def `blob_bytes` — A blob's raw content by object id (as ``tree_blobs`` reports it).
 - def `blob_size` — A blob's size in bytes, known before any of it is read.
 - def `tree_files`

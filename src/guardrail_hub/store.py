@@ -28,12 +28,13 @@ from __future__ import annotations
 import datetime
 import logging
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from guardrail_hub import (
+    adrs,
     budget_ledger,
     checkouts,
     coupling,
@@ -144,6 +145,8 @@ class RepoStore:
         self._ledgers: dict[str, tuple[str, tuple[BudgetEvent, ...]]] = {}
         self._couplings: dict[str, tuple[str, tuple[CouplingPair, ...]]] = {}
         self._hotspots: dict[str, tuple[str, tuple[ModuleHotspot, ...]]] = {}
+        # Each repo's decision records at the last commit asked about.
+        self._records: dict[str, tuple[str, adrs.Library]] = {}
         self._findings: dict[str, tuple[str, findings.FindingHistory | None]] = {}
         self._unmeasured: dict[str, int] = {}  # commits to measure, where none is yet
         self._commits: dict[str, tuple[str, tuple[MainlineCommit, ...]]] = {}
@@ -592,6 +595,34 @@ class RepoStore:
         except RepoAccessError as exc:
             return coverage_notes.Published("invalid", error=str(exc))
         return coverage_notes.published(entry, at)
+
+    def decision_records(
+        self,
+        entry: RepoEntry,
+        measured: str,
+        tip: Mapping[str, Any],
+        module: str,
+        files: Sequence[str],
+    ) -> adrs.Records:
+        """The repo's decision records (``docs/adr/``) at ``measured`` that name
+        ``module``, written in ``files``.
+
+        Read from the commit, never the working tree. The records are a
+        function of the commit, so they are read once and kept until another
+        commit is asked about; naming a module among them is then in memory.
+        A repo that cannot be read gives ``unreadable`` with git's reason,
+        never an exception, and that answer is not kept.
+        """
+        with self._lock:
+            kept = self._records.get(entry.name)
+        if kept is None or kept[0] != measured:
+            try:
+                kept = (measured, adrs.read(entry, measured))
+            except RepoAccessError as exc:
+                return adrs.Records("unreadable", error=str(exc))
+            with self._lock:
+                self._records[entry.name] = kept
+        return adrs.select(kept[1], adrs.terms(tip, module, files))
 
     def fleet_findings(
         self, repo: str | None, days: int, *, new_only: bool = False
