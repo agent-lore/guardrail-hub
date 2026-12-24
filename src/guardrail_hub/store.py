@@ -531,7 +531,15 @@ class RepoStore:
         return sorted(rows, key=lambda f: -f.score)
 
     def findings_coverage(self, entry: RepoEntry) -> findings.Coverage:
-        return self._covered(entry, self.findings_history(entry))
+        return self.covered_history(entry)[1]
+
+    def covered_history(
+        self, entry: RepoEntry
+    ) -> tuple[findings.FindingHistory | None, findings.Coverage]:
+        """A repo's finding history with the coverage that describes it, from
+        one read: the count of a repo with nothing measured is only here."""
+        history = self.findings_history(entry)
+        return history, self._covered(entry, history)
 
     def _covered(
         self, entry: RepoEntry, history: findings.FindingHistory | None
