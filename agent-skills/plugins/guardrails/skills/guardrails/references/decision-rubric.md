@@ -11,7 +11,7 @@ A seam is real when you can point at it in the code. Look for:
 - **It passes the deletion test.** Imagine the extracted piece deleted again. If its code would simply move back into its one caller, nothing was separated. If the complexity would reappear in several callers, the piece is earning its keep.
 - **The interface gets smaller.** Callers and tests need to know less to use the code afterwards, not more. A piece is not worth extracting just because it could then be unit-tested: tests belong at the interface callers use, and the bugs are usually in how the pieces are called.
 - **Duplication.** The same block, or the same validation loop, appears in a sibling function. Extracting it once removes code instead of moving it.
-- **A hotspot.** High `hotspot.churn` with high complexity: the code is hard *and* changed often, so the cost is paid repeatedly. Cold code that is merely long costs nobody.
+- **A hotspot.** High `hotspot.churn` with high complexity: the code is hard *and* changed often, so the cost is paid repeatedly. Cold code that is merely long costs nobody. A high `hotspot.fixes.share` is stronger still: the changes were repairs, so the complexity has already cost something. A low one proves little where `hotspot.fixes.convention.partial` is true.
 - **Tests are hard to write through the interface.** If covering a branch needs ten lines of setup unrelated to that branch, the function is doing several jobs, or the interface is in the wrong place.
 - **A module with two audiences.** Some importers use one half, others use the other half (`module.imported_by_other_components`).
 

@@ -368,8 +368,8 @@ class HubTools:
         module's size, component and tier, which modules in other components
         import it, how scattered it already is (`module.shape`: functions
         with one caller, functions that only forward; context, never a
-        finding), how often it changes (`hotspot`) and what it changes
-        together with (`co_changes`); the repo's thresholds and gates; and
+        finding), how often it changes and how much of that was fixes
+        (`hotspot`), what it changes with (`co_changes`); the repo's thresholds and gates; and
         `test_coverage`: what the tests the repo's CI ran at `commit` execute
         (`tests` names them; they may not be all it has). Covered and total
         lines and branches for the file, and per target for each function,

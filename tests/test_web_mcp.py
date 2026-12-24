@@ -286,6 +286,16 @@ async def test_a_cluster_carries_the_evidence_for_its_decision(hub: Hub) -> None
         "max_parameters": 1,
         "imported_by_modules": 1,
     }
+    # How often it changes, and that nothing here says how much of that was fixes:
+    # no subject in this history names its kind, so "no fixes" is marked as unknown.
+    assert cluster["hotspot"]["commits"] == 2
+    mined = len(git(hub.repo, "log", "--first-parent", "--format=%h").split())
+    assert cluster["hotspot"]["fixes"] == {
+        "churn": 0.0,
+        "commits": 0,
+        "share": 0.0,
+        "convention": {"prefixed": 0, "commits": mined, "partial": True},
+    }
     assert cluster["policy"]["limits"]["function_complexity"] == 10
     assert cluster["source"] == {"path": CORE, "revision": hub.head}
     assert cluster["links"]["repo_page"] == URL + "repos/mini"
