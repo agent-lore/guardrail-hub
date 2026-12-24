@@ -7,8 +7,14 @@ analyzer); tests that need a not-yet-measured state build their own store.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import os
+import tempfile
 import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -25,7 +31,7 @@ from tests.conftest import (
     mini_architecture,
 )
 
-from guardrail_hub import findings, gitio, kit, measure, repo_scan, review
+from guardrail_hub import findings, gitio, kit, measure, repo_scan, review, web
 from guardrail_hub.cli import main
 from guardrail_hub.config import HubConfig, MeasureConfig, ServerConfig
 from guardrail_hub.history import series as history_series
@@ -409,6 +415,154 @@ def test_stopped_store_starts_no_measuring(tmp_path: Path) -> None:
     store.stop()
 
     assert store.backfill() == 0
+
+
+@dataclass(frozen=True)
+class SlowAnalyzer:
+    """An analyzer that never finishes: where it says it started, and where
+    the hub exports the commits it is given."""
+
+    started: Path
+    exports: Path
+
+    def running(self) -> bool:
+        """Whether the analyzer process is still there (False before it starts)."""
+        if not self.started.exists():
+            return False
+        try:
+            os.kill(int(self.started.read_text(encoding="utf-8")), 0)
+        except ProcessLookupError:
+            return False
+        return True
+
+
+def _slow_analyzer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SlowAnalyzer:
+    slow = SlowAnalyzer(started=tmp_path / "analyzer.pid", exports=tmp_path / "exports")
+    slow.exports.mkdir()
+    kit = tmp_path / "kit"
+    (kit / "scripts").mkdir(parents=True)
+    script = (
+        "import os, pathlib, time\n"
+        f"started = pathlib.Path({str(slow.started)!r})\n"
+        "written = started.with_suffix('.tmp')\n"
+        "written.write_text(str(os.getpid()))\n"
+        "os.replace(written, started)  # never there half written\n"
+        "time.sleep(600)\n"
+    )
+    (kit / "scripts" / "measure.py").write_text(script, encoding="utf-8")
+    monkeypatch.setattr(measure, "kit_root", lambda: kit)
+    monkeypatch.setattr(tempfile, "tempdir", str(slow.exports))
+    return slow
+
+
+@contextmanager
+def _pass_in_a_thread(store: RepoStore) -> Iterator[threading.Thread]:
+    """A measuring pass on a thread of its own, ended whatever the test does."""
+    worker = threading.Thread(target=store.backfill)
+    worker.start()
+    try:
+        yield worker
+    finally:
+        store.stop()
+        worker.join(timeout=10)
+
+
+def _stopped_within(store: RepoStore, seconds: float) -> bool:
+    deadline = time.monotonic() + seconds
+    while not store.stop():
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.02)
+    return True
+
+
+def test_a_stopped_pass_ends_its_analyzer_and_removes_its_export(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Two commits to measure: the newest never finishes, and the other waits.
+    repo, _ = make_measurable_repo(tmp_path)
+    store = RepoStore(_config(repo, tmp_path / "cache"))
+    slow = _slow_analyzer(tmp_path, monkeypatch)
+
+    with _pass_in_a_thread(store):
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and not slow.started.exists():
+            time.sleep(0.02)
+        was_running = slow.running()
+        asked = store.stop()
+        stopped = _stopped_within(store, 10)
+        left = (slow.running(), list(slow.exports.iterdir()))
+
+    assert was_running and asked is False  # asking does not wait for the pass
+    assert stopped
+    assert left == (False, [])
+    assert not list((tmp_path / "cache").rglob("*.json*"))  # nothing was measured
+
+
+def test_a_stopping_hub_waits_for_the_measuring_pass_before_it_is_done(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The web server ends the process as soon as the app's shutdown returns,
+    # so what is true at that moment is all that counts: read it there, before
+    # the event loop closes and joins its threads anyway.
+    repo, _ = make_measurable_repo(tmp_path)
+    config = _config(repo, tmp_path / "cache")
+    store = RepoStore(config)
+    slow = _slow_analyzer(tmp_path, monkeypatch)
+    app = create_app(config, lambda _: store)
+
+    async def stop_while_measuring() -> tuple[bool, bool, list[Path]]:
+        try:
+            async with asyncio.timeout(20):
+                async with app.router.lifespan_context(app):
+                    while not slow.started.exists():
+                        await asyncio.sleep(0.02)
+                    was_running = slow.running()
+                return was_running, slow.running(), list(slow.exports.iterdir())
+        finally:
+            store.stop()  # a test that fails inside the app must not leave a pass
+
+    was_running, still_running, left = asyncio.run(stop_while_measuring())
+
+    assert was_running
+    assert not still_running
+    assert left == []
+
+
+def test_a_stopping_hub_gives_up_on_a_pass_that_does_not_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    config = _config(repo, tmp_path / "cache")
+    store = RepoStore(config)
+    in_pass = threading.Event()
+    release = threading.Event()
+
+    def held(*args: object, **kwargs: object) -> int:
+        in_pass.set()
+        release.wait(timeout=10)
+        return 0
+
+    monkeypatch.setattr(store, "_backfill_repo", held)
+    monkeypatch.setattr(web, "STOP_GRACE_S", 0.2)
+    app = create_app(config, lambda _: store)
+
+    async def stop_with_a_pass_held() -> float:
+        try:
+            async with asyncio.timeout(20):
+                async with app.router.lifespan_context(app):
+                    while not in_pass.is_set():
+                        await asyncio.sleep(0.02)
+                    began = time.monotonic()
+                return time.monotonic() - began
+        finally:
+            release.set()
+
+    with caplog.at_level("WARNING", logger="guardrail_hub.web"):
+        took = asyncio.run(stop_with_a_pass_held())
+
+    assert 0.2 <= took < 5
+    assert "the measuring pass had not stopped" in caplog.text
 
 
 def test_head_parked_on_a_feature_branch_is_measured_too(tmp_path: Path) -> None:
