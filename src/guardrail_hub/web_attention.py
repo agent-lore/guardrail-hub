@@ -387,8 +387,7 @@ def measured_fleet(store: RepoStore, decided: Iterable[str]) -> dict[str, outcom
     wanted = outcomes.decided_in(decided)
     fleet = {}
     for entry in store.entries:
-        history = store.findings_history(entry)
-        cover = findings.coverage(entry.name, history)
+        history, cover = store.covered_history(entry)
         fleet[entry.name] = outcomes.measured(history, cover, today, wanted.get(entry.name, ()))
     return fleet
 
@@ -522,10 +521,7 @@ async def decisions_page(request: Request, repo: str = "") -> HTMLResponse:
     tally, lithos_error = await _tally(deps)
     kept = [o for o in (tally.outcomes if tally else ()) if not repo or o.repo == repo]
     shown = outcomes.Tally(tuple(kept))
-    covered = [
-        findings.coverage(e.name, await asyncio.to_thread(deps.store.findings_history, e))
-        for e in entries
-    ]
+    covered = [await asyncio.to_thread(deps.store.findings_coverage, e) for e in entries]
     return deps.templates.TemplateResponse(
         request,
         "decisions.html",
