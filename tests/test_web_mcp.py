@@ -6,6 +6,7 @@ Lithos is always a fake here: no test talks to a real Lithos.
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import json
 from dataclasses import dataclass, field
@@ -13,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from mcp.server.mcpserver.exceptions import ToolError
 from tests.conftest import (
@@ -39,7 +41,7 @@ from guardrail_hub.lithos_tasks import (
 from guardrail_hub.mcp_answers import LITHOS_RETRY_S, LithosReader
 from guardrail_hub.models import RepoEntry
 from guardrail_hub.store import RepoStore
-from guardrail_hub.web import create_app, serve
+from guardrail_hub.web import STOP_GRACE_S, create_app, serve
 from guardrail_hub.web_mcp import HubTools, hub_url
 
 # Eleven branches: complexity 12, accepted below by an exception at its limit.
@@ -1289,6 +1291,74 @@ def test_the_dashboard_still_serves_beside_the_endpoint(hub: Hub) -> None:
         assert client.get("/attention").status_code == 200
 
 
+async def _first_answer(app: FastAPI, method: str, params: dict[str, Any]) -> tuple[str, bytes]:
+    """The content type and first body chunk of the answer to one modern request.
+
+    Asked of the app directly, and given up on after that chunk: a test client
+    waits for the whole body, which a stream that opens never ends.
+    """
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
+    modern = {"mcp-protocol-version": "2026-07-28", "mcp-method": method, "host": "127.0.0.1:8600"}
+    headers = [(k.encode(), v.encode()) for k, v in {**HEADERS, **modern}.items()]
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/mcp",
+        "raw_path": b"/mcp",
+        "query_string": b"",
+        "root_path": "",
+        "headers": headers,
+        "client": ("127.0.0.1", 50000),
+        "server": ("127.0.0.1", 8600),
+    }
+    answered: asyncio.Future[tuple[str, bytes]] = asyncio.get_running_loop().create_future()
+    kind = ""
+    unread = [{"type": "http.request", "body": body, "more_body": False}]
+
+    async def receive() -> dict[str, Any]:
+        if unread:
+            return unread.pop()
+        return await asyncio.Future()  # the client stays connected
+
+    async def send(message: Any) -> None:
+        nonlocal kind
+        if message["type"] == "http.response.start":
+            kind = dict(message["headers"])[b"content-type"].decode()
+        elif not answered.done():
+            answered.set_result((kind, message.get("body", b"")))
+
+    async with app.router.lifespan_context(app):
+        request = asyncio.create_task(app(scope, receive, send))
+        try:
+            return await asyncio.wait_for(answered, timeout=5)
+        finally:
+            request.cancel()
+            await asyncio.gather(request, return_exceptions=True)
+
+
+def test_a_listen_stream_is_refused_so_no_request_outlives_its_answer(hub: Hub) -> None:
+    """An open `subscriptions/listen` stream is a request with no end, and the web
+    server waits for open requests before it stops. The hub never notifies."""
+    # Its own store: the app's shutdown stops the one it was built with.
+    app = create_app(hub.config, RepoStore, lambda config: hub.lithos)
+    listen = {
+        "notifications": {},
+        "_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientInfo": {"name": "test", "version": "0"},
+            "io.modelcontextprotocol/clientCapabilities": {},
+        },
+    }
+
+    kind, body = asyncio.run(_first_answer(app, "subscriptions/listen", listen))
+
+    assert kind.startswith("application/json"), kind  # one answer, not an event stream
+    assert json.loads(body)["error"]["message"] == "Method not found"
+
+
 def test_serve_builds_the_app_for_the_address_given_on_the_command_line(
     hub: Hub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1301,6 +1371,8 @@ def test_serve_builds_the_app_for_the_address_given_on_the_command_line(
     assert serve(host="0.0.0.0", port=8700) == 0
 
     assert (served["host"], served["port"]) == ("0.0.0.0", 8700)
+    # A request that never ends must not hold a stop until the service is killed.
+    assert served["timeout_graceful_shutdown"] == STOP_GRACE_S
     # Reached by a network name, on the overridden port: not refused as a foreign host.
     with TestClient(served["app"], base_url="http://hub.test:8700") as client:
         assert _rpc(client, "tools/list").status_code == 200

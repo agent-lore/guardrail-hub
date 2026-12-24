@@ -760,9 +760,15 @@ class HubTools:
 
 
 def build_server(tools: HubTools) -> MCPServer:
-    # log_level=None: the hub configures logging itself.
+    # log_level=None: the hub configures logging itself. subscriptions=False:
+    # the hub never notifies, and a client's open `subscriptions/listen` stream
+    # is a request the web server waits on before it will stop.
     server = MCPServer(
-        "guardrail-hub", instructions=INSTRUCTIONS, version=__version__, log_level=None
+        "guardrail-hub",
+        instructions=INSTRUCTIONS,
+        version=__version__,
+        log_level=None,
+        subscriptions=False,
     )
     for tool in tools.all():
         # Unstructured: one JSON text block, not the same answer twice.
