@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from tests.conftest import (
+    apply_core_kit,
     clone_of,
     commit_files,
     commit_snapshot,
@@ -200,6 +201,22 @@ def test_drift_panel(client: TestClient) -> None:
     assert response.status_code == 200
     assert "pending adoption" in response.text
     assert "fixture" in response.text
+
+
+def test_the_drift_panel_says_which_repo_has_kit_files_worded_differently(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path)
+    apply_core_kit(repo)
+    index = repo / "tests" / "guardrail" / "_index.py"
+    index.write_text(index.read_text(encoding="utf-8") + "\n# a remark added here\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "the kit, with one remark of the repo's own")
+    entry = RepoEntry(name="fixture", path=repo, family="test")
+    config = HubConfig(repos=(entry,), server=ServerConfig())
+
+    page = TestClient(create_app(config)).get("/drift").text
+
+    assert "1 of them match in logic and are written" in " ".join(page.split())
+    assert "guardrail-hub upgrade --repo fixture --dry-run" in page
 
 
 def test_health(client: TestClient) -> None:

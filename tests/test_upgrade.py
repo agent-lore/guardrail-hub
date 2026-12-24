@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -69,13 +70,18 @@ def behind(installed: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (installed / SHAPE).unlink()
     (installed / CONFIG).write_text(OLD_CONFIG, encoding="utf-8")
     commit(installed, "as an older kit left it")
-    # The history the hub ships, plus the state this fixture calls an earlier kit version.
+    _released(monkeypatch, installed.parent, INDEX, EARLIER)
+    return installed
+
+
+def _released(monkeypatch: pytest.MonkeyPatch, into: Path, path: str, content: str) -> None:
+    """The history the hub ships, plus ``content`` as a state an earlier kit version had."""
     known = json.loads(upgrade.HISTORY_FILE.read_text(encoding="utf-8"))
-    known[INDEX] = [*known[INDEX], upgrade.digest(INDEX, EARLIER)]
-    history = installed.parent / "kit_history.json"
+    for kind, of in upgrade.DIGESTS.items():
+        known[kind][path] = [*known[kind][path], of(path, content)]
+    history = into / "kit_history.json"
     history.write_text(json.dumps(known), encoding="utf-8")
     monkeypatch.setattr(upgrade, "HISTORY_FILE", history)
-    return installed
 
 
 def canonical(path: str) -> bytes:
@@ -135,16 +141,134 @@ def test_upgrading_replaces_adds_migrates_and_a_second_run_finds_nothing(behind:
     assert not again.writes and not again.blocked
 
 
-def test_a_reformatted_port_is_the_same_kit_and_is_left_alone(installed: Path) -> None:
-    source = (installed / INDEX).read_text(encoding="utf-8")
-    (installed / INDEX).write_text(
-        "# reflowed for an 88-column repo\n\n" + source, encoding="utf-8"
-    )
+def test_a_history_in_the_one_table_form_is_refused_not_read_as_empty(
+    behind: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A merge can bring the older file back: recording into it would drop every state."""
+    known = json.loads(upgrade.HISTORY_FILE.read_text(encoding="utf-8"))
+    history = tmp_path / "kit_history.json"
+    history.write_text(json.dumps(known["logic"]), encoding="utf-8")
+    monkeypatch.setattr(upgrade, "HISTORY_FILE", history)
+
+    with pytest.raises(KitError, match="does not hold the tables"):
+        upgrade.plan(behind)
+    with pytest.raises(KitError, match="does not hold the tables"):
+        upgrade.record()
+    assert json.loads(history.read_text(encoding="utf-8")) == known["logic"]
+
+
+def _current(repo: Path) -> None:
+    (repo / MARKER).write_text(kit_version() + "\n", encoding="utf-8")
+
+
+def _older_wording(path: str) -> str:
+    """The canonical file as an earlier kit version worded it: one docstring, one comment."""
+    current = canonical(path).decode("utf-8")
+    older = current.replace('"""', '"""As an earlier kit version put it. ', 1)
+    return older + "\n# a remark the kit has since dropped\n"
+
+
+def test_a_port_its_formatter_rewrapped_is_the_same_kit_and_is_left_alone(installed: Path) -> None:
+    _current(installed)
+    narrow = [sys.executable, "-m", "ruff", "format", "--isolated", "--line-length", "60"]
+    subprocess.run([*narrow, str(installed / INDEX)], check=True, capture_output=True)
+    assert (installed / INDEX).read_bytes() != canonical(INDEX)
     commit(installed, "reformat")
 
     planned = upgrade.plan(installed)
 
-    assert INDEX not in planned.replace and not planned.modified
+    assert not planned.writes and not planned.kept and not planned.blocked
+    assert upgrade.describe("fixture", planned, applied=False) == (
+        f"fixture: kit {kit_version()}, nothing to do\n"
+    )
+
+
+def test_a_file_worded_as_an_earlier_kit_version_worded_it_is_replaced(
+    installed: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A kit change to a docstring or a comment alone reaches a repo that has the file."""
+    older = _older_wording(INDEX)
+    assert upgrade.digest(INDEX, older) == upgrade.digest(INDEX, canonical(INDEX).decode("utf-8"))
+    _current(installed)
+    (installed / INDEX).write_text(older, encoding="utf-8")
+    commit(installed, "as the kit version before this one left it")
+    _released(monkeypatch, installed.parent, INDEX, older)
+
+    planned = upgrade.plan(installed)
+    report = upgrade.describe("fixture", planned, applied=False)
+
+    assert planned.refresh == (INDEX,) and planned.writes == (INDEX,)
+    assert not planned.replace and not planned.kept and not planned.blocked
+    assert report.startswith(f"fixture: would refresh kit {kit_version()} in ")
+    assert "comments, docstrings or literal splits are an earlier kit's" in report
+    upgrade.apply(planned)
+    assert (installed / INDEX).read_bytes() == canonical(INDEX)
+    commit(installed, "the refresh")
+    assert not upgrade.plan(installed).writes
+
+
+def test_a_file_reworded_in_the_repo_is_kept_and_named_until_asked_for(installed: Path) -> None:
+    """Its logic is the kit's, its wording is no kit version's: somebody wrote that here."""
+    reworded = _older_wording(INDEX)
+    _current(installed)
+    (installed / INDEX).write_text(reworded, encoding="utf-8")
+    commit(installed, "a note added in this repo")
+
+    planned = upgrade.plan(installed)
+    report = upgrade.describe("fixture", planned, applied=False)
+
+    assert planned.kept == (INDEX,)
+    assert not planned.writes and not planned.blocked and not planned.modified
+    assert report.startswith(f"fixture: kit {kit_version()}, nothing to do\n")
+    assert "KEPT, reworded in this repo" in report and "--refresh-text" in report
+    upgrade.apply(planned)
+    assert (installed / INDEX).read_text(encoding="utf-8") == reworded
+
+    asked = upgrade.plan(installed, refresh_text=True)
+
+    assert asked.overwrite == (INDEX,) and not asked.kept
+    assert "replace (--refresh-text: reworded in this repo)" in upgrade.describe(
+        "fixture", asked, applied=False
+    )
+    upgrade.apply(asked)
+    assert (installed / INDEX).read_bytes() == canonical(INDEX)
+
+
+def test_a_file_that_is_not_python_is_still_compared_as_text(
+    installed: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    guide, earlier = "docs/quality-guide.md", "# The guide, as an earlier kit shipped it\n"
+    (installed / guide).write_text(earlier, encoding="utf-8")
+    commit(installed, "an older guide")
+    _released(monkeypatch, installed.parent, guide, earlier)
+
+    assert upgrade.plan(installed).replace == (guide,)
+
+    (installed / guide).write_text(earlier + "\nA paragraph added here.\n", encoding="utf-8")
+    commit(installed, "the guide edited in this repo")
+
+    planned = upgrade.plan(installed)
+
+    assert planned.modified == (guide,) and not planned.kept
+
+
+def test_recording_the_kit_keeps_both_digests_of_every_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A kit change to a comment alone is a state to record, or no repo on it is refreshed."""
+    known = json.loads(upgrade.HISTORY_FILE.read_text(encoding="utf-8"))
+    wording = upgrade.text_digest(INDEX, canonical(INDEX).decode("utf-8"))
+    known["text"][INDEX] = [found for found in known["text"][INDEX] if found != wording]
+    history = tmp_path / "kit_history.json"
+    history.write_text(json.dumps(known), encoding="utf-8")
+    monkeypatch.setattr(upgrade, "HISTORY_FILE", history)
+
+    assert upgrade.unrecorded() == [INDEX]
+    assert upgrade.record() == [INDEX]
+
+    recorded = json.loads(history.read_text(encoding="utf-8"))
+    assert set(recorded) == {"logic", "text"} and wording in recorded["text"][INDEX]
+    assert upgrade.unrecorded() == []
 
 
 # --- what it refuses ---------------------------------------------------------- #
@@ -344,6 +468,24 @@ def test_the_command_writes_only_without_dry_run_and_exits_1_when_refused(
     assert "REFUSED, edited in this repo" in capsys.readouterr().out
     assert main(["upgrade", "--config", str(config), "--repo", "missing"]) == 1
     assert "'missing' is not in the registry" in capsys.readouterr().err
+
+
+def test_the_command_replaces_a_reworded_file_only_with_refresh_text(
+    installed: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = _registry(tmp_path, installed)
+    reworded = _older_wording(INDEX)
+    _current(installed)
+    (installed / INDEX).write_text(reworded, encoding="utf-8")
+    commit(installed, "a note added in this repo")
+
+    assert main(["upgrade", "--config", str(config), "--repo", "fixture"]) == 0
+    assert "KEPT, reworded in this repo" in capsys.readouterr().out
+    assert (installed / INDEX).read_text(encoding="utf-8") == reworded
+
+    assert main(["upgrade", "--config", str(config), "--repo", "fixture", "--refresh-text"]) == 0
+    assert f"fixture: refreshed kit {kit_version()}" in capsys.readouterr().out
+    assert (installed / INDEX).read_bytes() == canonical(INDEX)
 
 
 NOT_TOML = "broken: docs/architecture.toml is not valid TOML"
@@ -591,19 +733,19 @@ def test_every_kit_file_of_every_mainline_release_is_in_the_history() -> None:
             if row in seen or relative not in installed_files:
                 continue
             seen.add(row)
-            try:
-                found = upgrade.digest(
-                    relative, _hub_git("cat-file", "blob", meta.split()[2]) or ""
-                )
-            except SyntaxError:
-                continue  # a file that never parsed cannot be an installed kit file
-            if found not in known.get(relative, ()):
-                missing.append(f"{sha[:7]} {relative} {found}")
+            content = _hub_git("cat-file", "blob", meta.split()[2]) or ""
+            for kind, of in upgrade.DIGESTS.items():
+                try:
+                    found = of(relative, content)
+                except SyntaxError:
+                    continue  # a file that never parsed cannot be an installed kit file
+                if found not in known[kind].get(relative, ()):
+                    missing.append(f"{sha[:7]} {kind} {relative} {found}")
 
     assert releases, "the mainline has no kit history"
     assert not missing, (
-        "kit_history.json lacks states the mainline released (add each digest under its "
-        + f"path; a merge may have dropped them): {missing}"
+        "kit_history.json lacks states the mainline released (add each digest to its "
+        + f"table, under its path; a merge may have dropped them): {missing}"
     )
 
 

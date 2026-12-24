@@ -69,6 +69,25 @@ def test_a_clean_repo_exits_zero(config: Path, capsys: pytest.CaptureFixture[str
     assert capsys.readouterr().out == f"clean: kit 1.0.0 (canonical {kit_version()}) — clean\n"
 
 
+def test_a_file_with_the_kit_s_logic_and_other_wording_is_counted_and_is_not_drift(
+    config: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    index = config.parent / "clean" / "repo" / GUARDRAIL / "_index.py"
+    index.write_text(index.read_text() + "\n# a remark added in this repo\n")
+
+    assert _drift(config, "--repo", "clean") == 0
+    assert capsys.readouterr().out == (
+        f"clean: kit 1.0.0 (canonical {kit_version()}) — clean\n"
+        + "  1 file(s) the same in logic are written differently (comments, docstrings or "
+        + "literal splits). Not drift: `guardrail-hub upgrade --repo clean --dry-run` says "
+        + "which it would replace\n"
+    )
+    assert _drift(config, "--repo", "clean", "--format", "json") == 0
+    files = {f["path"]: f for f in json.loads(capsys.readouterr().out)[0]["files"]}
+    assert files[f"{GUARDRAIL}/_index.py"]["text_differs"] is True
+    assert files[f"{GUARDRAIL}/_common.py"]["text_differs"] is False
+
+
 def test_a_repo_local_addition_is_listed_but_is_not_drift(
     config: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -112,6 +131,7 @@ def test_json_carries_every_file_of_every_selected_repo(
         "role": "core",
         "status": "differs",
         "detail": DIFFERS,
+        "text_differs": False,
     }
     assert files[f"{GUARDRAIL}/_common.py"]["status"] == "missing"
     assert files[f"{GUARDRAIL}/conftest.py"]["status"] == "same"  # unlike text, "same" is listed
