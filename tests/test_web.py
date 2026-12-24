@@ -291,6 +291,34 @@ def test_repo_page_shows_hotspots_and_coupling_panels(tmp_path: Path) -> None:
     assert "Hotspots" in page
     assert "fixture.core" in page and "fixture.web" in page
     assert "components/Web.md" in page  # component drill-down links
+    # No subject here names its kind, so the fix columns say they undercount.
+    assert "0 of the 4 commits read say what kind of change they are" in page
+    assert "the fix figures are partial" in page and "Fix commits (partial)" in page
+
+
+def test_repo_page_shows_how_much_of_a_module_s_churn_was_fixes(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path)
+    subjects = ["fix: <b>one</b>", "fix(core): two", "feat: three", "chore: four"]
+    for i, subject in enumerate(subjects):
+        commit_files(repo, {"src/fixture/core.py": f"a = {i}\n"}, message=subject)
+    config = HubConfig(
+        repos=(RepoEntry(name="fixture", path=repo, family="test"),), server=ServerConfig()
+    )
+    page = TestClient(create_app(config)).get("/repos/fixture").text
+
+    hotspots = page[page.index("<h2>Hotspots") :].split("</section>")[0]
+    assert "4 of the 5 commits read say what kind of change they are" in hotspots
+    assert "partial" not in hotspots
+    row = hotspots[hotspots.index("<code>fixture.core</code>") :].split("</tr>")[0]
+    # churn 7.0 over 4 commits, of which fixes: 3.0 over 2 (50%)
+    assert [c.split("<")[0].strip() for c in row.split('<td class="num">')[1:5]] == [
+        "7.0",
+        "4",
+        "3.0",
+        "2",
+    ]
+    assert "(50%)" in row
+    assert "<b>one</b>" not in page  # a subject is counted, never shown
 
 
 def test_ledger_page_renders(client: TestClient) -> None:

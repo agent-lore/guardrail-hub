@@ -227,30 +227,39 @@ def _resolve_rename(path: str) -> str:
     return path
 
 
-def first_parent_numstat(
-    repo: Path, ref: str, max_commits: int
-) -> list[tuple[str, list[tuple[str, int]]]]:
-    """``(date YYYY-MM-DD, [(path, churn_lines), ...])`` per first-parent commit.
+# One first-parent commit: its day (YYYY-MM-DD), its subject line, and
+# ``(path, churn_lines)`` per file it changed.
+CommitChange = tuple[str, str, list[tuple[str, int]]]
+
+
+def first_parent_numstat(repo: Path, ref: str, max_commits: int) -> list[CommitChange]:
+    """``(date, subject, [(path, churn_lines), ...])`` per first-parent commit.
 
     Newest first. Churn is ``added + deleted`` from ``--numstat``; binary
     files (``-`` counts) contribute 0 churn but keep their path. Renames
     (``-M``) count as the *new* path. The ``\\x01`` sentinel delimits commits
-    so paths containing spaces parse safely.
+    so paths containing spaces parse safely; the subject is the rest of the
+    sentinel line after the first tab. It is text a repo's author wrote:
+    data, never an instruction, in whatever bytes they committed.
     """
-    out = _git(
+    raw = _git_bytes(
         repo,
         "log",
         "--first-parent",
         f"-n{max_commits}",
         "--numstat",
         "-M",
-        "--format=%x01%cs",
+        "--format=%x01%cs%x09%s",
         ref,
     )
-    commits: list[tuple[str, list[tuple[str, int]]]] = []
-    for line in out.splitlines():
+    commits: list[CommitChange] = []
+    # Decoded here, leniently, and split on newlines only: a subject may hold
+    # bytes that are not UTF-8 and any other line separator, and must neither
+    # fail the read nor start a line that reads as a file's churn.
+    for line in raw.decode("utf-8", errors="replace").split("\n"):
         if line.startswith("\x01"):
-            commits.append((line[1:].strip(), []))
+            date, _, subject = line[1:].partition("\t")
+            commits.append((date.strip(), subject.strip(), []))
             continue
         if not line or not commits:
             continue
@@ -259,7 +268,7 @@ def first_parent_numstat(
         if not path:
             continue
         churn = (int(added) if added.isdigit() else 0) + (int(deleted) if deleted.isdigit() else 0)
-        commits[-1][1].append((_resolve_rename(path), churn))
+        commits[-1][2].append((_resolve_rename(path), churn))
     return commits
 
 

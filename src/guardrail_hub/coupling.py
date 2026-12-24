@@ -34,7 +34,7 @@ def mine_coupling(entry: RepoEntry, ref: str) -> tuple[CouplingPair, ...]:
     if arch is None:
         return ()
     commits = gitio.first_parent_numstat(entry.path, ref, MAX_COMMITS)
-    dates = [datetime.date.fromisoformat(date) for date, _ in commits]
+    dates = [datetime.date.fromisoformat(date) for date, _, _ in commits]
     if not dates:
         return ()
     newest = max(dates)
@@ -42,7 +42,7 @@ def mine_coupling(entry: RepoEntry, ref: str) -> tuple[CouplingPair, ...]:
     changes: Counter[str] = Counter()
     pair_counts: Counter[tuple[str, str]] = Counter()
     pair_weights: dict[tuple[str, str], float] = {}
-    for date, (_, files) in zip(dates, commits, strict=True):
+    for date, (_, _, files) in zip(dates, commits, strict=True):
         modules = {m for path, _ in files if (m := arch.module_of(path)) is not None}
         if not modules or len(modules) > MAX_COMMIT_MODULES:
             continue
