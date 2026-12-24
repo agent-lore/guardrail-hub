@@ -25,7 +25,7 @@ from pathlib import Path
 import pytest
 
 from guardrail_hub.kit import kit_root
-from guardrail_hub.upgrade import digest
+from guardrail_hub.upgrade import digest, text_digest
 
 NARROWEST = 88
 # Ruff settings a repo may sort the kit with: a target that knows ``tomllib``,
@@ -95,6 +95,13 @@ def test_a_repo_s_formatter_and_import_sorter_leave_every_file_one_the_upgrade_r
         != digest(str(path), (kit_root() / path).read_text(encoding="utf-8"))
     ]
     assert not moved, f"the next upgrade would refuse these as edited in the repo: {moved}"
+    reworded = [
+        str(path)
+        for path in (source.relative_to(kit_root()) for source in _kit_sources())
+        if text_digest(str(path), (tmp_path / path).read_text(encoding="utf-8"))
+        != text_digest(str(path), (kit_root() / path).read_text(encoding="utf-8"))
+    ]
+    assert not reworded, f"every upgrade would name these as reworded in the repo: {reworded}"
 
 
 def test_the_kit_never_joins_string_literals_without_an_operator() -> None:

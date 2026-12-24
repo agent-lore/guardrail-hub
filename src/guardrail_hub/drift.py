@@ -5,11 +5,19 @@ comments (pyright-ignore annotations), and docstrings (genericized per repo)
 all vanish — what remains is real logic drift. Adapter files are only expected
 where the repo's ``docs/architecture.toml`` enables the adapter, and files the
 repo added on top of the kit report as informational ``extra``.
+
+A file the same in logic can still be written differently: an older kit's
+comments, a docstring reworded in the repo. ``written_dump`` is the second
+fingerprint that sees that, and a report says which files it is true of
+without calling them drift.
 """
 
 from __future__ import annotations
 
 import ast
+import inspect
+import io
+import tokenize
 import tomllib
 from collections.abc import Mapping
 from pathlib import Path
@@ -26,23 +34,31 @@ UNREADABLE = "unreadable"
 _KNOWN_COMPANIONS = {"KIT_VERSION", "__init__.py"}
 
 
+_Documented = ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
+
+
+def _docstrings(tree: ast.Module) -> list[tuple[_Documented, ast.Constant]]:
+    """Each docstring of the module, its classes and its functions, with the node it opens."""
+    owners: list[_Documented] = [tree]
+    owners += [node for node in ast.walk(tree) if isinstance(node, _Documented) and node != tree]
+    found = []
+    for owner in owners:
+        first = owner.body[0] if owner.body else None
+        if (
+            isinstance(first, ast.Expr)
+            and isinstance(first.value, ast.Constant)
+            and isinstance(first.value.value, str)
+        ):
+            found.append((owner, first.value))
+    return found
+
+
 def _strip_docstrings(tree: ast.Module) -> None:
     """Remove docstring statements from the module and every class/function."""
-    nodes: list[ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef] = [tree]
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
-            nodes.append(node)
-    for node in nodes:
-        body = node.body
-        if (
-            body
-            and isinstance(body[0], ast.Expr)
-            and isinstance(body[0].value, ast.Constant)
-            and isinstance(body[0].value.value, str)
-        ):
-            del body[0]
-            if not body:
-                body.append(ast.Pass())
+    for owner, _ in _docstrings(tree):
+        del owner.body[0]
+        if not owner.body:
+            owner.body.append(ast.Pass())
 
 
 def _string_parts(node: ast.expr) -> list[ast.expr] | None:
@@ -95,6 +111,36 @@ def normalized_ast_dump(source: str) -> str:
     _strip_docstrings(tree)
     tree = _FoldStringConcat().visit(tree)
     return ast.dump(tree, include_attributes=False)
+
+
+def _comments(source: str) -> list[str]:
+    """Every comment in order, without its ``#`` and with runs of blanks as one space."""
+    try:
+        tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
+    except tokenize.TokenError as exc:
+        raise SyntaxError(str(exc)) from exc
+    return [
+        " ".join(token.string.lstrip("#").split())
+        for token in tokens
+        if token.type == tokenize.COMMENT
+    ]
+
+
+def written_dump(source: str) -> str:
+    """Fingerprint of how Python source is written, which only its layout cannot move.
+
+    It keeps what ``normalized_ast_dump`` drops: every comment, every docstring
+    and where a literal is split with ``+``. It holds no line break, indent,
+    quote style, parenthesis or trailing comma, and a docstring counts without
+    its indentation. So a file a formatter rewrapped at another width has the
+    dump of the file it was given, and a file with one word of a comment
+    changed does not.
+    """
+    tree = ast.parse(source)
+    for _, docstring in _docstrings(tree):
+        cleaned = inspect.cleandoc(str(docstring.value)).splitlines()
+        docstring.value = "\n".join(line.rstrip() for line in cleaned)
+    return "\n".join([ast.dump(tree, include_attributes=False), *_comments(source)])
 
 
 def _table(architecture: Mapping[str, Any], name: str) -> Mapping[str, Any]:
@@ -152,13 +198,26 @@ def _compare_python(kit_file: KitFile, found: Path) -> FileDrift:
     except (SyntaxError, OSError) as exc:
         return FileDrift(path=kit_file.path, role=kit_file.role, status="error", detail=str(exc))
     if canonical == actual:
-        return FileDrift(path=kit_file.path, role=kit_file.role, status="same")
+        return FileDrift(
+            path=kit_file.path,
+            role=kit_file.role,
+            status="same",
+            text_differs=_written_differently(kit_file, found),
+        )
     return FileDrift(
         path=kit_file.path,
         role=kit_file.role,
         status="differs",
         detail="logic differs from canonical (formatting/docstrings already ignored)",
     )
+
+
+def _written_differently(kit_file: KitFile, found: Path) -> bool:
+    """Whether a copy the same in logic has other comments, docstrings or literal splits."""
+    try:
+        return written_dump(found.read_text(encoding="utf-8")) != written_dump(kit_file.source())
+    except (SyntaxError, OSError):
+        return False
 
 
 def _extras(repo: Path, manifest: tuple[KitFile, ...]) -> list[FileDrift]:
