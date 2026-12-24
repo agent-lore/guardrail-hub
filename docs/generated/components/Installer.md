@@ -12,7 +12,7 @@ guardrail-hub apply and upgrade: writes the kit into a repo that has none, and b
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
 | `guardrail_hub.installer` | M | 0 | 2 |
-| `guardrail_hub.upgrade` | M | 2 | 7 |
+| `guardrail_hub.upgrade` | M | 2 | 8 |
 
 ## Public API
 
@@ -22,6 +22,7 @@ guardrail-hub apply and upgrade: writes the kit into a repo that has none, and b
 
 ### `guardrail_hub.upgrade`
 - def `digest` — What identifies a kit file's content: its logic for Python, its bytes otherwise.
+- def `text_digest` — What identifies how a kit file is written, whatever a formatter did to its layout.
 - def `unrecorded` — Kit files whose current content is missing from the history (a kit change not recorded).
 - def `record` — Add the canonical kit's current state to the history; returns the paths added.
 - class `Migrated` — ``architecture.toml`` after the migrations: what changed, and what was left to a person.
