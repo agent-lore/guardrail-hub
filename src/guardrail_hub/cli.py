@@ -39,8 +39,9 @@ def _build_parser() -> argparse.ArgumentParser:
     upgrade = sub.add_parser(
         "upgrade",
         help="bring a registered repo's installed kit up to the canonical one (working copy only)",
-        epilog="Replaces kit files that are on an earlier kit version, adds new ones and deletes "
-        + "config keys the kit removed. Refuses a kit file edited in the repo and a working copy "
+        epilog="Replaces kit files that are on an earlier kit version, in logic or only in "
+        + "their comments and docstrings, adds new ones and deletes config keys the kit "
+        + "removed. Refuses a kit file whose logic was edited in the repo and a working copy "
         + "with uncommitted changes in the files it writes. Never commits, pushes or runs "
         + "anything. Exit status 1 when any repo was refused.",
     )
@@ -50,6 +51,12 @@ def _build_parser() -> argparse.ArgumentParser:
     which.add_argument("--all", action="store_true", help="every registered repo")
     upgrade.add_argument(
         "--dry-run", action="store_true", help="say what would change and write nothing"
+    )
+    upgrade.add_argument(
+        "--refresh-text",
+        action="store_true",
+        help="also replace a kit file whose logic is current but whose comments, docstrings "
+        + "or literal splits were changed in the repo (kept and named without this)",
     )
 
     drift = sub.add_parser("drift", help="kit drift report across the registered repos")
@@ -126,7 +133,13 @@ def _drift_json(reports: list[Any]) -> str:
             "kit_version": r.kit_version,
             "installed_version": r.installed_version,
             "files": [
-                {"path": f.path, "role": f.role, "status": f.status, "detail": f.detail}
+                {
+                    "path": f.path,
+                    "role": f.role,
+                    "status": f.status,
+                    "detail": f.detail,
+                    "text_differs": f.text_differs,
+                }
                 for f in r.files
             ],
         }
@@ -148,15 +161,22 @@ def _drift_text(reports: list[Any]) -> str:
         for f in noteworthy:
             detail = f" — {f.detail}" if f.detail else ""
             lines.append(f"  {f.status:<8} {f.path} [{f.role}]{detail}\n")
+        if report.written_differently:
+            lines.append(
+                f"  {len(report.written_differently)} file(s) the same in logic are written "
+                + "differently (comments, docstrings or literal splits). Not drift: "
+                + f"`guardrail-hub upgrade --repo {report.repo} --dry-run` says which it "
+                + "would replace\n"
+            )
     return "".join(lines)
 
 
-def _upgrade_one(name: str, root: Path, dry_run: bool) -> bool:
+def _upgrade_one(name: str, root: Path, dry_run: bool, refresh_text: bool) -> bool:
     """Plan one repo's upgrade, write it unless refused or a dry run; whether it was refused."""
     from guardrail_hub import upgrade
 
     try:
-        planned = upgrade.plan(root)
+        planned = upgrade.plan(root, refresh_text=refresh_text)
         write = not dry_run and not planned.blocked
         if write:
             upgrade.apply(planned)
@@ -174,7 +194,9 @@ def _cmd_upgrade(args: argparse.Namespace) -> int:
     entries = [e for e in config.repos if args.all or e.name == args.repo]
     if not entries:
         raise GuardrailHubError(f"repo {args.repo!r} is not in the registry")
-    refused = [_upgrade_one(entry.name, entry.root, args.dry_run) for entry in entries]
+    refused = [
+        _upgrade_one(entry.name, entry.root, args.dry_run, args.refresh_text) for entry in entries
+    ]
     return 1 if any(refused) else 0
 
 

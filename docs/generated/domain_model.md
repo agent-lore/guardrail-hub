@@ -263,6 +263,7 @@ classDiagram
     +role str
     +status DriftStatus
     +detail str
+    +text_differs bool
   }
   class FixChurn {
     +churn float
