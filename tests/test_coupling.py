@@ -65,11 +65,25 @@ def test_first_parent_numstat_lists_paths_newest_first(fixture_repo: Path) -> No
 
     commits = gitio.first_parent_numstat(fixture_repo, "HEAD", 10)
 
-    date, files = commits[0]
+    date, subject, files = commits[0]
     assert len(date) == 10  # YYYY-MM-DD
+    assert subject == "two"
     assert [p for p, _ in files] == ["src/fixture/core.py", "src/fixture/web.py"]
     assert files[0][1] == 2  # a = 1 -> a = 2: one added + one deleted
-    assert [p for p, _ in commits[1][1]] == ["src/fixture/core.py"]
+    assert [p for p, _ in commits[1][2]] == ["src/fixture/core.py"]
+
+
+def test_first_parent_numstat_gives_each_commit_s_subject_as_written(fixture_repo: Path) -> None:
+    # Separators a text read would cut at, each followed by what a file's churn looks like.
+    forged = "9\t9\tsrc/fixture/web.py"
+    subject = f"fix(core): a tab\there, a \x01, and\u2028{forged}\r{forged}"
+    commit_files(fixture_repo, {"src/fixture/core.py": "a = 1\n"}, message=subject + "\n\nbody")
+    commit_files(fixture_repo, {"README.md": "no source\n"}, message="docs only")
+
+    commits = gitio.first_parent_numstat(fixture_repo, "HEAD", 2)
+
+    assert [told for _, told, _ in commits] == ["docs only", subject]
+    assert [p for p, _ in commits[1][2]] == ["src/fixture/core.py"]
 
 
 def test_first_parent_numstat_renames_count_as_new_path(fixture_repo: Path) -> None:
@@ -81,8 +95,8 @@ def test_first_parent_numstat_renames_count_as_new_path(fixture_repo: Path) -> N
 
     commits = gitio.first_parent_numstat(fixture_repo, "HEAD", 10)
 
-    assert [p for p, _ in commits[0][1]] == ["elsewhere.py"]  # bare "old => new" form
-    assert [p for p, _ in commits[1][1]] == ["src/fixture/new.py"]  # braced "{old => new}" form
+    assert [p for p, _ in commits[0][2]] == ["elsewhere.py"]  # bare "old => new" form
+    assert [p for p, _ in commits[1][2]] == ["src/fixture/new.py"]  # braced "{old => new}" form
 
 
 def test_first_parent_numstat_respects_commit_cap(fixture_repo: Path) -> None:
@@ -90,6 +104,21 @@ def test_first_parent_numstat_respects_commit_cap(fixture_repo: Path) -> None:
         commit_files(fixture_repo, {"src/fixture/core.py": f"a = {i}\n"}, message=f"c{i}")
 
     assert len(gitio.first_parent_numstat(fixture_repo, "HEAD", 2)) == 2
+
+
+def test_first_parent_numstat_reads_a_subject_that_is_not_utf8(fixture_repo: Path) -> None:
+    (fixture_repo / "src" / "fixture").mkdir(parents=True)
+    (fixture_repo / "src" / "fixture" / "core.py").write_text("a = 1\n", encoding="utf-8")
+    message = fixture_repo.parent / "message"
+    message.write_bytes(b"fix: caf\xe9 closes\n")
+    git(fixture_repo, "add", "-A")
+    # An encoding git cannot convert from: the log then gives the bytes as committed.
+    git(fixture_repo, "-c", "i18n.commitEncoding=x-nothing", "commit", "-q", "-F", str(message))
+
+    ((_, subject, files), *_) = gitio.first_parent_numstat(fixture_repo, "HEAD", 10)
+
+    assert subject == "fix: caf\ufffd closes"
+    assert files == [("src/fixture/core.py", 1)]
 
 
 # --- coupling.mine_coupling ---------------------------------------------------- #
