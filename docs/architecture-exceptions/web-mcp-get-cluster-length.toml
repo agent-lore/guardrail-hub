@@ -1,0 +1,5 @@
+metric = "function_length"
+target = "guardrail_hub.web_mcp.HubTools.get_cluster"
+limit = 94
+reason = "About half of the function is its docstring, and that docstring is the tool description an agent reads before it decides anything about a file: it names every field of the answer and what each state means, so it has to sit on the method the endpoint registers. The body under it is one lookup and one flat dict, a key per kind of evidence, with every value shaped in mcp_answers or read by a helper. Moving the dict into a builder would leave a function with one caller and the same keys; cutting the description would save lines by telling the agent less. It passed 75 lines when the answer gained `decision_records`. The headroom is for describing a further field, not for logic."
+review = "Lithos task c6117af2 (decision records in get_cluster). Revisit when the body starts shaping a value itself instead of calling mcp_answers or a helper, when the answer is split into more than one tool, or when the length passes 94."

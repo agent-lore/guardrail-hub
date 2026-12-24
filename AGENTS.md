@@ -219,6 +219,21 @@ figures are marked partial, so a low count is not read as "no fixes". It is
 evidence for a decision and never part of a hotspot's or a finding's score: a
 rank that followed a commit-message habit would be easy to mistrust.
 
+**Decision records**: a repo can also record a decision as an architecture
+decision record under `docs/adr/` (where the kit's component pages look too).
+`get_cluster` lists the ones that name the cluster's file
+(`decision_records`), read at the measured commit (once per commit: the store
+keeps them until another commit is asked about): by its path, its dotted
+module name, its file name, a class it defines or its own compound name, each
+only where it means this module and no other. Plain words are not matched (a
+module called `store`, a component called `Search`): they name half the prose.
+A match says a record names the file, never that it rules on it, so the
+matching lines come with it. `absent` means the repo keeps none there, which
+is not `none` (it keeps some, and none names the file). The text is the
+repo's: bounded, and data. Nothing here creates a finding or settles one: a
+record is something to read before deciding, and reopening it is a decision
+of its own.
+
 ## Layout
 
 Strict src layout, flat modules in three layers (import-linter enforced):
@@ -239,7 +254,9 @@ Strict src layout, flat modules in three layers (import-linter enforced):
   `outcomes` (what the completed finding tasks decided, counted per metric
   and repo, and what became of each decision),
   `coverage_notes` (test coverage a repo's CI published as git notes, joined
-  to the measured commit), `lithos_tasks` (the ONE Lithos seam)
+  to the measured commit), `adrs` (the architecture decision records under
+  `docs/adr/` that name a file, read at the measured commit),
+  `lithos_tasks` (the ONE Lithos seam)
 - **Entrypoints**: `web` (FastAPI app factory), `web_attention` (the Attention
   route group, registered by `create_app`), `web_mcp` (the MCP tools and their
   endpoint, registered by `create_app`), `mcp_answers` (the pure shaping of
