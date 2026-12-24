@@ -400,9 +400,19 @@ class RepoStore:
         landed(measure.measure(cache, entry, head, should_stop=self._stopping.is_set))
         return 1
 
-    def stop(self) -> None:
-        """Ask a running backfill to finish its current commit and return."""
+    def stop(self) -> bool:
+        """Ask a running backfill to abandon its commit and return; says
+        whether none is running now.
+
+        The pass ends its analyzer and removes the tree it exported on the way
+        out, which a process that exits before it leaves behind: ask again
+        until this is true. Never waits, so it is safe on an event loop.
+        """
         self._stopping.set()
+        if not self._backfill_lock.acquire(blocking=False):
+            return False
+        self._backfill_lock.release()
+        return True
 
     def ledger(self, entry: RepoEntry) -> tuple[BudgetEvent, ...]:
         """Budget-change events from the default branch, cached by tip sha."""

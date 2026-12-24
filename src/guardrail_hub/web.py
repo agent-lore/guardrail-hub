@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import logging
+import time
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -33,6 +35,8 @@ from guardrail_hub.lithos_tasks import LithosTasks, McpLithosTasks
 from guardrail_hub.logging_setup import configure_logging
 from guardrail_hub.models import BudgetEvent, DriftReport, RepoEntry, RepoSnapshot
 from guardrail_hub.store import RepoStore, StoreFactory
+
+logger = logging.getLogger(__name__)
 
 PACKAGE_ROOT = Path(__file__).resolve().parent
 TEMPLATE_DIR = PACKAGE_ROOT / "templates"
@@ -147,10 +151,28 @@ def _measure_in_background(app: FastAPI, store: RepoStore, name: str | None = No
 
 LithosFactory = Callable[[LithosConfig], LithosTasks]
 
-# How long a stop waits for requests still being answered. The web server runs
-# the app's own shutdown (which ends the measuring pass) only after them, and
-# with no limit one request that never ends holds the process until it is killed.
+# How long a stop waits for requests still being answered, and then as long
+# again for the measuring pass. The web server runs the app's own shutdown
+# (which ends the pass) only after the requests, and with no limit one request
+# that never ends holds the process until it is killed.
 STOP_GRACE_S = 5
+_STOP_POLL_S = 0.05
+
+
+async def _stop_measuring(store: RepoStore) -> None:
+    """Tell the measuring pass to stop, and wait (so long, no longer) until it has.
+
+    The process ends as soon as the app's shutdown returns, and a pass it cuts
+    off leaves its analyzer running and the tree it exported on disk. The stop
+    is asked for here, on the event loop, and not on a worker thread: the
+    thread pool may be full of the very work that is being stopped.
+    """
+    deadline = time.monotonic() + STOP_GRACE_S
+    while not store.stop():
+        if time.monotonic() > deadline:
+            logger.warning("the measuring pass had not stopped after %s s", STOP_GRACE_S)
+            return
+        await asyncio.sleep(_STOP_POLL_S)
 
 
 def create_app(
@@ -175,7 +197,7 @@ def create_app(
             app.state.measure_tasks.add(asyncio.create_task(_measure_after(fetches, store)))
         async with web_mcp.running(app):
             yield
-        store.stop()  # a running measuring pass finishes its commit and returns
+        await _stop_measuring(store)
 
     app = FastAPI(title="Guardrail Hub", lifespan=_lifespan)
     app.state.measure_tasks = set()  # background measuring passes, kept alive here
