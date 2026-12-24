@@ -160,17 +160,18 @@ _STOP_POLL_S = 0.05
 
 
 async def _stop_measuring(store: RepoStore) -> None:
-    """Tell the measuring pass to stop, and wait (so long, no longer) until it has.
+    """Tell every running measurement to stop (the pass, and one a request
+    asked for), and wait (so long, no longer) until they have.
 
-    The process ends as soon as the app's shutdown returns, and a pass it cuts
-    off leaves its analyzer running and the tree it exported on disk. The stop
+    The process ends as soon as the app's shutdown returns, and a measurement it
+    cuts off leaves its analyzer running and the tree it exported on disk. The stop
     is asked for here, on the event loop, and not on a worker thread: the
     thread pool may be full of the very work that is being stopped.
     """
     deadline = time.monotonic() + STOP_GRACE_S
     while not store.stop():
         if time.monotonic() > deadline:
-            logger.warning("the measuring pass had not stopped after %s s", STOP_GRACE_S)
+            logger.warning("measuring had not stopped after %s s", STOP_GRACE_S)
             return
         await asyncio.sleep(_STOP_POLL_S)
 
