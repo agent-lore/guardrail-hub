@@ -1068,6 +1068,11 @@ async def test_a_repo_whose_history_is_still_being_measured_is_current_and_provi
     # Every answer names it, so "nothing new" is not read out of a history not yet measured.
     assert [c["repo"] for c in status["provisional"]] == ["mini"]
     assert [c["history_pending"] for c in queue["provisional"]] == [2]
+    # Asked for by name, the dependency is "not seen yet", never "not there".
+    with pytest.raises(ToolError, match="2 mainline commits still to measure"):
+        await tools.get_finding("mini", "component_edge", "Api -> Store")
+    with pytest.raises(ToolError, match="2 mainline commits still to measure"):
+        await tools.get_cluster("mini", "dependencies")
 
 
 async def test_an_unmeasured_repo_is_incomplete_not_clean(tmp_path: Path) -> None:
@@ -1094,6 +1099,8 @@ async def test_an_unmeasured_repo_is_incomplete_not_clean(tmp_path: Path) -> Non
     with pytest.raises(ToolError, match="no hub measurement yet"):
         await tools.get_finding("mini", "function_complexity", "mini.core.sprawl")
     assert (await tools.get_source("mini", CORE))["coverage"] == "unmeasured"
+    decided = await tools.decision_outcomes()
+    assert [c["history_pending"] for c in decided["not_current"]] == [3]
 
 
 async def test_a_fleet_keeps_each_repo_s_answer_with_its_own_coverage(tmp_path: Path) -> None:

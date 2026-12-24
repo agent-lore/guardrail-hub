@@ -114,7 +114,7 @@ def hub_url(server: ServerConfig) -> str:
 
 def _absent(what: str, covered: Coverage) -> ToolError:
     """A refusal that says so when the hub may simply not see the thing yet."""
-    why = covered.describe()
+    why = covered.describe() or covered.provisional()
     if not why:
         return ToolError(f"{what} at the measured commit")
     return ToolError(f"{what} that the hub can see: {why}")
