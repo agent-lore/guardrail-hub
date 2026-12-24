@@ -34,8 +34,11 @@
 {% if coverage is defined and coverage.state == "behind" %}
 <p class="banner banner-warning">These findings describe <a href="/repos/{{ coverage.repo | urlencode }}/changes?{{ {'head': coverage.measured} | urlencode }}"><code>{{ coverage.measured[:12] }}</code></a> ({{ coverage.measured_date }}), the newest measured commit. The newest commit, <code>{{ coverage.head[:12] }}</code>, is not measured yet.</p>
 {% endif %}
+{% if coverage is defined and coverage.provisional() %}
+<p class="banner banner-warning">{{ coverage.provisional() }}. A finding that appeared before the oldest commit measured so far is listed as standing, and a dependency that did is not listed.</p>
+{% endif %}
 {% if not findings %}
-<p class="muted">No findings at {{ "the tip" if coverage is not defined or coverage.complete else coverage.measured[:12] }}.</p>
+<p class="muted">No findings at {{ "the tip" if coverage is not defined or coverage.current else coverage.measured[:12] }}.</p>
 {% else %}
 <div class="table-scroll">
 <table class="data-table attention-table">

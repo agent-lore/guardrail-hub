@@ -25,7 +25,7 @@ from tests.conftest import (
     mini_architecture,
 )
 
-from guardrail_hub import mcp_answers, triage
+from guardrail_hub import mcp_answers, measure, triage
 from guardrail_hub.config import HubConfig, LithosConfig, MeasureConfig, ServerConfig
 from guardrail_hub.errors import LithosError
 from guardrail_hub.lithos_tasks import (
@@ -151,6 +151,7 @@ async def test_fleet_status_counts_what_is_open_and_says_which_commit(hub: Hub) 
     assert status["not_current"] == []
     assert mini["coverage"]["state"] == "current"
     assert mini["coverage"]["measured"] == hub.head
+    assert (mini["coverage"]["history_pending"], status["provisional"]) == (0, [])
     assert mini["checkout"] == {"managed": False, "fetched_at": "", "error": ""}
     # sprawl is too long and too complex, and Api -> Store is new; route is accepted.
     assert mini["findings"] == {"open": 3, "accepted": 1, "new": 3, "worsened": 0, "marginal": 0}
@@ -993,6 +994,35 @@ async def test_a_newer_unmeasured_commit_makes_every_answer_say_so(hub: Hub) -> 
     assert found["task_draft"] is None  # the finding may already be gone
 
 
+async def test_a_repo_whose_history_is_still_being_measured_is_current_and_provisional(
+    tmp_path: Path,
+) -> None:
+    # What a kit release leaves for the first minutes: each repo's newest commit, no more.
+    repo, (_, _, head) = make_measurable_repo(tmp_path)
+    config = HubConfig(
+        repos=(RepoEntry(name="mini", path=repo),),
+        server=ServerConfig(),
+        measure=MeasureConfig(enabled=True, dir=tmp_path / "cache"),
+    )
+    measure.measure(config.measure.dir, config.repos[0], head)
+    tools = HubTools(RepoStore(config), None, URL)
+
+    status = await tools.fleet_status()
+    queue = await tools.work_queue()
+
+    (mini,) = status["repos"]
+    # Current, and still not a complete answer: the dependency this commit
+    # added reads as standing until an older commit is measured, so it is in
+    # no list yet.
+    assert (status["complete"], status["not_current"]) == (False, [])
+    assert (queue["complete"], mini["findings"]["open"]) == (False, 0)
+    assert (mini["coverage"]["state"], mini["coverage"]["history_pending"]) == ("current", 2)
+    assert mini["coverage"]["note"].startswith("2 mainline commits still to measure")
+    # Every answer names it, so "nothing new" is not read out of a history not yet measured.
+    assert [c["repo"] for c in status["provisional"]] == ["mini"]
+    assert [c["history_pending"] for c in queue["provisional"]] == [2]
+
+
 async def test_an_unmeasured_repo_is_incomplete_not_clean(tmp_path: Path) -> None:
     repo, _ = make_measurable_repo(tmp_path)
     config = HubConfig(
@@ -1007,6 +1037,9 @@ async def test_an_unmeasured_repo_is_incomplete_not_clean(tmp_path: Path) -> Non
 
     assert status["complete"] is False
     assert status["repos"][0]["coverage"]["state"] == "unmeasured"
+    # All three commits are still to measure, and the count says so from the start.
+    assert status["repos"][0]["coverage"]["history_pending"] == 3
+    assert status["provisional"] == []  # "unmeasured" is the stronger word for it
     assert queue["clusters"] == []
     assert queue["not_current"][0]["note"].startswith("no hub measurement yet")
     with pytest.raises(ToolError, match="no hub measurement yet"):  # not "it is gone"

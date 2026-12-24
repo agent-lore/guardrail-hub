@@ -97,6 +97,17 @@ def _slim(metrics: Mapping[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in metrics.items() if k not in _HISTORY_OMITS}
 
 
+# How deep the measuring pass goes in every repo before it takes any one
+# repo's whole history. A new kit version empties the cache, and the fleet has
+# some 1,500 commits to measure at about 20 a minute: taken a repo at a time,
+# the last repo stays unmeasured for an hour. So first each repo's newest
+# commit, which is all "current" needs, then about as many commits as the
+# busiest repo makes in the default findings window, so that what is new or
+# worse there is settled everywhere before the deep history starts. The whole
+# of each history follows as the last round.
+_SOONEST = (1, 60)
+
+
 def _tip(entry: RepoEntry) -> str:
     """Default-branch tip (HEAD fallback). Raises RepoAccessError."""
     return gitio.branch_tip(entry.path, entry.default_branch) or gitio.head_sha(entry.path)
@@ -133,6 +144,7 @@ class RepoStore:
         self._couplings: dict[str, tuple[str, tuple[CouplingPair, ...]]] = {}
         self._hotspots: dict[str, tuple[str, tuple[ModuleHotspot, ...]]] = {}
         self._findings: dict[str, tuple[str, findings.FindingHistory | None]] = {}
+        self._unmeasured: dict[str, int] = {}  # commits to measure, where none is yet
         self._commits: dict[str, tuple[str, tuple[MainlineCommit, ...]]] = {}
 
     @property
@@ -264,6 +276,8 @@ class RepoStore:
         a call that finds a pass already running returns 0 at once, and that
         pass goes round again (all repos, plain options) before it ends — so
         any number of refresh clicks costs one waiting thread, not one each.
+        A plain pass goes round as soon as the repo it is in is done, so newly
+        fetched commits do not wait behind the rest of the fleet's history.
         Stops early after ``stop()``. Nothing a repo does can raise out of
         here: an unmeasurable commit is a cached failure the views render as a
         gap. ``on_result`` hears ``(repo, sha, outcome)`` per commit, where
@@ -281,13 +295,43 @@ class RepoStore:
             done = 0
             while self._backfill_wanted.is_set() and not self._stopping.is_set():
                 self._backfill_wanted.clear()
-                for repo_name in names:
-                    done += self._backfill_repo(repo_name, pre_adoption, force, on_result)
+                done += self._one_pass(names, pre_adoption, force, on_result)
                 names = [e.name for e in self._config.repos]
                 pre_adoption = force = False
             return done
         finally:
             self._backfill_lock.release()
+
+    def _one_pass(
+        self,
+        names: list[str],
+        pre_adoption: bool,
+        force: bool,
+        on_result: Callable[[str, str, str], None] | None,
+    ) -> int:
+        """Measure what ``names`` lack: across the repos first, to the depths
+        of ``_SOONEST``, and only then down each history.
+
+        Each round goes over the commits of the one before, so the pass keeps
+        what it has tried per repo and tries nothing twice: a forced pass
+        measures each commit once, and so does one that meets a commit it
+        cannot measure. A plain pass gives way, between repos, to a request
+        that arrived meanwhile (a refresh that fetched new commits): the
+        caller starts again from the newest commits, which costs only
+        re-reading what is cached. A pass with options runs to its end,
+        since starting it again would repeat its work.
+        """
+        plain = not (pre_adoption or force)
+        tried: dict[str, set[str]] = {name: set() for name in names}
+        done = 0
+        for depth in (*_SOONEST, None):
+            for name in names:
+                if plain and self._backfill_wanted.is_set():
+                    return done
+                done += self._backfill_repo(
+                    name, pre_adoption, force, on_result, depth, tried[name]
+                )
+        return done
 
     def _backfill_repo(
         self,
@@ -295,12 +339,18 @@ class RepoStore:
         pre_adoption: bool,
         force: bool,
         on_result: Callable[[str, str, str], None] | None,
+        depth: int | None,
+        tried: set[str],
     ) -> int:
+        """Measure what is missing among one repo's newest ``depth`` mainline
+        commits (None: as far back as the hub measures), leaving out the
+        commits in ``tried`` and adding to it each one this call tries."""
         entry = self._resolved.get(name)
         if entry is None or self._stopping.is_set():
             return 0
 
         def landed(result: Measurement) -> None:
+            tried.add(result.sha)
             self._landed(name, result)
             if on_result is not None:
                 on_result(name, result.sha, result.error or result.status)
@@ -311,22 +361,41 @@ class RepoStore:
                 cache,
                 entry,
                 _tip(entry),
-                limit=self._config.measure.max_commits,
+                limit=min(
+                    depth or self._config.measure.max_commits, self._config.measure.max_commits
+                ),
                 pre_adoption=pre_adoption,
                 force=force,
+                skip=tried,
                 on_result=landed,
                 should_stop=self._stopping.is_set,
             )
-            # A worktree parked off the default branch: its HEAD is what the
-            # repo card shows, and the mainline walk never reaches it.
-            head = gitio.head_sha(entry.path)
-            if not self._stopping.is_set() and measure.load(cache, entry, head) is None:
-                landed(measure.measure(cache, entry, head, should_stop=self._stopping.is_set))
-                done += 1
+            if depth is None:
+                done += self._measure_parked_head(entry, tried, landed)
             return done
         except Exception:  # a background pass must outlive any one repo's surprise
             logger.exception("measuring %s failed", name)
             return 0
+
+    def _measure_parked_head(
+        self, entry: RepoEntry, tried: set[str], landed: Callable[[Measurement], None]
+    ) -> int:
+        """Measure the checkout's HEAD where the mainline walk did not (1 if so).
+
+        A worktree parked off the default branch: its HEAD is what the repo
+        card shows, and the walk never reaches it. Only once the whole
+        mainline has been walked: a HEAD that is on it is the walk's to
+        measure (with the options of the pass, which this does not apply),
+        and no repo's parked HEAD is worth another repo's newest commit.
+        """
+        cache = self._config.measure.dir
+        head = gitio.head_sha(entry.path)
+        if head in tried or measure.load(cache, entry, head) is not None:
+            return 0
+        if self._stopping.is_set():
+            return 0
+        landed(measure.measure(cache, entry, head, should_stop=self._stopping.is_set))
+        return 1
 
     def stop(self) -> bool:
         """Ask a running backfill to abandon its commit and return; says
@@ -415,12 +484,17 @@ class RepoStore:
         try:
             tip = _tip(entry)
         except RepoAccessError:
+            with self._lock:
+                self._unmeasured.pop(entry.name, None)
             return None
         key = f"{tip}:{self._generation(entry.name)}"
         with self._lock:
             cached = self._findings.get(entry.name)
             if cached is not None and cached[0] == key:
                 return cached[1]
+        # Counted before the measurements are read: one that lands in between
+        # then leaves a warning too many, never a history taken for settled.
+        pending = self._pending(entry, tip)
         # Every mainline point, measured or not: the newest is what "current" means.
         points = self.history(entry)
         commits = [(p.sha, p.date) for p in points]
@@ -428,9 +502,22 @@ class RepoStore:
         result = findings.build_history(
             entry.name, commits, lambda sha: self._full(entry, sha), times
         )
+        if result is not None:
+            result = replace(result, pending=pending)
         with self._lock:
             self._findings[entry.name] = (key, result)
+            # No history to carry the count: kept beside it (``_covered``).
+            self._unmeasured[entry.name] = pending if result is None else 0
         return result
+
+    def _pending(self, entry: RepoEntry, tip: str) -> int:
+        """Mainline commits still to measure (0 where the repo cannot be read:
+        its badge says so, and nothing is claimed about its history)."""
+        try:
+            limit = self._config.measure.max_commits
+            return measure.pending(self._config.measure.dir, entry, tip, limit)
+        except RepoAccessError:
+            return 0
 
     def repo_findings(self, entry: RepoEntry) -> list[findings.Finding] | None:
         """Every finding at the tip, ranked, in the default window (None: not measured)."""
@@ -444,7 +531,22 @@ class RepoStore:
         return sorted(rows, key=lambda f: -f.score)
 
     def findings_coverage(self, entry: RepoEntry) -> findings.Coverage:
-        return findings.coverage(entry.name, self.findings_history(entry))
+        return self._covered(entry, self.findings_history(entry))
+
+    def _covered(
+        self, entry: RepoEntry, history: findings.FindingHistory | None
+    ) -> findings.Coverage:
+        """Which commit ``history`` (as ``findings_history`` just gave it)
+        describes, and how much is still to measure.
+
+        A history carries its own count. A repo with nothing measured has no
+        history to carry one: the count taken when that was found is used.
+        """
+        cover = findings.coverage(entry.name, history)
+        if history is not None:
+            return cover
+        with self._lock:
+            return replace(cover, pending=self._unmeasured.get(entry.name, 0))
 
     def tests_coverage(
         self, entry: RepoEntry, measured: str, paths: list[str]
@@ -476,7 +578,7 @@ class RepoStore:
         covered: list[findings.Coverage] = []
         for entry in (e for e in self.entries if repo in (None, e.name)):
             history = self.findings_history(entry)
-            covered.append(findings.coverage(entry.name, history))
+            covered.append(self._covered(entry, history))
             if history is None:
                 continue
             churn = {h.module: h.churn for h in self.hotspots(entry)}
