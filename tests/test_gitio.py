@@ -5,7 +5,14 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from tests.conftest import clone_of, commit_snapshot, git, make_metrics, make_repo
+from tests.conftest import (
+    clone_of,
+    commit_files,
+    commit_snapshot,
+    git,
+    make_metrics,
+    make_repo,
+)
 
 from guardrail_hub import gitio
 from guardrail_hub.errors import RepoAccessError
@@ -192,6 +199,53 @@ def test_tree_blobs_lists_direct_children_unquoted_with_blob_ids(tmp_path: Path)
 
     assert list(blobs) == ["docs/architecture-exceptions/café.toml"]  # archive/ is not read
     assert gitio.blob_bytes(repo, blobs["docs/architecture-exceptions/café.toml"]) == b"limit = 1\n"
+
+
+def test_tree_entries_give_the_size_and_mode_before_anything_is_read(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path)
+    commit_files(repo, {"docs/adr/0001-a.md": "# A\n", "docs/adr/deep/0002-b.md": "# B\n"})
+    (repo / "docs" / "adr" / "0003-link.md").symlink_to("0001-a.md")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "a link", "--no-verify")
+
+    entries = {
+        path: (mode, size) for path, mode, _, size in gitio.tree_entries(repo, "HEAD", "docs/adr/")
+    }
+
+    assert entries == {
+        "docs/adr/0001-a.md": ("100644", 4),
+        "docs/adr/0003-link.md": (gitio.SYMLINK_MODE, 9),
+    }
+    assert gitio.tree_entries(repo, "HEAD", "docs/none/") == []
+
+
+def test_blobs_bytes_reads_several_blobs_in_one_process(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path)
+    files = {
+        "docs/adr/0001-a.md": "# A\n",
+        "docs/adr/0002-b.md": "",
+        "docs/adr/0003-c.md": "x\n\ny",
+    }
+    commit_files(repo, files)
+    oids = {path: oid for path, _, oid, _ in gitio.tree_entries(repo, "HEAD", "docs/adr/")}
+
+    contents = gitio.blobs_bytes(repo, [*oids.values(), oids["docs/adr/0001-a.md"]])
+
+    assert {path: contents[oid] for path, oid in oids.items()} == {
+        path: text.encode() for path, text in files.items()
+    }
+    assert gitio.blobs_bytes(repo, []) == {}
+
+
+def test_blobs_bytes_refuses_what_is_not_a_blob_it_holds(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path)
+
+    with pytest.raises(RepoAccessError):
+        gitio.blobs_bytes(repo, ["HEAD"])
+    with pytest.raises(RepoAccessError):
+        gitio.blobs_bytes(repo, ["0" * 40])  # an object id, and no object
+    with pytest.raises(RepoAccessError):
+        gitio.blobs_bytes(repo, [git(repo, "rev-parse", "HEAD^{tree}").strip()])
 
 
 def test_blob_bytes_refuses_anything_but_an_object_id(tmp_path: Path) -> None:
