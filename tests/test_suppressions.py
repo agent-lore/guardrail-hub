@@ -288,6 +288,159 @@ def test_a_skipped_parameter_and_the_unittest_forms_count() -> None:
     assert found == {"skipped_tests": 3, "conditional_skips": 1}
 
 
+def test_a_pytestmark_in_a_class_switches_off_that_class_and_no_other() -> None:
+    found = skips(
+        """
+        import sys
+        import pytest
+
+        class TestOffline:
+            pytestmark = [pytest.mark.usefixtures("db"), pytest.mark.skip(reason="offline")]
+
+            def test_one(self): ...
+            def test_two(self): ...
+            def helper(self): ...
+
+            class TestInner:
+                def test_three(self): ...
+
+        class TestKnownBug:
+            pytestmark: object = pytest.mark.xfail(reason="known bug")
+
+            def test_four(self): ...
+
+        class TestPosix:
+            pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="posix only")
+
+            def test_five(self): ...
+
+        class TestRuns:
+            def test_six(self): ...
+
+        def test_seven(): ...
+        """
+    )
+
+    assert found == {"skipped_tests": 4, "conditional_skips": 1}
+
+
+def test_a_parameter_counts_once_and_not_at_all_in_a_test_that_is_off_already() -> None:
+    two_marks = skips(
+        """
+        import pytest
+
+        @pytest.mark.parametrize(
+            "n",
+            [
+                pytest.param(
+                    1, marks=[pytest.mark.skip(reason="slow"), pytest.mark.xfail(reason="wrong")]
+                ),
+                pytest.param(2, marks=pytest.mark.skip(reason="slower")),
+            ],
+        )
+        def test_m(n): ...
+        """
+    )
+    in_a_skipped_test = skips(
+        """
+        import pytest
+
+        @pytest.mark.skip(reason="the whole test is being rewritten")
+        @pytest.mark.parametrize("n", [pytest.param(1, marks=pytest.mark.skip(reason="slow"))])
+        def test_n(n): ...
+
+        class TestOld:
+            pytestmark = pytest.mark.skip(reason="retired")
+
+            @pytest.mark.parametrize("n", [pytest.param(1, marks=pytest.mark.xfail)])
+            def test_m(self, n): ...
+        """
+    )
+    in_a_skipped_module = skips(
+        """
+        import pytest
+
+        pytestmark = pytest.mark.skip(reason="service retired")
+        CASES = [pytest.param(1, marks=pytest.mark.skip(reason="slow")), pytest.param(2)]
+
+        @pytest.mark.parametrize("n", CASES)
+        def test_n(n): ...
+        """
+    )
+
+    assert two_marks == {"skipped_tests": 2}
+    assert in_a_skipped_test == {"skipped_tests": 2}
+    assert in_a_skipped_module == {"skipped_tests": 1}
+
+
+def test_nothing_written_in_a_test_that_is_off_is_a_further_skip() -> None:
+    found = skips(
+        """
+        import sys
+        import unittest
+        import pytest
+
+        @pytest.mark.skip(reason="being rewritten")
+        @pytest.mark.skipif(sys.platform == "win32", reason="posix only")
+        def test_one():
+            if not sys.stdout.isatty():
+                pytest.skip("needs a terminal")
+
+        class Old(unittest.TestCase):
+            def test_two(self):
+                self.skipTest("unfinished")
+                self.skipTest("and never reached")
+        """
+    )
+
+    assert found == {"skipped_tests": 2}
+
+
+def test_a_parameter_kept_outside_a_test_that_is_off_still_counts() -> None:
+    """The known overcount: which tests use a shared list is not followed."""
+    found = skips(
+        """
+        import pytest
+
+        CASES = [pytest.param(1, marks=pytest.mark.skip(reason="slow")), pytest.param(2)]
+
+        @pytest.mark.skip(reason="being rewritten")
+        @pytest.mark.parametrize("n", CASES)
+        def test_n(n): ...
+        """
+    )
+
+    assert found == {"skipped_tests": 2}
+
+
+def test_a_unittest_method_that_opens_with_skiptest_never_runs() -> None:
+    found = skips(
+        """
+        import unittest
+
+        class Old(unittest.TestCase):
+            def setUp(self):
+                self.addCleanup(print)
+
+            def test_one(self):
+                self.skipTest("unfinished")
+
+            def test_two(self):
+                "Documented, and still switched off."
+                self.skipTest("unfinished too")
+
+            def test_three(self):
+                if not hasattr(self, "service"):
+                    self.skipTest("no service on this machine")
+
+            def test_four(self):
+                self.assertTrue(True)
+        """
+    )
+
+    assert found == {"skipped_tests": 2, "conditional_skips": 1}
+
+
 def test_a_skip_marker_built_for_later_use_is_conditional() -> None:
     """A conftest that skips when a key is missing builds the mark and adds it itself."""
     found = skips(

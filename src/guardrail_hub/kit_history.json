@@ -1,6 +1,8 @@
 {
  "logic": {
   "docs/quality-guide.md": [
+   "031b4c58127f750d",
+   "129841c2fdd9216b",
    "1a373ad86fe1c6f9",
    "2383bbd4058babed",
    "24689edbaeb42395",
@@ -165,7 +167,9 @@
    "fad7f94b8b29a440"
   ],
   "tests/guardrail/_suppressions.py": [
-   "6fa177fb655a6a82"
+   "282eaeff3c3cd875",
+   "6fa177fb655a6a82",
+   "8e8bd4fb7ec3714f"
   ],
   "tests/guardrail/_tool_catalog.py": [
    "d2ec63619971840a"
@@ -271,6 +275,8 @@
  },
  "text": {
   "docs/quality-guide.md": [
+   "031b4c58127f750d",
+   "129841c2fdd9216b",
    "1a373ad86fe1c6f9",
    "2383bbd4058babed",
    "24689edbaeb42395",
@@ -425,7 +431,9 @@
    "665fc5871f384060"
   ],
   "tests/guardrail/_suppressions.py": [
-   "1d2ab1e415db9a70"
+   "1d2ab1e415db9a70",
+   "d9ddb616118581c2",
+   "fdd3127c1c19a9da"
   ],
   "tests/guardrail/_tool_catalog.py": [
    "dcbc5393bc405435",

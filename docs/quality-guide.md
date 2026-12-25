@@ -233,7 +233,7 @@ checker or test run is involved.
 | `type_ignores` | `# type: ignore` and `# pyright: ignore`, with or without codes, and a rule switched off for a whole file (`# pyright: reportX=false`, `# mypy: ignore-errors`). Python only: a C++ project has no such count, and a budget for it reads `unmeasured` |
 | `lint_suppressions` | `# noqa` (also `# ruff: noqa`, `# flake8: noqa`), `# pylint: disable`, `# nosec`. C++: `NOLINT`, `NOLINTNEXTLINE`, `NOLINTBEGIN` |
 | `no_cover_pragmas` | `# pragma: no cover`, `# pragma: no branch`. C++: the `LCOV_EXCL_` and `GCOVR_EXCL_` markers that open an exclusion |
-| `skipped_tests` | Tests that never run, or are expected to fail, on any machine: `pytest.mark.skip` and an `xfail` with no condition (on the test, its class, the module's `pytestmark` or a `pytest.param`), the `unittest` equivalents, and a test whose body opens with `pytest.skip`. C++: a GoogleTest named `DISABLED_` |
+| `skipped_tests` | Tests that never run, or are expected to fail, on any machine: `pytest.mark.skip` and an `xfail` with no condition (on the test, its class, the `pytestmark` of its class or module, or a `pytest.param`), the `unittest` equivalents, and a test whose body opens with `pytest.skip` or `self.skipTest`. A test counts once however many of those apply, and nothing written inside it counts again; a `pytest.param` counts once too (one kept in a list outside a test that is off still counts). C++: a GoogleTest named `DISABLED_` |
 
 What is counted where:
 

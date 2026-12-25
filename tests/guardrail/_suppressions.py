@@ -20,26 +20,33 @@ What counts as what:
   C++: the ``LCOV_EXCL_`` and ``GCOVR_EXCL_`` markers that open an exclusion.
 * ``skipped_tests``: tests that never run or are expected to fail, whatever the
   machine: ``pytest.mark.skip`` and an ``xfail`` with no condition, on a test,
-  on its class, in the module's ``pytestmark`` or in a ``pytest.param``; the
-  ``unittest`` equivalents; a test whose body opens with ``pytest.skip``.
-  In C++: a GoogleTest named ``DISABLED_``.
+  on its class, in the ``pytestmark`` of its class or module, or in a
+  ``pytest.param``; the ``unittest`` equivalents; a test whose body opens with
+  ``pytest.skip`` or ``self.skipTest``. A test counts once however many of
+  those switch it off, and nothing written inside it counts again. One
+  ``pytest.param`` counts once too. In C++: a GoogleTest named ``DISABLED_``.
 * ``conditional_skips``: a skip that depends on the run (``skipif``, an
-  ``xfail`` with a condition, a ``pytest.skip`` further down a test or under
-  an ``if``, ``importorskip``, ``GTEST_SKIP``). Reported as context and never a
-  budget: a test that needs a tool this machine lacks is not the same debt.
+  ``xfail`` with a condition, a ``pytest.skip`` or ``skipTest`` further down a
+  test or under an ``if``, ``importorskip``, ``GTEST_SKIP``). Reported as
+  context and never a budget: a test that needs a tool this machine lacks is
+  not the same debt.
 
 The comment counts cover the measured source, per module: every file under the
 source root, generated and vendored ones included. Skips are counted in the
 project's own tests. A marker inside a string literal is not a comment and is
 not counted.
 
-Known limits, all undercounts: a mark built by a call and kept under another
-name (``slow = pytest.mark.skip(reason=...)``, then ``@slow``) counts once, as
+Known limits. Undercounts: a mark built by a call and kept under another name
+(``slow = pytest.mark.skip(reason=...)``, then ``@slow``) counts once, as
 conditional, where it is built; names are followed only through the module's
 own ``import ... as``, ``from pytest import ...`` and a plain module-level
-alias such as ``skip = pytest.mark.skip``. A file whose markers cannot be read
-(not UTF-8, or not Python that parses) is left out and counted in
-``unreadable_files``.
+alias such as ``skip = pytest.mark.skip``. A ``pytestmark`` reaches the tests
+of the class that assigns it, not those of a subclass written elsewhere.
+``raise unittest.SkipTest`` is not read, and a skip in ``setUp`` counts once,
+as conditional, not once a test. One overcount: a ``pytest.param`` kept in a
+list outside its test still counts where that test is off, unless the whole
+module is. A file whose markers cannot be read (not UTF-8, or not Python that
+parses) is left out and counted in ``unreadable_files``.
 """
 
 from __future__ import annotations
@@ -142,7 +149,9 @@ def comment_counts(text: str, language: str = "python") -> Counter[str]:
 _ALWAYS = ("mark.skip", "unittest.skip", "unittest.expectedFailure")
 _DEPENDS = ("mark.skipif", "unittest.skipIf", "unittest.skipUnless", "pytest.importorskip")
 _XFAIL = ("mark.xfail",)
-_OUTRIGHT = ("pytest.skip", "pytest.xfail")
+# Calls that end the test they are in. ``skipTest`` is the ``unittest`` method,
+# whatever the test case is called there.
+_OUTRIGHT = ("pytest.skip", "pytest.xfail", "skipTest")
 _EVERY = (*_ALWAYS, *_DEPENDS, *_XFAIL, *_OUTRIGHT)
 _FUNCTION = (ast.FunctionDef, ast.AsyncFunctionDef)
 # The modules whose names a test file's imports are followed for.
@@ -220,42 +229,55 @@ def _marks(value: ast.expr | None) -> list[ast.expr]:
 
 
 def _outright(statement: ast.stmt) -> list[ast.expr]:
-    """The statement, if it is a bare ``pytest.skip(...)`` or ``pytest.xfail(...)``."""
+    """The statement, if it is a bare call that ends its test (``_OUTRIGHT``)."""
     call = statement.value if isinstance(statement, ast.Expr) else None
     return [call] if isinstance(call, ast.Call) and _names(call, _OUTRIGHT) else []
 
 
-def _module_wide(tree: ast.Module) -> list[ast.expr]:
-    """What switches off every test of the module: an unconditional mark in
-    ``pytestmark``, or ``pytest.skip(..., allow_module_level=True)`` as a
-    statement of the module itself."""
+def _pytestmark(body: list[ast.stmt]) -> list[ast.expr]:
+    """The unconditional marks in the ``pytestmark`` a module or a class assigns
+    in its own body: they switch off every test under it."""
     off: list[ast.expr] = []
-    for node in tree.body:
+    for node in body:
         if isinstance(node, ast.Assign):
             targets, value = node.targets, node.value
         elif isinstance(node, ast.AnnAssign):  # pytestmark: list = [...]
             targets, value = [node.target], node.value
         else:
-            targets, value = [], None
+            continue
         if any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in targets):
             off += [mark for mark in _marks(value) if _always(mark)]
-        off += _outright(node)
     return off
 
 
-def _tests(body: list[ast.stmt], off: list[ast.expr]) -> Iterable[list[ast.expr]]:
-    """Every test function under ``body``, as what switches it off on every run."""
+def _module_wide(tree: ast.Module) -> list[ast.expr]:
+    """What switches off every test of the module: its ``pytestmark``, or
+    ``pytest.skip(..., allow_module_level=True)`` as a statement of the module
+    itself."""
+    return _pytestmark(tree.body) + [call for node in tree.body for call in _outright(node)]
+
+
+def _tests(body: list[ast.stmt], off: list[ast.expr]) -> Iterable[tuple[ast.stmt, list[ast.expr]]]:
+    """Every test function under ``body``, with what switches it off on every run."""
     for node in body:
         if not isinstance(node, (ast.ClassDef, *_FUNCTION)):
             continue
         own = off + [mark for mark in node.decorator_list if _always(mark)]
         if isinstance(node, ast.ClassDef):
-            yield from _tests(node.body, own)
+            yield from _tests(node.body, own + _pytestmark(node.body))
         elif node.name.startswith("test"):
             # A skip the body opens with: nothing can run before it. One further
             # down may sit behind an early return, so it depends on the run.
             first = node.body[1:2] if ast.get_docstring(node) is not None else node.body[:1]
-            yield own + [call for statement in first for call in _outright(statement)]
+            yield node, own + [call for statement in first for call in _outright(statement)]
+
+
+def _params(tree: ast.Module) -> Iterable[tuple[ast.Call, list[ast.expr]]]:
+    """Every ``pytest.param``, with what switches its case off on every run."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and _names(node, ("pytest.param",)):
+            marks = [m for k in node.keywords if k.arg == "marks" for m in _marks(k.value)]
+            yield node, [mark for mark in marks if _always(mark)]
 
 
 def _python_skips(text: str) -> Counter[str]:
@@ -263,16 +285,16 @@ def _python_skips(text: str) -> Counter[str]:
         return Counter()
     tree = ast.parse(text)
     used = _spell_out_aliases(tree)
+    whole = _module_wide(tree)
     skipped = 0
-    for off in _tests(tree.body, _module_wide(tree)):
+    for test, off in _tests(tree.body, whole):
         skipped += bool(off)
-        used |= {id(node) for node in off}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and _names(node, ("pytest.param",)):
-            marks = [m for k in node.keywords if k.arg == "marks" for m in _marks(k.value)]
-            off = [m for m in marks if _always(m)]
-            skipped += len(off)
-            used |= {id(m) for m in off}
+        # A test that never runs is one skip: nothing written in it is another.
+        used |= {id(node) for node in (*off, *(ast.walk(test) if off else ()))}
+    for param, off in _params(tree):
+        # One case, however many marks switch it off.
+        skipped += bool(off) and not whole and id(param) not in used
+        used |= {id(mark) for mark in off}
     # Every other mention of a skip is one that depends on the run.
     called = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
     depends = sum(
