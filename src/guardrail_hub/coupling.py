@@ -30,7 +30,7 @@ def mine_coupling(entry: RepoEntry, ref: str) -> tuple[CouplingPair, ...]:
     coupled pairs sort first; the MIN_CO_CHANGES threshold stays on the raw
     count, so an old-but-real coupling still appears.
     """
-    arch = archmap.load_archmap(entry)
+    arch = archmap.load_archmap(entry, ref)
     if arch is None:
         return ()
     commits = gitio.first_parent_numstat(entry.path, ref, MAX_COMMITS)

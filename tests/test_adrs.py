@@ -215,6 +215,23 @@ def test_a_header_two_modules_share_the_end_of_names_neither(
     assert named == names
 
 
+def test_a_header_beside_a_module_with_no_functions_still_counts_as_its_file() -> None:
+    # A module that only declares constants has no function to list its header.
+    constants_only = {
+        "modules": TWO_HEADERS["modules"],
+        "functions": {
+            name: row for name, row in TWO_HEADERS["functions"].items() if "app/" not in name
+        },
+    }
+    core = "core/api/config"
+    files = ["src/core/api/config.cpp", "src/core/api/config.h"]
+
+    wanted = adrs.terms(constants_only, core, files)
+
+    assert not any(wanted.kind(written) for written in ("api/config.h", "config.h"))
+    assert wanted.kind("core/api/config.h") == "path"
+
+
 def test_a_package_is_not_named_by_its_init_file() -> None:
     assert _record("# Packages\n\nevery `__init__.py` stays empty\n", "shop.lcma") is None
 

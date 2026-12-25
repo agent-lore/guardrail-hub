@@ -7,7 +7,7 @@ import datetime
 from typing import Any
 
 from guardrail_hub import findings, triage
-from guardrail_hub.findings import attention_board, build_history, repo_findings
+from guardrail_hub.findings import BoardRepo, attention_board, build_history, repo_findings
 from guardrail_hub.models import ModuleHotspot
 from guardrail_hub.review import engine
 
@@ -473,7 +473,7 @@ def test_board_ranks_by_how_far_over_and_how_busy_and_ranks_accepted_lower() -> 
         score=1.0,
     )
 
-    board = attention_board([("repo", h, [hot]), ("empty", None, [])], 30, TODAY)
+    board = attention_board([BoardRepo("repo", h, [hot]), BoardRepo("empty", None, [])], 30, TODAY)
 
     # 1.2x but in the busiest module, then 3x in a quiet one; accepted ranks last
     assert [f.target for f in board.new_or_worse] == [
@@ -485,6 +485,28 @@ def test_board_ranks_by_how_far_over_and_how_busy_and_ranks_accepted_lower() -> 
     assert [h.hotspot.module for h in board.hotspots] == ["pkg.busy"]
     churned = by_target(list(board.new_or_worse))["pkg.busy.small"]
     assert churned.churn == 500.0 and churned.score > 1.0
+
+
+def test_the_board_ranks_findings_by_the_churn_of_the_commit_they_describe() -> None:
+    h = history((ago(40), measured({})), (ago(2), measured({"pkg.busy.small": 12})))
+
+    def busy(churn: float) -> ModuleHotspot:
+        return ModuleHotspot(
+            module="pkg.busy",
+            component="C",
+            churn=churn,
+            commits=9,
+            sloc=10,
+            max_complexity=12,
+            score=1.0,
+        )
+
+    # The branch has moved on since the commit the findings describe.
+    board = attention_board([BoardRepo("repo", h, [busy(500.0)], [busy(100.0)])], 30, TODAY)
+
+    (finding,) = board.new_or_worse
+    assert finding.churn == 100.0
+    assert [hot.hotspot.churn for hot in board.hotspots] == [500.0]
 
 
 def test_offenders_are_unaccepted_standing_findings() -> None:
@@ -499,7 +521,7 @@ def test_offenders_are_unaccepted_standing_findings() -> None:
         ),
     )
 
-    board = attention_board([("repo", h, [])], 30, TODAY)
+    board = attention_board([BoardRepo("repo", h, [])], 30, TODAY)
 
     assert [f.target for f in board.offenders] == ["pkg.old"]
     assert board.new_or_worse == ()
@@ -563,7 +585,7 @@ def test_history_knows_when_its_newest_commit_is_not_measured() -> None:
 
     assert behind is not None and current is not None
     assert (behind.head, behind.current, current.current) == ("b" * 40, False, True)
-    board = attention_board([("repo", behind, [])], 30, TODAY)
+    board = attention_board([BoardRepo("repo", behind, [])], 30, TODAY)
     assert board.behind == ("repo",)
     assert [f.target for f in board.offenders] == ["pkg.a.run"]  # still shown, flagged as behind
 
@@ -574,7 +596,7 @@ def test_a_malformed_policy_becomes_a_per_repo_error() -> None:
     good = history((ago(2), measured({"pkg.b": 14})))
 
     h = history((ago(2), bad))
-    board = attention_board([("bad", h, []), ("good", good, [])], 30, TODAY)
+    board = attention_board([BoardRepo("bad", h, []), BoardRepo("good", good, [])], 30, TODAY)
 
     assert "Invalid threshold" in h.error and h.values == {}
     assert [name for name, _ in board.errors] == ["bad"]
@@ -712,8 +734,8 @@ def test_a_dependency_added_in_the_window_is_missing_until_its_history_is_measur
     ]
     assert early == []
     board = findings.attention_board(
-        [("repo", dataclasses.replace(partly, pending=1), ())], 30, TODAY
+        [BoardRepo("repo", dataclasses.replace(partly, pending=1), ())], 30, TODAY
     )
     assert [(c.repo, c.complete) for c in board.provisional] == [("repo", False)]
     assert "a dependency added in the window may be missing" in board.provisional[0].provisional()
-    assert findings.attention_board([("repo", whole, ())], 30, TODAY).provisional == ()
+    assert findings.attention_board([BoardRepo("repo", whole, ())], 30, TODAY).provisional == ()
