@@ -147,8 +147,9 @@ class RepoStore:
         self._hotspots: dict[str, tuple[str, tuple[ModuleHotspot, ...]]] = {}
         # Each repo's decision records at the last commit asked about.
         self._records: dict[str, tuple[str, adrs.Library]] = {}
-        self._findings: dict[str, tuple[str, findings.FindingHistory | None]] = {}
-        self._unmeasured: dict[str, int] = {}  # commits to measure, where none is yet
+        # Per repo: the cache key, the history, and the commits still to measure
+        # (kept with it: a repo with nothing measured has no history to carry them).
+        self._findings: dict[str, tuple[str, findings.FindingHistory | None, int]] = {}
         self._commits: dict[str, tuple[str, tuple[MainlineCommit, ...]]] = {}
 
     @property
@@ -504,7 +505,7 @@ class RepoStore:
             tip = _tip(entry)
         except RepoAccessError:
             with self._lock:
-                self._unmeasured.pop(entry.name, None)
+                self._findings.pop(entry.name, None)  # nothing known while it is away
             return None
         key = f"{tip}:{self._generation(entry.name)}"
         with self._lock:
@@ -524,9 +525,7 @@ class RepoStore:
         if result is not None:
             result = replace(result, pending=pending)
         with self._lock:
-            self._findings[entry.name] = (key, result)
-            # No history to carry the count: kept beside it (``_covered``).
-            self._unmeasured[entry.name] = pending if result is None else 0
+            self._findings[entry.name] = (key, result, pending)
         return result
 
     def _pending(self, entry: RepoEntry, tip: str) -> int:
@@ -573,7 +572,8 @@ class RepoStore:
         if history is not None:
             return cover
         with self._lock:
-            return replace(cover, pending=self._unmeasured.get(entry.name, 0))
+            cached = self._findings.get(entry.name)
+        return replace(cover, pending=cached[2] if cached else 0)
 
     def tests_coverage(
         self, entry: RepoEntry, measured: str, paths: list[str]
