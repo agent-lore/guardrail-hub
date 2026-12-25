@@ -11,7 +11,7 @@ AST-normalized comparison of a repo's kit copy against the canonical kit.
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
-| `guardrail_hub.drift` | S | 0 | 5 |
+| `guardrail_hub.drift` | M | 0 | 5 |
 
 ## Public API
 

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from tests.conftest import apply_core_kit, make_monorepo, make_repo
 
+from guardrail_hub import drift
 from guardrail_hub.drift import (
     compare_repo,
     installed_version,
@@ -117,6 +118,28 @@ def test_reformatted_and_regenericized_file_is_same(tmp_path: Path) -> None:
 
 def test_a_pristine_application_is_written_as_the_kit_writes_it(tmp_path: Path) -> None:
     assert compare_repo(_kitted_repo(tmp_path)).written_differently == ()
+
+
+def test_an_identical_copy_is_not_read_again_for_its_wording(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Most copies are the kit's own text: comparing wording is for the rest.
+    entry = _kitted_repo(tmp_path)
+    target = entry.path / "tests" / "guardrail" / "_common.py"
+    target.write_text(target.read_text(encoding="utf-8") + "\n# a remark\n", encoding="utf-8")
+    compared: list[str] = []
+    dump = drift.written_dump
+
+    def counting(source: str) -> str:
+        compared.append(source)
+        return dump(source)
+
+    monkeypatch.setattr(drift, "written_dump", counting)
+
+    report = compare_repo(entry)
+
+    assert report.written_differently == ("tests/guardrail/_common.py",)
+    assert len(compared) == 2  # that one copy and the kit's file, and no other
 
 
 WRITTEN = '''
