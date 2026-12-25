@@ -19,6 +19,14 @@ class RepoAccessError(GuardrailHubError):
     """A registered repo could not be read (missing dir, not a git repo, git failure)."""
 
 
+class GitSignalled(RepoAccessError):
+    """Git was ended by ``signal`` before it answered: that says nothing about the repo."""
+
+    def __init__(self, message: str, signal: int) -> None:
+        super().__init__(message)
+        self.signal = signal
+
+
 class KitError(GuardrailHubError):
     """The canonical kit is malformed or an installer operation cannot proceed."""
 

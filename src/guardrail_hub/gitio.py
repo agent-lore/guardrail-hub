@@ -16,7 +16,7 @@ import tarfile
 from collections.abc import Sequence
 from pathlib import Path
 
-from guardrail_hub.errors import RepoAccessError
+from guardrail_hub.errors import GitSignalled, RepoAccessError
 
 _TIMEOUT_S = 30
 _FETCH_TIMEOUT_S = 120
@@ -32,9 +32,15 @@ def _access_error(repo: Path, args: tuple[str, ...], exc: Exception) -> RepoAcce
         return RepoAccessError("git executable not found")
     if isinstance(exc, subprocess.TimeoutExpired):
         return RepoAccessError(f"git {' '.join(args)} timed out in {repo}")
-    detail = getattr(exc, "stderr", None) or getattr(exc, "stdout", None) or ""
-    if isinstance(detail, bytes):
-        detail = detail.decode("utf-8", "replace")
+    ended_by = -getattr(exc, "returncode", 0)
+    if ended_by > 0:
+        told = f"git {' '.join(args)} was ended by signal {ended_by} in {repo}"
+        return GitSignalled(told, ended_by)
+    stderr, stdout = getattr(exc, "stderr", None), getattr(exc, "stdout", None)
+    if isinstance(stderr, bytes):
+        stderr = stderr.decode("utf-8", "replace")
+    # Bytes on stdout are content (a blob, an archive), never what git said.
+    detail = stderr or (stdout if isinstance(stdout, str) else "") or ""
     return RepoAccessError(f"git {' '.join(args)} failed in {repo}: {detail.strip()}")
 
 
@@ -337,13 +343,8 @@ def export_tree(repo: Path, sha: str, dest: Path, subdir: str = "") -> None:
         ).stdout
         with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
             tar.extractall(dest, filter="data")
-    except FileNotFoundError as exc:
-        raise RepoAccessError("git executable not found") from exc
-    except subprocess.TimeoutExpired as exc:
-        raise RepoAccessError(f"git archive {sha} timed out in {repo}") from exc
-    except subprocess.CalledProcessError as exc:
-        detail = exc.stderr.decode(errors="replace").strip()
-        raise RepoAccessError(f"git archive {sha} failed in {repo}: {detail}") from exc
+    except (FileNotFoundError, subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
+        raise _access_error(repo, ("archive", sha), exc) from exc
     except (tarfile.TarError, OSError) as exc:
         raise RepoAccessError(f"cannot extract {sha} from {repo}: {exc}") from exc
 
