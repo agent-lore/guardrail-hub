@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -67,7 +67,7 @@ _TOKEN = re.compile(r"[\w./-]+")
 # A compound class name (`EdgeStore`), which prose does not use as a word.
 _COMPOUND_CLASS = re.compile(r"[A-Z]\w*[a-z][A-Z]\w*")
 # The suffixes a C or C++ module is written in (the kit reads these as one module).
-_CPP_SUFFIXES = ("h", "hpp", "c", "cc", "cpp")
+_CPP_SUFFIXES = (".h", ".hpp", ".c", ".cc", ".cpp")
 _NUMBERED = re.compile(r"\d+")
 _STATUS_LINE = re.compile(r"^[\s>*_-]*status[*_]*\s*:[*_\s]*(?P<status>\S.*)$", re.IGNORECASE)
 _STATUS_HEADING = re.compile(r"^#+\s*status\s*$", re.IGNORECASE)
@@ -165,40 +165,49 @@ def _stem(path: str) -> str:
     return _file_name(path).rsplit(".", 1)[0]
 
 
-def _same_stem(path: str) -> list[str]:
-    """A C or C++ file under each suffix its module can be written in: the
-    module is every file of that stem, and only a module with functions has
-    its header listed anywhere (one that declares constants has none)."""
-    stem, dot, suffix = path.rpartition(".")
-    if not dot or suffix not in _CPP_SUFFIXES:
-        return [path]
-    return [f"{stem}.{other}" for other in _CPP_SUFFIXES]
+def _beside(path: str, sources: Collection[str]) -> set[str]:
+    """The C or C++ files of the commit that share ``path``'s stem: a source
+    and the header beside it are one module."""
+    if not path.endswith(_CPP_SUFFIXES):
+        return set()
+    stem = path.rpartition(".")[0]
+    return {stem + suffix for suffix in _CPP_SUFFIXES}.intersection(sources)
 
 
-def _row_files(row: object) -> list[str]:
-    """The files one row of the measurement stands for: a module's path, or
-    the files a function lists (a C++ function names its source and its
-    headers), each with the files of its stem (``_same_stem``)."""
-    if not isinstance(row, Mapping):
-        return []
-    listed = row.get("paths")
-    named = listed if isinstance(listed, list) else [row.get("path")]
-    return [file for path in named if isinstance(path, str) for file in _same_stem(path)]
-
-
-def _other_files(tip: Mapping[str, Any], module: str, files: Sequence[str]) -> list[str]:
-    """Every file another module of the repo is written in, or can be, with
-    ``files`` (the module's own) left out."""
-    rows = [row for name, row in (tip.get("modules") or {}).items() if name != module]
+def _listed(tip: Mapping[str, Any]) -> dict[str, set[str]]:
+    """The files each module's functions list (a C++ function names its
+    source and its headers)."""
+    found: dict[str, set[str]] = {}
     for row in (tip.get("functions") or {}).values():
-        if isinstance(row, Mapping) and row.get("module") != module:
-            rows.append(row)
-    return sorted({path for row in rows for path in _row_files(row)} - set(files))
+        if not isinstance(row, Mapping) or not isinstance(row.get("paths"), list):
+            continue
+        files = found.setdefault(str(row.get("module")), set())
+        files.update(path for path in row["paths"] if isinstance(path, str))
+    return found
 
 
-def terms(tip: Mapping[str, Any], module: str, files: Sequence[str]) -> Terms:
-    """What names ``module`` (written in ``files``) and no other module of the repo."""
-    elsewhere = _other_files(tip, module, files)
+def _module_files(tip: Mapping[str, Any], sources: Collection[str]) -> dict[str, set[str]]:
+    """The files each module is written in at the commit: its path and what
+    its functions list. A module no function lists files for (one that only
+    declares constants) has the commit's own files of its stem, from
+    ``sources``: what is there, never what could be."""
+    listed = _listed(tip)
+    found: dict[str, set[str]] = {}
+    for module, row in (tip.get("modules") or {}).items():
+        path = row.get("path") if isinstance(row, Mapping) else None
+        if isinstance(path, str):
+            found[str(module)] = {path} | (listed.get(str(module)) or _beside(path, sources))
+    return found
+
+
+def terms(
+    tip: Mapping[str, Any], module: str, files: Sequence[str], sources: Collection[str] = ()
+) -> Terms:
+    """What names ``module`` (written in ``files``) and no other module of the
+    repo. ``sources`` are the C and C++ files of the commit (``Library``)."""
+    written = _module_files(tip, sources)
+    files = sorted({*files, *written.pop(module, ())})
+    elsewhere = sorted(set().union(*written.values()).difference(files))
     classes = _classes(tip)
     taken = set().union(*(names for owner, names in classes.items() if owner != module))
     file_names = set(map(_file_name, files)) - set(map(_file_name, elsewhere))
@@ -359,6 +368,9 @@ class Library:
 
     texts: Mapping[str, str]  # by path in the kit instance, as `get_source` takes it
     unread: int = 0
+    # The C and C++ files of the commit, by the same paths: which header is
+    # beside which source is asked of the commit, not guessed.
+    sources: frozenset[str] = frozenset()
 
 
 def select(library: Library, wanted: Terms) -> Records:
@@ -431,7 +443,9 @@ def read(entry: RepoEntry, sha: str) -> Library:
             texts[path.removeprefix(prefix)] = contents[oid].decode("utf-8")
         except UnicodeDecodeError:
             continue
-    return Library(texts, unread=len(records) - len(texts))
+    files = gitio.tree_files(entry.path, sha, prefix or ".")
+    sources = frozenset(path.removeprefix(prefix) for path in files if path.endswith(_CPP_SUFFIXES))
+    return Library(texts, unread=len(records) - len(texts), sources=sources)
 
 
 _NOTES: Mapping[State, str] = {

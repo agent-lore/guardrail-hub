@@ -28,7 +28,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 
 ### `guardrail_hub.adrs`
 - class `Terms` — What a record has to name for it to be about one module's file.
-- def `terms` — What names ``module`` (written in ``files``) and no other module of the repo.
+- def `terms` — What names ``module`` (written in ``files``) and no other module of the repo. ``sources`` are the C and C++ files of the commit (``Library``).
 - class `Mention`
 - class `Record` — One decision record that names the module, and where.
 - class `Records` — The decision records that name one module, as of one commit.
