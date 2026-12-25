@@ -1,7 +1,10 @@
 {
  "logic": {
   "docs/quality-guide.md": [
+   "031b4c58127f750d",
+   "129841c2fdd9216b",
    "1a373ad86fe1c6f9",
+   "2383bbd4058babed",
    "24689edbaeb42395",
    "2e539bf0bd3d7edd",
    "67431dffa7996b87",
@@ -38,6 +41,7 @@
    "34d467f069335168",
    "3a9b2b62278de5ff",
    "68b9b13973c66436",
+   "940f1b170d54f3f4",
    "98802e4f75af84b7",
    "a276a6cc304a2ab1",
    "ac04b274247a1d8c",
@@ -61,6 +65,7 @@
    "a2828331a3f58c24",
    "a4c9843033989857",
    "a527fc95c6c6f368",
+   "b036e69ddb716b22",
    "bc15fc0e4087ea81",
    "cdef89775f2cd88b"
   ],
@@ -77,6 +82,7 @@
    "7f9ba3a778df2602",
    "abb76d87f0fcce65",
    "b35573524569108e",
+   "b63346bcbc38a43b",
    "b8b5d463e3716c2c",
    "c0358b1ea4692466",
    "cb14db80eaab4bb7"
@@ -114,7 +120,8 @@
   "tests/guardrail/_measurement.py": [
    "016d2d83f5117388",
    "07dbe45fd7254639",
-   "29c7d8d591eeb29f"
+   "29c7d8d591eeb29f",
+   "43cdf7e424ab85d3"
   ],
   "tests/guardrail/_metrics_render.py": [
    "3ab0125c36a9fbcd",
@@ -127,12 +134,14 @@
    "8a5f7a72be074654",
    "90cf589e15510578",
    "d858b5f332dd6e36",
+   "de38633b559e594a",
    "e73838c55d0fb2ef"
   ],
   "tests/guardrail/_metrics_toolkit.py": [
    "2665c05d9709a87e",
    "283cb53ecd7307bc",
    "2bf6e08b17101b66",
+   "30a62d8527c6eec1",
    "60acb64c6cbdb89a",
    "a7715fa0a6bb0cb7",
    "b126db9b1928e028",
@@ -156,6 +165,11 @@
    "4ba55a84a305c4f5",
    "c3b6a0d8ddfd06bb",
    "fad7f94b8b29a440"
+  ],
+  "tests/guardrail/_suppressions.py": [
+   "282eaeff3c3cd875",
+   "6fa177fb655a6a82",
+   "8e8bd4fb7ec3714f"
   ],
   "tests/guardrail/_tool_catalog.py": [
    "d2ec63619971840a"
@@ -194,6 +208,7 @@
   ],
   "tests/guardrail/test_metrics_budgets.py": [
    "239afa9e717259cd",
+   "314fe3232049bb75",
    "61e6b77e42f49e9c",
    "7a2204075d067ded",
    "9e9a9a1c4724a623",
@@ -220,6 +235,7 @@
    "fe7611ae812ab91d"
   ],
   "tests/test_measure.py": [
+   "2fcdd0f665965af8",
    "465b9d0490f22415",
    "5d40713216a754a4",
    "9cbe1f9314fe9345"
@@ -242,6 +258,7 @@
    "22ffe5ab68dbebe9",
    "29d46538bfcbf40d",
    "4a8bc9303ec37915",
+   "5918a9f88ab41892",
    "8c84c2fc8a664b26",
    "98060553bfba9a1a",
    "a984a287b0e20e0b",
@@ -258,7 +275,10 @@
  },
  "text": {
   "docs/quality-guide.md": [
+   "031b4c58127f750d",
+   "129841c2fdd9216b",
    "1a373ad86fe1c6f9",
+   "2383bbd4058babed",
    "24689edbaeb42395",
    "2e539bf0bd3d7edd",
    "67431dffa7996b87",
@@ -288,6 +308,7 @@
    "1d39bcdf4a4c6ce7",
    "4b9b7a0d3e72830a",
    "59107520861402b8",
+   "5a632b135089b840",
    "6186bfbd35634c9a",
    "8e7819b672ee728e",
    "90b32fb1b95a0059",
@@ -301,6 +322,7 @@
    "4b1f3fd152bfff57",
    "57acabd4dceb1675",
    "581d6c4d99862769",
+   "6c2a6698b25d1ca5",
    "7b4e358ba8aa635d",
    "88719e937e03592b",
    "d811d396fdece021",
@@ -318,6 +340,7 @@
    "7f9ba3a778df2602",
    "abb76d87f0fcce65",
    "b35573524569108e",
+   "b63346bcbc38a43b",
    "b8b5d463e3716c2c",
    "c0358b1ea4692466",
    "cb14db80eaab4bb7"
@@ -358,6 +381,7 @@
   ],
   "tests/guardrail/_measurement.py": [
    "0055410dc9a1f89a",
+   "1ff4065dbf9095ce",
    "81713e17eb0ad6d6",
    "90c0e1aec6a62d19",
    "d6c264c809bd9329"
@@ -365,6 +389,7 @@
   "tests/guardrail/_metrics_render.py": [
    "08f40804832a2401",
    "11ae03622c71bffd",
+   "2160a781d2fba111",
    "3005f41c3c3b54e1",
    "34bf5627549bf202",
    "766925a11efdd01a",
@@ -381,6 +406,7 @@
    "1746cefdd82e76b7",
    "4d48a0fbe8ac4561",
    "53c2a87fdd5aa635",
+   "61d5b1ba6e91e4a9",
    "8f384f00ab53d546",
    "9089625588eb1317",
    "9a5b343689ac86d6",
@@ -403,6 +429,11 @@
    "259b4e79983e0224",
    "5964e31407c4e32a",
    "665fc5871f384060"
+  ],
+  "tests/guardrail/_suppressions.py": [
+   "1d2ab1e415db9a70",
+   "d9ddb616118581c2",
+   "fdd3127c1c19a9da"
   ],
   "tests/guardrail/_tool_catalog.py": [
    "dcbc5393bc405435",
@@ -453,6 +484,7 @@
    "6f1398093ba77831",
    "770fb229037e6a8c",
    "7e57506452a4c501",
+   "94c3108bc9456819",
    "95a793d43ccb65df",
    "b131894940b6ff25",
    "ffad7b8e4df51629"
@@ -473,6 +505,7 @@
    "94ee6dca394d0e53"
   ],
   "tests/test_measure.py": [
+   "671a559b7fa4b7d3",
    "8e22788280628be5",
    "ac29e3ceae3e2384",
    "e714c7da480f47b2",
@@ -496,6 +529,7 @@
    "37901bdc393506ba",
    "3b77084fd40a96bb",
    "529d1e902f22bf3f",
+   "608b37d30cddf85c",
    "659529cb32a78799",
    "66fe749d7f716ef1",
    "6f4ff0db6c60b6ef",
