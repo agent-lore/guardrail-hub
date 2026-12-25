@@ -100,9 +100,11 @@ class Measuring:
         """Measure every mainline commit not yet measured — one repo, or all.
 
         Returns how many commits this call measured. One pass runs at a time:
-        a call that finds a pass already running returns 0 at once, and that
-        pass goes round again (all repos, plain options) before it ends — so
-        any number of refresh clicks costs one waiting thread, not one each.
+        a call that finds a pass already running does not wait for it. It
+        leaves word, and that pass goes round again (all repos, plain options)
+        before it ends — so any number of refresh clicks costs one waiting
+        thread, not one each. A call that left word and then finds the pass
+        gone takes that round itself: nobody else would.
         A plain pass goes round as soon as the repo it is in is done, so newly
         fetched commits do not wait behind the rest of the fleet's history.
         Stops early after ``stop()``. Nothing a repo does can raise out of
@@ -110,24 +112,33 @@ class Measuring:
         gap. ``on_result`` hears ``(repo, sha, outcome)`` per commit, where
         outcome is ``"measured"`` or the failure reason.
         """
-        if not self.enabled:
+        if not self.enabled or self._stopping.is_set():
             return 0
-        # Flag first, then try the lock: the running pass either sees the flag
-        # or has already let go of the lock, so a request is never lost.
-        self._wanted.set()
-        if not self._pass.acquire(blocking=False):
-            return 0
-        try:
-            names = list(self._entries) if name is None else [name]
-            done = 0
-            while self._wanted.is_set() and not self._stopping.is_set():
-                self._wanted.clear()
+        done = 0
+        # This call's own round, if no pass is running. If one is, the call
+        # cannot wait: it leaves word, and whoever has the lock goes round.
+        if self._pass.acquire(blocking=False):
+            try:
+                names = list(self._entries) if name is None else [name]
                 done += self._one_pass(names, pre_adoption, force, on_result)
-                names = list(self._entries)
-                pre_adoption = force = False
-            return done
-        finally:
-            self._pass.release()
+            finally:
+                self._pass.release()
+        else:
+            self._wanted.set()
+        # Then every round asked for meanwhile, by anyone. Word is left before
+        # the lock is tried again, and looked for only once the lock is let go
+        # of: a request that finds the lock held has left word before that
+        # look, and one that comes after it finds the lock free. Neither is
+        # lost, and only a round over every repo takes the word away.
+        while self._wanted.is_set() and not self._stopping.is_set():
+            if not self._pass.acquire(blocking=False):
+                break
+            try:
+                self._wanted.clear()
+                done += self._one_pass(list(self._entries), False, False, on_result)
+            finally:
+                self._pass.release()
+        return done
 
     def _one_pass(
         self, names: list[str], pre_adoption: bool, force: bool, on_result: Heard | None
