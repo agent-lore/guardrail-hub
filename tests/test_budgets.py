@@ -59,6 +59,29 @@ def test_levels() -> None:
     assert statuses["future_metric"].actual is None
 
 
+def test_a_suppression_budget_is_classified_only_where_the_count_was_measured() -> None:
+    arch = {"budgets": {"type_ignores": 5, "skipped_tests": 0, "lint_suppressions": 3}}
+    counts = {"lint_suppressions": 4, "no_cover_pragmas": 0, "skipped_tests": 0}
+
+    python = {
+        s.key: s
+        for s in budget_statuses(arch, make_metrics(suppressions=counts | {"type_ignores": 5}))
+    }
+    cpp = {s.key: s for s in budget_statuses(arch, make_metrics(suppressions=counts))}
+    before_kit_1_9_9 = {s.key: s for s in budget_statuses(arch, make_metrics())}
+
+    assert {key: (s.level, s.actual) for key, s in python.items()} == {
+        "lint_suppressions": ("breach", 4),
+        "skipped_tests": ("ok", 0),
+        "type_ignores": ("held", 5),
+    }
+    assert {s.policy for s in python.values()} == {"review"}  # reported, never blocking
+    # C++ has no type suppressions to count, and an older snapshot counted none
+    # of these: no number, which is not a zero.
+    assert (cpp["type_ignores"].level, cpp["type_ignores"].actual) == ("unknown", None)
+    assert {(s.level, s.actual) for s in before_kit_1_9_9.values()} == {("unknown", None)}
+
+
 def test_a_removed_key_that_was_an_invariant_says_what_deleting_it_changes() -> None:
     def note(review: dict) -> str:
         """The note for the file as TOML reads it: the gates sit under [review]."""

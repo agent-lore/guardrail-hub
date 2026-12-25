@@ -159,6 +159,8 @@ def build_architecture_skeleton(
         "# module_cycles          = 0     # invariant",
         "# cross_module_private_refs = TODO  # python-only seam; today's count, then down",
         "# tests_private_imports     = TODO  # python-only seam; today's count, then down",
+        "# Optional: type_ignores, lint_suppressions, no_cover_pragmas and skipped_tests",
+        "# count checks switched off in place. Declare one at today's count, then down.",
         "# A budget is a ratchet: set it to today's count and lower it as the count",
         "# falls. Sizes and counts of functions, modules and dependencies are",
         "# deliberately absent: [review] judges each one against the PR's base.",
