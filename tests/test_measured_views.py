@@ -999,6 +999,25 @@ def test_a_repo_with_nothing_measured_counts_what_is_pending_once(
     assert (answers, len(counted)) == ([3, 3, 3], 1)
 
 
+def test_a_checkout_that_comes_back_has_its_pending_commits_counted_again(
+    tmp_path: Path,
+) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    config = _config(repo, tmp_path / "cache")
+    store, entry = RepoStore(config), config.repos[0]
+    away = tmp_path / "moved-away"
+
+    before = store.findings_coverage(entry).pending
+    repo.rename(away)
+    during = store.findings_coverage(entry).pending
+    away.rename(repo)  # back at the same commit, with nothing measured since
+    after = store.findings_coverage(entry).pending
+
+    # Nothing is claimed about a repo that cannot be read, and what was known
+    # before it went is not taken for what is true now it is back.
+    assert (before, during, after) == (3, 0, 3)
+
+
 def test_a_pre_adoption_pass_borrows_the_config_for_a_head_parked_before_the_kit(
     tmp_path: Path,
 ) -> None:
