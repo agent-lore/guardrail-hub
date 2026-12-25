@@ -141,6 +141,41 @@ def test_a_file_name_two_modules_share_names_neither() -> None:
     assert _record(text, "shop.web.config") is None
 
 
+PARALLEL = {
+    "modules": {
+        "shop.admin.api.config": {"path": "src/shop/admin/api/config.py"},
+        "shop.public.api.config": {"path": "src/shop/public/api/config.py"},
+        "shop.util": {"path": "src/shop/util.py"},
+        "vendored.util": {"path": "vendor/src/shop/util.py"},
+    }
+}
+
+
+@pytest.mark.parametrize(
+    ("written", "names"),
+    [
+        # The end of two files' paths names neither of them.
+        ("api/config.py", []),
+        ("admin/api/config.py", ["shop.admin.api.config"]),
+        ("src/shop/public/api/config.py", ["shop.public.api.config"]),
+        ("checkout/src/shop/admin/api/config.py", ["shop.admin.api.config"]),
+        # One file's whole path is the end of another's: each is named in full.
+        ("src/shop/util.py", ["shop.util"]),
+        ("vendor/src/shop/util.py", ["vendored.util"]),
+        ("checkout/vendor/src/shop/util.py", ["vendored.util"]),
+        ("shop/util.py", []),
+    ],
+)
+def test_a_written_path_names_the_one_file_it_can_only_be(written: str, names: list[str]) -> None:
+    named = [
+        module
+        for module, row in PARALLEL["modules"].items()
+        if adrs.terms(PARALLEL, module, [row["path"]]).kind(written)
+    ]
+
+    assert named == names
+
+
 def test_a_package_is_not_named_by_its_init_file() -> None:
     assert _record("# Packages\n\nevery `__init__.py` stays empty\n", "shop.lcma") is None
 
@@ -191,6 +226,17 @@ def test_a_quoted_line_is_flat_and_cut_to_length() -> None:
     assert len(mention.text) == adrs.LINE_SHOWN
     assert mention.text.startswith("`EdgeStore` [31m and xxx")
     assert mention.text.endswith("…")
+
+
+def test_a_line_cut_to_length_keeps_what_matched_in_it() -> None:
+    line = "intro " * 60 + "then `shop.lcma.edge_store` decides it and " + "tail " * 60
+    record = _record("# Edges\n\n" + line + "\n")
+
+    assert record is not None
+    (mention,) = record.mentions
+    assert (mention.kind, len(mention.text) <= adrs.LINE_SHOWN) == ("module", True)
+    assert "intro then `shop.lcma.edge_store` decides it and tail" in mention.text
+    assert mention.text.startswith("…intro") and mention.text.endswith("…")
 
 
 # ── Which records are listed ───────────────────────────────────────────
@@ -465,7 +511,9 @@ def test_an_unreadable_repo_is_asked_again_next_time(tmp_path: Path) -> None:
     assert (failed.state, found.state) == ("unreadable", "found")
 
 
-def test_a_record_that_is_not_text_is_read_without_failing(tmp_path: Path) -> None:
+def test_a_record_that_is_not_utf8_is_left_unread_and_said_so(tmp_path: Path) -> None:
+    # `get_source` refuses a file that is not UTF-8, so a record listed from
+    # one would be a path nobody can open.
     repo, _ = make_measurable_repo(tmp_path)
     path = repo / "docs" / "adr" / "0001-binary.md"
     path.parent.mkdir(parents=True)
@@ -475,8 +523,8 @@ def test_a_record_that_is_not_text_is_read_without_failing(tmp_path: Path) -> No
 
     found = _find(repo)
 
-    (record,) = found.records
-    assert record.mentions[0].text == "`mini.core` here"
+    assert (found.state, found.records, found.read, found.unread) == ("none", (), 0, 1)
+    assert "not UTF-8" in adrs.payload(found)["note"]
 
 
 def test_a_repo_that_cannot_be_read_is_reported_not_raised(tmp_path: Path) -> None:
