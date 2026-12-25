@@ -29,6 +29,7 @@ from tests.conftest import (
 from guardrail_hub import mcp_answers, measure, triage
 from guardrail_hub.config import HubConfig, LithosConfig, MeasureConfig, ServerConfig
 from guardrail_hub.errors import LithosError
+from guardrail_hub.findings import FindingHistory
 from guardrail_hub.lithos_tasks import (
     FINDING_KEY,
     FINDING_TAG,
@@ -414,6 +415,36 @@ async def test_a_cluster_lists_the_decision_records_that_name_its_file(hub: Hub)
     )
     assert listed["lines"] == [{"line": 7, "kind": "module", "text": "`mini.core` keeps it."}]
     assert other["decision_records"] is None  # not a file
+
+
+async def test_a_measurement_landing_mid_answer_leaves_the_records_of_the_commit_described(
+    hub: Hub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = (hub.repo / CORE).read_text(encoding="utf-8")
+    engine = "\n\nclass RoutingEngine:\n    def go(self) -> int:\n        return 1\n"
+    record = "# Routing\n\n`RoutingEngine` owns the routes.\n"
+    commit_files(
+        hub.repo, {CORE: source + engine, "docs/adr/0001-routing.md": record}, "add an engine"
+    )
+    hub.store.backfill()
+    with_engine = git(hub.repo, "rev-parse", "HEAD").strip()
+    commit_files(hub.repo, {CORE: source}, "remove the engine")  # not measured yet
+    read, landed = hub.store.findings_history, []
+
+    def then_the_next_commit_lands(entry: RepoEntry) -> FindingHistory | None:
+        history = read(entry)
+        if not landed:
+            landed.append(hub.store.backfill())
+        return history
+
+    monkeypatch.setattr(hub.store, "findings_history", then_the_next_commit_lands)
+
+    cluster = await hub.tools.get_cluster("mini", CORE)
+
+    # One commit throughout: the class the record names is still in the file there.
+    assert cluster["coverage"]["measured"] == with_engine
+    assert cluster["decision_records"]["state"] == "found"
+    assert landed == [1]
 
 
 def test_a_record_with_an_unquotable_file_name_does_not_fail_the_tool(hub: Hub) -> None:
