@@ -215,8 +215,11 @@ def test_the_drift_panel_says_which_repo_has_kit_files_worded_differently(tmp_pa
 
     page = TestClient(create_app(config)).get("/drift").text
 
-    assert "1 of them match in logic and are written" in " ".join(page.split())
-    assert "guardrail-hub upgrade --repo fixture --dry-run" in page
+    text = " ".join(page.split())
+    assert "1 of them match in logic and are written" in text
+    # Named here: the command reads the working copy, which may be on another commit.
+    assert "That is not drift: <code>tests/guardrail/_index.py</code>." in text
+    assert "In a working copy, <code>guardrail-hub upgrade --repo fixture --dry-run</code>" in text
 
 
 def test_health(client: TestClient) -> None:
@@ -306,6 +309,9 @@ def test_repo_page_shows_hotspots_and_coupling_panels(tmp_path: Path) -> None:
 
     assert "Change coupling" in page
     assert "Hotspots" in page
+    # Eleven columns: the table scrolls inside its panel, never the whole page.
+    hotspots = page[page.index("<h2>Hotspots") :].split("</section>")[0]
+    assert '<div class="table-scroll"><table' in hotspots
     assert "fixture.core" in page and "fixture.web" in page
     assert "components/Web.md" in page  # component drill-down links
     # No subject here names its kind, so the fix columns say they undercount.
