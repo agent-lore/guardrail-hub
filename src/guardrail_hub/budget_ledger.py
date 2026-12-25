@@ -21,7 +21,6 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from guardrail_hub import gitio
-from guardrail_hub.errors import RepoAccessError
 from guardrail_hub.models import BudgetEvent, RepoEntry
 
 ARCHITECTURE_PATH = "docs/architecture.toml"
@@ -100,15 +99,15 @@ class _Scan:
     files: dict[str, Entry] = field(default_factory=dict)
 
     def parsed(self, oid: str) -> dict[str, Any] | None:
+        """The TOML in one blob (None: it does not parse). Raises
+        RepoAccessError where git cannot give the blob: that is no verdict on
+        the file, and a walk that left it out would compare the wrong commits."""
         if oid not in self.blobs:
-            try:
-                self.blobs[oid] = _toml(gitio.blob_bytes(self.entry.path, oid))
-            except RepoAccessError:
-                return None  # not cached: a transient failure may not repeat
+            self.blobs[oid] = _toml(gitio.blob_bytes(self.entry.path, oid))
         return self.blobs[oid]
 
     def exception_files(self, listing: list[tuple[str, str]]) -> dict[str, Entry]:
-        """The exception files at one commit; an unreadable one keeps its last state."""
+        """The exception files at one commit; one that does not parse keeps its last state."""
         files: dict[str, Entry] = {}
         for path, oid in listing:
             parsed = _exception_entry(self.parsed(oid)) or self.files.get(path)
@@ -118,14 +117,12 @@ class _Scan:
 
     def limits_at(self, sha: str) -> tuple[Limits, Limits] | None:
         """``(budgets, exceptions)`` at one commit, or None when architecture.toml is
-        missing or unreadable there (that commit is skipped, not a break)."""
+        absent or does not parse there (that commit is skipped, not a break).
+        Raises RepoAccessError where git cannot read the commit."""
         arch_rel = architecture_path(self.entry)
-        try:
-            listing = gitio.tree_blobs(
-                self.entry.path, sha, arch_rel, exceptions_path(self.entry) + "/"
-            )
-        except RepoAccessError:
-            return None
+        listing = gitio.tree_blobs(
+            self.entry.path, sha, arch_rel, exceptions_path(self.entry) + "/"
+        )
         arch_oid, exception_blobs = _split_listing(listing, arch_rel)
         arch = self.parsed(arch_oid) if arch_oid else None
         budgets = _numeric_budgets(arch)
@@ -166,8 +163,10 @@ def mine_ledger(entry: RepoEntry, ref: str) -> tuple[BudgetEvent, ...]:
     """One BudgetEvent per budget or exception change between mainline commits.
 
     The first commit with a parseable architecture.toml is the baseline
-    (adopting the kit is not an "event"); commits where it is missing or
-    unreadable are skipped, matching the metric history walker.
+    (adopting the kit is not an "event"); commits where it is absent or does
+    not parse are skipped, matching the metric history walker. Raises
+    RepoAccessError where git cannot read a commit of the walk: a ledger that
+    left one out would report a change that was made and undone as no change.
     """
     scan = _Scan(entry)
     events: list[BudgetEvent] = []

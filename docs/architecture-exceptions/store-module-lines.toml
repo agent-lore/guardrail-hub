@@ -1,0 +1,5 @@
+metric = "module_lines"
+target = "guardrail_hub.store"
+limit = 810
+reason = "The one place the web layer and the CLI read repos through: every view is kept here under one lock and one rule for what an outage may leave behind, which is what the last changes were about (a failed read is never kept). It passed 800 lines when a checkout that did not answer stopped being kept, six lines that belong beside the snapshot and the hotspots they guard. There is a real seam and it is not taken here: the measuring pass (`measurement`, `backfill`, `stop` and what they use, about 180 lines) has its own state and its own reason to change. Moving it changes how every caller starts and stops measuring, the tests included, so it is a change of its own and should not ride on a fix for failed reads."
+review = "Remove this file when the measuring pass has a module of its own. Do that before adding to the store again: the limit leaves room for a fix, not for another view."

@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import tomllib
 from dataclasses import dataclass
+from typing import Any
 
+from guardrail_hub.errors import RepoAccessError
 from guardrail_hub.models import RepoEntry
 
 _CPP_SUFFIXES = (".h", ".hpp", ".c", ".cc", ".cpp")
@@ -55,12 +57,32 @@ class ArchMap:
         return best
 
 
-def load_archmap(entry: RepoEntry) -> ArchMap | None:
-    """ArchMap for a registered repo, or None when its config is absent/invalid."""
+def _config(entry: RepoEntry) -> dict[str, Any] | None:
+    """What the repo's architecture.toml says (None: it has none, or one that
+    is not UTF-8 TOML).
+
+    Raises RepoAccessError where the file cannot be looked at (the checkout is
+    away, the file cannot be read): that is not a repo without a config. A
+    checkout that is there without the entry's subdir is a repo without one.
+    """
+    path = entry.root / "docs" / "architecture.toml"
     try:
-        raw = (entry.root / "docs" / "architecture.toml").read_text(encoding="utf-8")
-        arch = tomllib.loads(raw)
-    except (OSError, tomllib.TOMLDecodeError):
+        return tomllib.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        if entry.path.is_dir():
+            return None
+        raise RepoAccessError(f"checkout not found at {entry.path}") from None
+    except OSError as exc:
+        raise RepoAccessError(f"cannot read {path}: {exc}") from exc
+    except ValueError:
+        return None
+
+
+def load_archmap(entry: RepoEntry) -> ArchMap | None:
+    """ArchMap for a registered repo, or None when its config is absent/invalid.
+    Raises RepoAccessError where the config cannot be read at all."""
+    arch = _config(entry)
+    if arch is None:
         return None
     project = arch.get("project", {})
     root_package = project.get("root_package")
