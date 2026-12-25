@@ -98,7 +98,9 @@ views run from `[project]` + `[components]`/`[tiers]` + `[domain]` alone.
 and it generates nothing. At the repository root (the nearest directory at or
 above this instance that holds `.git`) `AGENTS.md` holds the agent
 instructions and `CLAUDE.md` is the one line `@AGENTS.md`, because Codex does
-not follow an `@` import. It is skipped where there is no `.git`, and
+not follow an `@` import. They are two files: a pair where one is a link to
+the other is refused, and so is an `AGENTS.md` that is only an import. It is
+skipped where there is no `.git`, and
 `[conventions] agent_instructions = false` turns it off. See
 `docs/quality-guide.md`.
 

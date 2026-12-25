@@ -171,6 +171,23 @@ def test_apply_cpp_target(tmp_path: Path) -> None:
     assert "pytest.ini" in report
 
 
+def _steps(report: str) -> str:
+    return report.split("Port checklist", 1)[1]
+
+
+def test_the_checklist_names_the_root_instruction_files_before_the_first_run(
+    tmp_path: Path,
+) -> None:
+    # test_agent_instructions fails a first run in a repo that lacks the pair
+    python = _steps(apply_kit(make_target(tmp_path)))
+    cpp = _steps(apply_kit(make_cpp_target(tmp_path), language="cpp", root_package="agent"))
+
+    for steps, first_run in ((python, "Run `make diagrams`"), (cpp, "Run `pytest tests/guardrail")):
+        prerequisite = steps.index("CLAUDE.md is a separate file whose one line is")
+        assert prerequisite < steps.index(first_run)
+        assert "[conventions] agent_instructions = false" in steps
+
+
 def test_apply_cpp_requires_root_package(tmp_path: Path) -> None:
     target = make_cpp_target(tmp_path)
 

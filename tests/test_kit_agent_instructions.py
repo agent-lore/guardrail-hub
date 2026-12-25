@@ -12,6 +12,8 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -65,6 +67,43 @@ def failure(root: Path, files: dict[str, str]) -> str:
 
 def passes(result: subprocess.CompletedProcess[str]) -> bool:
     return result.returncode == 0 and "2 passed" in result.stdout
+
+
+def linked_pair(root: Path, link: str, target: str) -> Path:
+    """A kit instance in a repository where ``link`` is a symlink to ``target``."""
+    repo = a_repo(root, {target: INSTRUCTIONS})
+    (repo / link).symlink_to(target)
+    return kit_instance(repo)
+
+
+def refusal(instance: Path) -> str:
+    """What the check says about ``instance``, which it must refuse."""
+    result = run_check(instance)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    return result.stdout
+
+
+def _in_a_checkout(path: Path) -> bool:
+    return any((directory / ".git").exists() for directory in (path, *path.parents))
+
+
+@pytest.fixture
+def no_repository(tmp_path: Path) -> Iterator[Path]:
+    """A directory with no ``.git`` at or above it.
+
+    ``tmp_path`` is one unless pytest was given a ``--basetemp`` inside a
+    checkout; then the system's temporary directory is tried, and the test is
+    skipped if that sits in a checkout as well.
+    """
+    if not _in_a_checkout(tmp_path):
+        yield tmp_path
+        return
+    with tempfile.TemporaryDirectory() as elsewhere:
+        path = Path(elsewhere).resolve()
+        if _in_a_checkout(path):
+            pytest.skip(f"no directory outside a checkout: tried {tmp_path} and {path}")
+        yield path
 
 
 # --- violations --------------------------------------------------------------- #
@@ -123,6 +162,95 @@ def test_a_repo_that_keeps_everything_in_claude_md_is_told_both_things(tmp_path:
     assert "AGENTS.md is missing" in said
     assert "CLAUDE.md has 2 lines of text" in said
     assert str(tmp_path / "repo") in said  # which directory was looked at
+
+
+# --- one file under two names ------------------------------------------------- #
+def test_claude_md_linked_to_agents_md_is_told_to_replace_the_link(tmp_path: Path) -> None:
+    said = refusal(linked_pair(tmp_path / "repo", "CLAUDE.md", "AGENTS.md"))
+
+    assert "CLAUDE.md is a link to AGENTS.md" in said
+    assert "Writing @AGENTS.md to either name overwrites the instructions" in said
+    assert "delete the link CLAUDE.md, then create a new file CLAUDE.md" in said
+    assert "make @AGENTS.md its only line" not in said  # the fix that would erase them
+    assert "- AGENTS.md" not in said  # the instructions are there
+
+
+def test_replacing_the_linked_claude_md_keeps_the_instructions_and_passes(tmp_path: Path) -> None:
+    repo = linked_pair(tmp_path / "repo", "CLAUDE.md", "AGENTS.md")
+
+    (repo / "CLAUDE.md").unlink()
+    (repo / "CLAUDE.md").write_text(BARE, encoding="utf-8")
+    result = run_check(repo)
+
+    assert passes(result), result.stdout + result.stderr
+    assert (repo / "AGENTS.md").read_text(encoding="utf-8") == INSTRUCTIONS
+
+
+def test_the_import_line_written_through_the_link_is_caught(tmp_path: Path) -> None:
+    repo = linked_pair(tmp_path / "repo", "CLAUDE.md", "AGENTS.md")
+    (repo / "CLAUDE.md").write_text(BARE, encoding="utf-8")  # in place: follows the link
+    assert (repo / "AGENTS.md").read_text(encoding="utf-8") == BARE  # the instructions are gone
+
+    said = refusal(repo)
+
+    assert "AGENTS.md is only the import @AGENTS.md, so it holds no instructions" in said
+    assert "restore them: git log -- AGENTS.md CLAUDE.md" in said
+    assert "CLAUDE.md is a link to AGENTS.md" in said
+
+
+def test_agents_md_linked_to_claude_md_is_told_to_rename_then_passes(tmp_path: Path) -> None:
+    repo = linked_pair(tmp_path / "repo", "AGENTS.md", "CLAUDE.md")
+
+    said = refusal(repo)
+    (repo / "AGENTS.md").unlink()
+    (repo / "CLAUDE.md").rename(repo / "AGENTS.md")
+    (repo / "CLAUDE.md").write_text(BARE, encoding="utf-8")
+    result = run_check(repo)
+
+    assert "AGENTS.md is a link to CLAUDE.md" in said
+    assert "delete the link AGENTS.md, rename CLAUDE.md to AGENTS.md" in said
+    assert "make @AGENTS.md its only line" not in said
+    assert passes(result), result.stdout + result.stderr
+    assert (repo / "AGENTS.md").read_text(encoding="utf-8") == INSTRUCTIONS
+
+
+def test_the_import_line_written_through_a_linked_agents_md_is_caught(tmp_path: Path) -> None:
+    repo = linked_pair(tmp_path / "repo", "AGENTS.md", "CLAUDE.md")
+    (repo / "CLAUDE.md").write_text(BARE, encoding="utf-8")  # the only copy of the text
+
+    said = refusal(repo)
+
+    assert "AGENTS.md is only the import @AGENTS.md" in said
+    assert "AGENTS.md is a link to CLAUDE.md" in said
+
+
+def test_a_hard_linked_pair_is_one_file_under_two_names(tmp_path: Path) -> None:
+    repo = kit_instance(a_repo(tmp_path / "repo", {"AGENTS.md": INSTRUCTIONS}))
+    os.link(repo / "AGENTS.md", repo / "CLAUDE.md")
+
+    said = refusal(repo)
+
+    assert "CLAUDE.md and AGENTS.md are one file under two names" in said
+    assert "delete CLAUDE.md (AGENTS.md keeps the text)" in said
+    assert "make @AGENTS.md its only line" not in said
+
+
+# --- two files that only import ----------------------------------------------- #
+@pytest.mark.parametrize("only", ["@AGENTS.md", "@CLAUDE.md"])
+def test_an_agents_md_that_only_imports_holds_no_instructions(tmp_path: Path, only: str) -> None:
+    said = failure(tmp_path / "repo", {"AGENTS.md": only + "\n", "CLAUDE.md": BARE})
+
+    assert f"AGENTS.md is only the import {only}, so it holds no instructions" in said
+    assert "- CLAUDE.md" not in said  # the import line is already right
+
+
+def test_an_agents_md_that_names_an_import_among_its_instructions_passes(tmp_path: Path) -> None:
+    own = INSTRUCTIONS + "\n@docs/conventions.md\n"
+    repo = a_repo(tmp_path / "repo", {"AGENTS.md": own, "CLAUDE.md": BARE})
+
+    result = run_check(kit_instance(repo))
+
+    assert passes(result), result.stdout + result.stderr
 
 
 # --- the convention kept ------------------------------------------------------ #
@@ -189,8 +317,10 @@ def test_the_switch_written_as_true_leaves_the_check_on(tmp_path: Path) -> None:
     assert result.returncode == 1 and "AGENTS.md is missing" in result.stdout
 
 
-def test_a_tree_with_no_git_directory_above_it_is_skipped_never_an_error(tmp_path: Path) -> None:
-    exported = kit_instance(tmp_path / "exported")
+def test_a_tree_with_no_git_directory_above_it_is_skipped_never_an_error(
+    no_repository: Path,
+) -> None:
+    exported = kit_instance(no_repository / "exported")
 
     result = run_check(exported)
 
