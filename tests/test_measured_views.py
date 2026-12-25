@@ -1226,6 +1226,58 @@ def test_hotspots_sized_by_a_checkout_that_was_gone_are_not_kept(
     assert after == RepoStore(config).hotspots(entry)
 
 
+def test_hotspots_of_a_described_commit_use_that_commits_component_map(tmp_path: Path) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    config = _config(repo, tmp_path / "cache")
+    RepoStore(config).measuring.backfill()
+    store, entry = RepoStore(config), config.repos[0]
+    moved = (
+        mini_architecture(with_store=True)
+        .replace('Core = ["mini.core"]', "Core = []")
+        .replace('Api = ["mini.api", "mini"]', 'Api = ["mini.api", "mini", "mini.core"]')
+    )
+    commit_files(repo, {"docs/architecture.toml": moved}, "core joins the api")  # not measured
+
+    history = store.findings_history(entry)
+    assert history is not None
+    described = {row.module: row.component for row in store.hotspots(entry, history)}
+    branch = {row.module: row.component for row in store.hotspots(entry)}
+
+    # The findings still describe the commit before the move, and so does this.
+    assert (described["mini.core"], branch["mini.core"]) == ("Core", "Api")
+
+
+@pytest.mark.parametrize(
+    ("view", "read_by", "reader"),
+    [("hotspots", hotspots, "mine_hotspots"), ("coupling", coupling, "mine_coupling")],
+)
+def test_a_refresh_forgets_what_is_kept_for_a_described_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, view: str, read_by: object, reader: str
+) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    config = _config(repo, tmp_path / "cache")
+    RepoStore(config).measuring.backfill()
+    store, entry = RepoStore(config), config.repos[0]
+    history = store.findings_history(entry)
+    assert history is not None
+    described = history if view == "hotspots" else history.commits[-1][0]
+    real = getattr(read_by, reader)
+    asked: list[object] = []
+
+    def counted(*args: object, **more: object) -> object:
+        asked.append(args)
+        return real(*args, **more)
+
+    first = getattr(store, view)(entry, described)
+    monkeypatch.setattr(read_by, reader, counted)
+    kept = getattr(store, view)(entry, described)
+    store.refresh(entry.name)
+    again = getattr(store, view)(entry, described)
+
+    assert kept is first  # kept while nothing is refreshed
+    assert len(asked) == 1 and again == first
+
+
 def test_a_series_that_cannot_be_read_is_asked_for_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

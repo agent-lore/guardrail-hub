@@ -66,6 +66,8 @@ State = Literal["found", "none", "absent", "unreadable"]
 _TOKEN = re.compile(r"[\w./-]+")
 # A compound class name (`EdgeStore`), which prose does not use as a word.
 _COMPOUND_CLASS = re.compile(r"[A-Z]\w*[a-z][A-Z]\w*")
+# The suffixes a C or C++ module is written in (the kit reads these as one module).
+_CPP_SUFFIXES = ("h", "hpp", "c", "cc", "cpp")
 _NUMBERED = re.compile(r"\d+")
 _STATUS_LINE = re.compile(r"^[\s>*_-]*status[*_]*\s*:[*_\s]*(?P<status>\S.*)$", re.IGNORECASE)
 _STATUS_HEADING = re.compile(r"^#+\s*status\s*$", re.IGNORECASE)
@@ -163,20 +165,30 @@ def _stem(path: str) -> str:
     return _file_name(path).rsplit(".", 1)[0]
 
 
+def _same_stem(path: str) -> list[str]:
+    """A C or C++ file under each suffix its module can be written in: the
+    module is every file of that stem, and only a module with functions has
+    its header listed anywhere (one that declares constants has none)."""
+    stem, dot, suffix = path.rpartition(".")
+    if not dot or suffix not in _CPP_SUFFIXES:
+        return [path]
+    return [f"{stem}.{other}" for other in _CPP_SUFFIXES]
+
+
 def _row_files(row: object) -> list[str]:
-    """The files one row of the measurement names: a module's path, or the
-    files a function lists (a C++ function names its source and its headers)."""
+    """The files one row of the measurement stands for: a module's path, or
+    the files a function lists (a C++ function names its source and its
+    headers), each with the files of its stem (``_same_stem``)."""
     if not isinstance(row, Mapping):
         return []
     listed = row.get("paths")
     named = listed if isinstance(listed, list) else [row.get("path")]
-    return [path for path in named if isinstance(path, str)]
+    return [file for path in named if isinstance(path, str) for file in _same_stem(path)]
 
 
 def _other_files(tip: Mapping[str, Any], module: str, files: Sequence[str]) -> list[str]:
-    """Every file another module of the repo is written in, ``files`` (the
-    module's own) left out: a header counts for the module whose functions
-    list it."""
+    """Every file another module of the repo is written in, or can be, with
+    ``files`` (the module's own) left out."""
     rows = [row for name, row in (tip.get("modules") or {}).items() if name != module]
     for row in (tip.get("functions") or {}).values():
         if isinstance(row, Mapping) and row.get("module") != module:

@@ -16,7 +16,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 | `guardrail_hub.budget_ledger` | S | 0 | 4 |
 | `guardrail_hub.coupling` | XS | 0 | 1 |
 | `guardrail_hub.coverage_notes` | S | 3 | 5 |
-| `guardrail_hub.findings` | L | 7 | 17 |
+| `guardrail_hub.findings` | L | 8 | 17 |
 | `guardrail_hub.history` | S | 0 | 9 |
 | `guardrail_hub.hotspots` | S | 0 | 4 |
 | `guardrail_hub.measure` | M | 0 | 5 |
@@ -41,7 +41,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 
 ### `guardrail_hub.archmap`
 - class `ArchMap` — Module naming + component ownership rules of one kit instance.
-- def `load_archmap` — ArchMap for a registered repo, or None when its config is absent/invalid. Raises RepoAccessError where the config cannot be read at all.
+- def `load_archmap` — ArchMap for a registered repo as of commit ``at``, or None when it has no config there or an invalid one. Raises RepoAccessError where the commit cannot be read.
 
 ### `guardrail_hub.budget_ledger`
 - def `architecture_path` — Repo-relative path of architecture.toml (subdir-aware for monorepos).
@@ -81,6 +81,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 - def `suggested_limit` — The limit the kit suggests for an exception whose value is ``value``.
 - def `limit_margin` — The room, in percent, a suggested limit leaves above the value (the kit's).
 - def `exception_reviews` — Accepted exceptions that have lapsed, are near their limit, or are stale.
+- class `BoardRepo` — One repo as the Attention board reads it.
 - def `attention_board` — The fleet's findings for one window, each section ranked.
 - class `RepoSummary` — What an overview card says about a repo's findings (default window).
 - def `summarize` — Unaccepted findings new or worse in the default window, and exceptions at risk.

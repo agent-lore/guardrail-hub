@@ -178,7 +178,7 @@ def mine_hotspots(
     it (deleted, or outside the scanned source root) are dropped — history
     can't make something that no longer exists a hotspot.
     """
-    arch = archmap.load_archmap(entry)
+    arch = archmap.load_archmap(entry, ref)
     if arch is None:
         return ()
     commits = gitio.first_parent_numstat(entry.path, ref, MAX_COMMITS)

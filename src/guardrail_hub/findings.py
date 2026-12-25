@@ -20,7 +20,7 @@ import itertools
 import math
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from guardrail_hub.hotspots import decay_weight
 from guardrail_hub.kit import engine
@@ -667,14 +667,21 @@ class _Gathered:
     provisional: list[Coverage] = field(default_factory=list)
 
 
-def _gather(
-    repos: Sequence[tuple[str, FindingHistory | None, Sequence[ModuleHotspot]]],
-    days: int,
-    today: datetime.date,
-) -> _Gathered:
+class BoardRepo(NamedTuple):
+    """One repo as the Attention board reads it."""
+
+    name: str
+    history: FindingHistory | None
+    hotspots: Sequence[ModuleHotspot]  # the fleet panel's: they follow the branch
+    # What its findings are ranked by: the churn up to the commit ``history``
+    # describes (None: the same hotspots, where the two are one commit).
+    ranked_by: Sequence[ModuleHotspot] | None = None
+
+
+def _gather(repos: Sequence[BoardRepo], days: int, today: datetime.date) -> _Gathered:
     """Sort each repo into unmeasured, invalid policy, behind or current, and collect its rows."""
     gathered = _Gathered()
-    for name, history, repo_hotspots in repos:
+    for name, history, repo_hotspots, ranked_by in repos:
         gathered.hotspots += [FleetHotspot(name, h) for h in repo_hotspots]
         if history is None:
             gathered.unmeasured.append(name)
@@ -686,16 +693,13 @@ def _gather(
             gathered.behind.append(name)
         elif history.pending:
             gathered.provisional.append(coverage(name, history))
-        gathered.findings += repo_findings(history, days, today, _churn(repo_hotspots))
+        churn = _churn(repo_hotspots if ranked_by is None else ranked_by)
+        gathered.findings += repo_findings(history, days, today, churn)
         gathered.exceptions += exception_reviews(history)
     return gathered
 
 
-def attention_board(
-    repos: Sequence[tuple[str, FindingHistory | None, Sequence[ModuleHotspot]]],
-    days: int,
-    today: datetime.date,
-) -> AttentionBoard:
+def attention_board(repos: Sequence[BoardRepo], days: int, today: datetime.date) -> AttentionBoard:
     """The fleet's findings for one window, each section ranked."""
     g = _gather(repos, days, today)
     by_score = sorted(g.findings, key=lambda f: (-f.score, f.repo, f.target))
