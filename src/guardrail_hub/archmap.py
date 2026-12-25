@@ -74,6 +74,24 @@ def _config(entry: RepoEntry, at: str) -> dict[str, Any] | None:
         return None
 
 
+def _project(arch: dict[str, Any]) -> tuple[str, str, str] | None:
+    """The root package, language and source layout a config names (None: its
+    ``[project]`` is not a table, or says one of them as something else).
+
+    A config that parses and is in another shape is one repo's mistake: it
+    has no map, and the rest of the fleet is unaffected.
+    """
+    project = arch.get("project")
+    if not isinstance(project, dict):
+        return None
+    root_package = project.get("root_package")
+    language = project.get("language", "python")
+    src_layout = project.get("src_layout", "src")
+    if isinstance(root_package, str) and isinstance(language, str) and isinstance(src_layout, str):
+        return root_package, language, src_layout
+    return None
+
+
 def load_archmap(entry: RepoEntry, at: str) -> ArchMap | None:
     """ArchMap for a registered repo as of commit ``at``, or None when it has
     no config there or an invalid one. Raises RepoAccessError where the commit
@@ -83,19 +101,11 @@ def load_archmap(entry: RepoEntry, at: str) -> ArchMap | None:
     to modules and components is that commit's config, whatever is checked
     out or edited since.
     """
-    arch = _config(entry, at)
-    if arch is None:
+    arch = _config(entry, at) or {}
+    named, components = _project(arch), arch.get("components")
+    if named is None or not isinstance(components, dict):
         return None
-    project, components = arch.get("project"), arch.get("components")
-    if not isinstance(project, dict) or not isinstance(components, dict):
-        return None
-    root_package = project.get("root_package")
-    language = project.get("language", "python")
-    src_layout = project.get("src_layout", "src")
-    # A config that parses and says something else here is one repo's
-    # mistake: it has no map, and the rest of the fleet is unaffected.
-    if not all(isinstance(value, str) for value in (root_package, language, src_layout)):
-        return None
+    root_package, language, src_layout = named
     parts = [p for p in (entry.subdir, src_layout) if p]
     if language != "cpp":
         parts.append(root_package)
