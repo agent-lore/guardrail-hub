@@ -163,17 +163,25 @@ def _stem(path: str) -> str:
     return _file_name(path).rsplit(".", 1)[0]
 
 
+def _row_files(row: object) -> list[str]:
+    """The files one row of the measurement names: a module's path, or the
+    files a function lists (a C++ function names its source and its headers)."""
+    if not isinstance(row, Mapping):
+        return []
+    listed = row.get("paths")
+    named = listed if isinstance(listed, list) else [row.get("path")]
+    return [path for path in named if isinstance(path, str)]
+
+
 def _other_files(tip: Mapping[str, Any], module: str, files: Sequence[str]) -> list[str]:
     """Every file another module of the repo is written in, ``files`` (the
-    module's own) left out: each one's path, and the further files its
-    functions list (a C++ source's headers)."""
-    rows = (tip.get("modules") or {}).items()
-    found = {row.get("path") for name, row in rows if name != module and isinstance(row, Mapping)}
+    module's own) left out: a header counts for the module whose functions
+    list it."""
+    rows = [row for name, row in (tip.get("modules") or {}).items() if name != module]
     for row in (tip.get("functions") or {}).values():
-        listed = row.get("paths") if isinstance(row, Mapping) else None
-        if isinstance(listed, list) and row.get("module") != module:
-            found.update(path for path in listed if isinstance(path, str))
-    return sorted(path for path in found if isinstance(path, str) and path not in files)
+        if isinstance(row, Mapping) and row.get("module") != module:
+            rows.append(row)
+    return sorted({path for row in rows for path in _row_files(row)} - set(files))
 
 
 def terms(tip: Mapping[str, Any], module: str, files: Sequence[str]) -> Terms:

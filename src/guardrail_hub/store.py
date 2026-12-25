@@ -145,6 +145,10 @@ class RepoStore:
         self._ledgers: dict[str, tuple[str, tuple[BudgetEvent, ...]]] = {}
         self._couplings: dict[str, tuple[str, tuple[CouplingPair, ...]]] = {}
         self._hotspots: dict[str, tuple[str, tuple[ModuleHotspot, ...]]] = {}
+        # The same two as of the commit an answer describes, kept apart: a page
+        # that follows the branch would otherwise take turns with it.
+        self._couplings_at: dict[str, tuple[str, tuple[CouplingPair, ...]]] = {}
+        self._hotspots_at: dict[str, tuple[str, tuple[ModuleHotspot, ...]]] = {}
         # Each repo's decision records at the last commit asked about.
         self._records: dict[str, tuple[str, adrs.Library]] = {}
         # Per repo: the cache key, the history, and the commits still to measure
@@ -441,16 +445,18 @@ class RepoStore:
         read: Callable[[str], tuple[Row, ...]],
         *,
         measured: bool = False,
+        at: str = "",
     ) -> tuple[Row, ...]:
         """What ``read`` finds at the default branch's tip, kept until the tip
-        moves (with ``measured``: or a measurement lands).
+        moves (with ``measured``: or a measurement lands). With ``at``, what
+        it finds at that commit, kept until another is asked about.
 
         Empty while the repo cannot be read, and that is never kept: an outage
         does not move the tip, so an empty answer kept from one would stand
         until the next commit. The next read asks again.
         """
         try:
-            tip = _tip(entry)
+            tip = at or _tip(entry)
             key = f"{tip}:{self._generation(entry.name)}" if measured else tip
             with self._lock:
                 cached = kept.get(entry.name)
@@ -467,23 +473,35 @@ class RepoStore:
         """Budget-change events from the default branch."""
         return self._by_tip(self._ledgers, entry, lambda tip: budget_ledger.mine_ledger(entry, tip))
 
-    def coupling(self, entry: RepoEntry) -> tuple[CouplingPair, ...]:
-        """Cross-component co-change pairs from the default branch."""
-        return self._by_tip(self._couplings, entry, lambda tip: coupling.mine_coupling(entry, tip))
+    def coupling(self, entry: RepoEntry, at: str = "") -> tuple[CouplingPair, ...]:
+        """Cross-component co-change pairs from the default branch: all of its
+        history, or with ``at`` (a commit an answer describes) up to there."""
+        kept = self._couplings_at if at else self._couplings
+        return self._by_tip(kept, entry, lambda ref: coupling.mine_coupling(entry, ref), at=at)
 
-    def hotspots(self, entry: RepoEntry) -> tuple[ModuleHotspot, ...]:
+    def hotspots(
+        self, entry: RepoEntry, described: findings.FindingHistory | None = None
+    ) -> tuple[ModuleHotspot, ...]:
         """Module hotspots from the default branch.
 
         Enrichment (SLOC, complexity) comes from the current snapshot, which
         may be a hub measurement that lands later. On an unmanaged worktree
         it can lag an uncommitted regeneration until the next refresh — the
         churn side is pure committed history either way.
+
+        With ``described``, the history an answer is built from: churn up to
+        the commit it describes, sized by that commit's measurement. A
+        measurement that lands meanwhile then cannot leave a module's hotspot
+        and its findings describing different commits.
         """
 
-        def mine(tip: str) -> tuple[ModuleHotspot, ...]:
-            return hotspots.mine_hotspots(entry, tip, self.snapshot(entry).metrics)
+        def mine(ref: str) -> tuple[ModuleHotspot, ...]:
+            sizes = self.snapshot(entry).metrics if described is None else described.tip
+            return hotspots.mine_hotspots(entry, ref, sizes)
 
-        return self._by_tip(self._hotspots, entry, mine, measured=True)
+        if described is None:
+            return self._by_tip(self._hotspots, entry, mine, measured=True)
+        return self._by_tip(self._hotspots_at, entry, mine, at=described.commits[-1][0])
 
     def findings_history(self, entry: RepoEntry) -> findings.FindingHistory | None:
         """Every finding across the measured mainline, cached by tip and measurements.
@@ -530,7 +548,7 @@ class RepoStore:
         history = self.findings_history(entry)
         if history is None or history.error:
             return None  # the page falls back to the plain table and its policy error
-        churn = {h.module: h.churn for h in self.hotspots(entry)}
+        churn = {h.module: h.churn for h in self.hotspots(entry, history)}
         rows = findings.repo_findings(
             history, findings.DEFAULT_WINDOW, datetime.date.today(), churn
         )
@@ -636,7 +654,7 @@ class RepoStore:
         cover = self._covered(entry, history)
         if history is None:
             return None, [], cover
-        churn = {h.module: h.churn for h in self.hotspots(entry)}
+        churn = {h.module: h.churn for h in self.hotspots(entry, history)}
         rows = findings.repo_findings(history, days, datetime.date.today(), churn)
         return history, sorted(rows, key=lambda f: -f.score), cover
 
