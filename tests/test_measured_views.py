@@ -10,6 +10,10 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
+import signal
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -435,6 +439,11 @@ class SlowAnalyzer:
             return False
         return True
 
+    def end(self) -> None:
+        """End the analyzer, so a test that fails leaves nothing waiting on it."""
+        if self.running():
+            os.kill(int(self.started.read_text(encoding="utf-8")), signal.SIGKILL)
+
 
 def _slow_analyzer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SlowAnalyzer:
     slow = SlowAnalyzer(started=tmp_path / "analyzer.pid", exports=tmp_path / "exports")
@@ -529,6 +538,151 @@ def test_a_stopping_hub_waits_for_the_measuring_pass_before_it_is_done(
     assert left == []
 
 
+def _started(slow: SlowAnalyzer, seconds: float = 10) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline and not slow.started.exists():
+        time.sleep(0.02)
+    return slow.running()
+
+
+def test_a_stopping_store_ends_a_measurement_a_request_asked_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A comparison of two commits measures them itself, outside any pass.
+    repo, (_, _, head) = make_measurable_repo(tmp_path)
+    config = _config(repo, tmp_path / "cache")
+    store = RepoStore(config)
+    slow = _slow_analyzer(tmp_path, monkeypatch)
+    answers: list[Measurement | None] = []
+    asking = threading.Thread(
+        target=lambda: answers.append(store.measurement(config.repos[0], head))
+    )
+
+    asking.start()
+    try:
+        was_running = _started(slow)
+        asked = store.stop()
+        stopped = _stopped_within(store, 10)
+        left = (slow.running(), list(slow.exports.iterdir()))
+    finally:
+        store.stop()
+        slow.end()
+        asking.join(timeout=10)
+
+    assert was_running and asked is False  # not done while its analyzer runs
+    assert stopped
+    assert left == (False, [])
+    (answer,) = answers
+    assert answer is not None and answer.status == "failed"
+    assert not list((tmp_path / "cache").rglob("*"))  # nothing cached, nothing noted
+
+
+def test_a_stopped_store_measures_nothing_a_request_asks_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Nothing waits for a measurement begun after the stop was answered.
+    repo, (_, _, head) = make_measurable_repo(tmp_path)
+    config = _config(repo, tmp_path / "cache")
+    store = RepoStore(config)
+    slow = _slow_analyzer(tmp_path, monkeypatch)
+
+    stopped = store.stop()
+    try:
+        answer = store.measurement(config.repos[0], head)
+    finally:
+        slow.end()
+
+    assert stopped
+    assert answer is not None and (answer.status, answer.error) == ("failed", "the hub is stopping")
+    assert (slow.started.exists(), list(slow.exports.iterdir())) == (False, [])
+    assert store.stop()  # and nothing is left counted as running
+
+
+@pytest.mark.parametrize(
+    ("ended_by", "still_to_measure"),
+    [
+        # The whole service being stopped: no pass has been through the commit.
+        (signal.SIGTERM, 1),
+        # The machine ending it (out of memory): a pass has, and may again.
+        (signal.SIGKILL, 0),
+    ],
+)
+def test_an_analyzer_ended_with_the_hub_leaves_its_commit_to_measure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ended_by: int, still_to_measure: int
+) -> None:
+    # A stop of the service signals the analyzer as well as the hub, and the
+    # analyzer dies before the hub has been told to stop anything.
+    repo, (_, _, head) = make_measurable_repo(tmp_path)
+    entry = _config(repo, tmp_path / "cache").repos[0]
+    slow = _slow_analyzer(tmp_path, monkeypatch)
+    answers: list[Measurement] = []
+    measuring = threading.Thread(
+        target=lambda: answers.append(measure.measure(tmp_path / "cache", entry, head))
+    )
+
+    measuring.start()
+    try:
+        was_running = _started(slow)
+        os.kill(int(slow.started.read_text(encoding="utf-8")), ended_by)
+        measuring.join(timeout=10)  # the signal ends it, not the clean-up below
+    finally:
+        slow.end()
+        measuring.join(timeout=10)
+
+    assert was_running
+    assert [a.status for a in answers] == ["failed"]
+    assert measure.pending(tmp_path / "cache", entry, head, 1) == still_to_measure
+
+
+@pytest.mark.parametrize(
+    ("at", "ended_by", "still_to_measure"),
+    [
+        # Reading the commit's config, then exporting its tree: the two steps
+        # before the analyzer starts.
+        ("ls-tree", "TERM", 1),
+        ("archive", "TERM", 1),
+        ("archive", "HUP", 1),
+        ("archive", "INT", 1),
+        ("archive", "KILL", 0),
+    ],
+)
+def test_git_ended_with_the_hub_leaves_its_commit_to_measure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, at: str, ended_by: str, still_to_measure: int
+) -> None:
+    # A stop of the service can land while git is still exporting the commit:
+    # git dies of the signal before the hub has been told to stop anything.
+    repo, (_, _, head) = make_measurable_repo(tmp_path)
+    entry = _config(repo, tmp_path / "cache").repos[0]
+    real_git = shutil.which("git")
+    fake = tmp_path / "bin" / "git"
+    fake.parent.mkdir()
+    fake.write_text(
+        f'#!/bin/sh\n[ "$1" = {at} ] && kill -s {ended_by} $$\nexec {real_git} "$@"\n',
+        encoding="utf-8",
+    )
+    fake.chmod(0o755)
+
+    with monkeypatch.context() as patched:
+        patched.setenv("PATH", str(fake.parent), prepend=os.pathsep)
+        answer = measure.measure(tmp_path / "cache", entry, head)
+
+    assert answer.status == "failed"
+    assert f"git {at}" in answer.error and "was ended by signal" in answer.error
+    assert measure.pending(tmp_path / "cache", entry, head, 1) == still_to_measure
+
+
+def test_measuring_loads_where_a_stop_signal_does_not_exist() -> None:
+    """Windows has no SIGHUP: the hub must still start there."""
+    loaded = subprocess.run(
+        [sys.executable, "-c", "import signal; del signal.SIGHUP; import guardrail_hub.measure"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert loaded.returncode == 0, loaded.stderr
+
+
 def test_a_stopping_hub_gives_up_on_a_pass_that_does_not_stop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -562,7 +716,7 @@ def test_a_stopping_hub_gives_up_on_a_pass_that_does_not_stop(
         took = asyncio.run(stop_with_a_pass_held())
 
     assert 0.2 <= took < 5
-    assert "the measuring pass had not stopped" in caplog.text
+    assert "measuring had not stopped" in caplog.text
 
 
 def test_head_parked_on_a_feature_branch_is_measured_too(tmp_path: Path) -> None:

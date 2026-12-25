@@ -129,16 +129,21 @@ systemctl --user restart guardrail-hub.service
 ```
 
 A stop or restart takes a few seconds. Requests being answered get five
-seconds to finish and are then cancelled: the client sees a dropped
-connection, or an HTTP 500 with `Connection: close` where the hub had not yet
-read the whole request, and can ask again. A measuring pass is told to stop
-once those requests are done, and the hub waits up to five seconds for it:
-the commit it was on is abandoned (its analyzer process is ended, the source
-tree exported for it is removed, and nothing is written for it) and is
-measured by the next pass. Measurements are written whole or not at all, so
-the cache needs no cleaning up. A pass that has still not stopped is logged
-(`the measuring pass had not stopped`) and left behind: its analyzer runs to
-its end, and a `guardrail-hub-*` directory may stay in the temporary
+seconds to finish and are then cancelled: the client sees an HTTP 500 with
+`Connection: close` where the hub had not yet started its answer, or a
+connection that closes part way through one it had, and can ask again.
+Measuring is told to stop once those requests are done, and the hub waits up
+to five seconds for it. That is the measuring pass, and any commit a request
+was measuring for itself (a comparison of two revisions the hub had not
+measured). The commit each was on is abandoned: its analyzer process is
+ended, the source tree exported for it is removed, nothing is written for it,
+and it is still counted as to be measured, by the next pass. That holds too
+when the stop signal reaches the analyzer, or git while it reads or exports
+the commit for it, before the hub acts on it, as it does when systemd stops
+the whole service. Measurements are written whole or not at all, so the cache
+needs no cleaning up. Measuring that has still not
+stopped is logged (`measuring had not stopped`) and left behind: its analyzer
+runs to its end, and a `guardrail-hub-*` directory may stay in the temporary
 directory. Connected MCP clients do not hold a stop: the endpoint keeps no
 stream open (it refuses `subscriptions/listen`, having nothing to notify),
 and every tool call is one request and one answer.
