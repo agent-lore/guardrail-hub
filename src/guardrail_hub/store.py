@@ -442,7 +442,7 @@ class RepoStore:
                 return adrs.Records("unreadable", error=str(exc))
             with self._lock:
                 self._records[entry.name] = kept
-        return adrs.select(kept[1], adrs.terms(tip, module, files))
+        return adrs.select(kept[1], adrs.terms(tip, module, files, kept[1].sources))
 
     def fleet_findings(
         self, repo: str | None, days: int, *, new_only: bool = False

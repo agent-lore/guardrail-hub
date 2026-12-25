@@ -4,6 +4,7 @@ what is quoted, and that they are read from the commit and never trusted."""
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -215,21 +216,89 @@ def test_a_header_two_modules_share_the_end_of_names_neither(
     assert named == names
 
 
-def test_a_header_beside_a_module_with_no_functions_still_counts_as_its_file() -> None:
-    # A module that only declares constants has no function to list its header.
-    constants_only = {
-        "modules": TWO_HEADERS["modules"],
-        "functions": {
-            name: row for name, row in TWO_HEADERS["functions"].items() if "app/" not in name
-        },
+APP, CORE_CPP = "app/api/config", "core/api/config"
+# App only declares constants: it has no function to list its files.
+CONSTANTS_ONLY: dict[str, Any] = {
+    "modules": TWO_HEADERS["modules"],
+    "functions": {
+        name: row for name, row in TWO_HEADERS["functions"].items() if "app/" not in name
+    },
+}
+# App has functions, and they list a source and no header.
+NO_APP_HEADER: dict[str, Any] = {
+    "modules": TWO_HEADERS["modules"],
+    "functions": TWO_HEADERS["functions"]
+    | {f"{APP}.load": {"module": APP, "paths": ["src/app/api/config.cpp"]}},
+}
+BOTH_IN_THE_COMMIT = ["src/app/api/config.cpp", "src/app/api/config.h", "src/core/api/config.cpp"]
+
+
+def _named(tip: dict[str, Any], written: str, sources: Sequence[str] = ()) -> list[str]:
+    """The modules of ``tip`` a written path names, each asked by its own source."""
+    paths = {module: [row["path"]] for module, row in tip["modules"].items()}
+    return [m for m, files in paths.items() if adrs.terms(tip, m, files, sources).kind(written)]
+
+
+@pytest.mark.parametrize("written", ["api/config.h", "config.h"])
+def test_a_header_only_one_module_has_names_that_module(written: str) -> None:
+    # The other module's files are known, and no header is among them: none is
+    # made up for it.
+    assert _named(NO_APP_HEADER, written) == [CORE_CPP]
+    # Nor for a module with no functions, when the commit has no such file.
+    assert _named(CONSTANTS_ONLY, written, ["src/app/api/config.cpp"]) == [CORE_CPP]
+
+
+@pytest.mark.parametrize(
+    ("written", "names"),
+    [
+        ("api/config.h", []),  # both headers are in the commit: it could be either
+        ("config.h", []),
+        ("core/api/config.h", [CORE_CPP]),
+        # The header of a module with no functions is its file all the same.
+        ("src/app/api/config.h", [APP]),
+        ("app/api/config.h", [APP]),
+    ],
+)
+def test_a_module_with_no_functions_has_the_files_the_commit_holds_for_it(
+    written: str, names: list[str]
+) -> None:
+    assert _named(CONSTANTS_ONLY, written, BOTH_IN_THE_COMMIT) == names
+
+
+@pytest.mark.parametrize("subdir", ["", "kit"])
+def test_the_commits_c_and_cpp_files_are_read_with_its_records(tmp_path: Path, subdir: str) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    inside = f"{subdir}/" if subdir else ""
+    files = {
+        "src/app/config.cpp": "int limit = 3;\n",
+        "src/app/config.h": "extern int limit;\n",
+        "src/café/config.hpp": "extern int size;\n",  # git quotes such a name unless asked not to
+        "src/app/notes.md": "not a source\n",
+        "src/app/cpp": "a file called after a suffix\n",
     }
-    core = "core/api/config"
-    files = ["src/core/api/config.cpp", "src/core/api/config.h"]
+    commit_files(repo, {inside + path: text for path, text in files.items()})
 
-    wanted = adrs.terms(constants_only, core, files)
+    found = adrs.read(_entry(repo, subdir), _head(repo))
 
-    assert not any(wanted.kind(written) for written in ("api/config.h", "config.h"))
-    assert wanted.kind("core/api/config.h") == "path"
+    assert found.sources == {"src/app/config.cpp", "src/app/config.h", "src/café/config.hpp"}
+
+
+def test_a_record_naming_the_header_of_a_module_with_no_functions_is_found(tmp_path: Path) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    record = "# Limits\n\nThe limits live in `app/api/config.h`.\n"
+    sources = dict.fromkeys(BOTH_IN_THE_COMMIT, "// constants\n")
+    commit_files(repo, {**sources, "docs/adr/0001-limits.md": record}, "constants and a record")
+    store, entry = _store(repo)
+
+    app = store.decision_records(
+        entry, _head(repo), CONSTANTS_ONLY, APP, ["src/app/api/config.cpp"]
+    )
+    core = store.decision_records(
+        entry, _head(repo), CONSTANTS_ONLY, CORE_CPP, ["src/core/api/config.cpp"]
+    )
+
+    assert (app.state, core.state) == ("found", "none")
+    assert [(m.kind) for m in app.records[0].mentions] == ["path"]
 
 
 def test_a_package_is_not_named_by_its_init_file() -> None:
