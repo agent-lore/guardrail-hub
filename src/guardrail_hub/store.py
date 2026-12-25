@@ -138,6 +138,7 @@ class RepoStore:
         self._backfill_lock = threading.Lock()
         self._backfill_wanted = threading.Event()
         self._stopping = threading.Event()
+        self._asked_for = 0  # measurements a request is waiting on, outside any pass
         self._generations: dict[str, int] = {}
         self._points: dict[tuple[str, str], Measurement] = {}
         self._committed: dict[tuple[str, str], Measurement | None] = {}
@@ -257,7 +258,19 @@ class RepoStore:
             return None
         found = measure.load(self._config.measure.dir, entry, sha)
         if found is None:
-            found = measure.measure(self._config.measure.dir, entry, sha)
+            # Under the lock ``stop`` reads the count with: a measurement is
+            # either counted before a stop is answered or refused after it.
+            with self._lock:
+                if self._stopping.is_set():
+                    return Measurement(sha=sha, status="failed", error="the hub is stopping")
+                self._asked_for += 1
+            try:
+                found = measure.measure(
+                    self._config.measure.dir, entry, sha, should_stop=self._stopping.is_set
+                )
+            finally:
+                with self._lock:
+                    self._asked_for -= 1
             self._landed(entry.name, found)
         return found
 
@@ -402,14 +415,17 @@ class RepoStore:
         return 1
 
     def stop(self) -> bool:
-        """Ask a running backfill to abandon its commit and return; says
-        whether none is running now.
+        """Ask every running measurement (a backfill, or one a request asked
+        for) to abandon its commit and return; says whether none is running now.
 
-        The pass ends its analyzer and removes the tree it exported on the way
+        Each ends its analyzer and removes the tree it exported on the way
         out, which a process that exits before it leaves behind: ask again
         until this is true. Never waits, so it is safe on an event loop.
         """
         self._stopping.set()
+        with self._lock:
+            if self._asked_for:
+                return False
         if not self._backfill_lock.acquire(blocking=False):
             return False
         self._backfill_lock.release()

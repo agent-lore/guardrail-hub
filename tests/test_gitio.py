@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -184,6 +185,23 @@ def test_export_tree_of_a_subdir_keeps_its_prefix(tmp_path: Path) -> None:
 def test_export_tree_unknown_commit_raises(fixture_repo: Path, tmp_path: Path) -> None:
     with pytest.raises(RepoAccessError, match="git archive"):
         gitio.export_tree(fixture_repo, "0" * 40, tmp_path)
+
+
+def test_a_failed_export_never_quotes_the_archive_as_what_git_said(
+    fixture_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # git that fails without a word on stderr, part way through writing the archive.
+    fake = tmp_path / "bin" / "git"
+    fake.parent.mkdir()
+    fake.write_text("#!/bin/sh\nprintf 'HALF AN ARCHIVE'\nexit 1\n", encoding="utf-8")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(fake.parent), prepend=os.pathsep)
+
+    with pytest.raises(RepoAccessError) as raised:
+        gitio.export_tree(fixture_repo, "0" * 40, tmp_path / "out")
+
+    assert "git archive" in str(raised.value)
+    assert "ARCHIVE" not in str(raised.value)
 
 
 def test_tree_blobs_lists_direct_children_unquoted_with_blob_ids(tmp_path: Path) -> None:
