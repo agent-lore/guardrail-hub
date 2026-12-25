@@ -197,29 +197,32 @@ class RepoStore:
         """Metric series from the default branch (HEAD fallback).
 
         Cached by tip sha and, when the hub measures, by how many measurements
-        have landed — so a running backfill shows up without a refresh.
+        have landed — so a running backfill shows up without a refresh. Empty
+        while the repo cannot be read, and that is not kept: the next read
+        asks again.
         """
         try:
-            tip = _tip(entry)
+            return self._history(entry)
         except RepoAccessError:
             return ()
+
+    def _history(self, entry: RepoEntry) -> tuple[MetricPoint, ...]:
+        """``history``, raising RepoAccessError where the repo cannot be read."""
+        tip = _tip(entry)
         key = (tip, self._generation(entry.name))
         with self._lock:
             cached = self._histories.get(entry.name)
             if cached is not None and cached[0] == key:
                 return cached[1]
-        try:
-            if self.measuring:
-                points = history.mine_measured(
-                    entry,
-                    tip,
-                    lambda sha: self._history_snapshot(entry, sha),
-                    self._config.measure.max_commits,
-                )
-            else:
-                points = history.mine_history(entry, tip)
-        except RepoAccessError:
-            points = ()
+        if self.measuring:
+            points = history.mine_measured(
+                entry,
+                tip,
+                lambda sha: self._history_snapshot(entry, sha),
+                self._config.measure.max_commits,
+            )
+        else:
+            points = history.mine_history(entry, tip)
         with self._lock:
             self._histories[entry.name] = (key, points)
         return points
@@ -432,7 +435,8 @@ class RepoStore:
         return True
 
     def ledger(self, entry: RepoEntry) -> tuple[BudgetEvent, ...]:
-        """Budget-change events from the default branch, cached by tip sha."""
+        """Budget-change events from the default branch, cached by tip sha
+        (empty while the repo cannot be read, and that is not kept)."""
         try:
             tip = _tip(entry)
         except RepoAccessError:
@@ -444,13 +448,14 @@ class RepoStore:
         try:
             events = budget_ledger.mine_ledger(entry, tip)
         except RepoAccessError:
-            events = ()
+            return ()
         with self._lock:
             self._ledgers[entry.name] = (tip, events)
         return events
 
     def coupling(self, entry: RepoEntry) -> tuple[CouplingPair, ...]:
-        """Cross-component co-change pairs from the default branch, cached by tip sha."""
+        """Cross-component co-change pairs from the default branch, cached by
+        tip sha (empty while the repo cannot be read, and that is not kept)."""
         try:
             tip = _tip(entry)
         except RepoAccessError:
@@ -462,7 +467,7 @@ class RepoStore:
         try:
             pairs = coupling.mine_coupling(entry, tip)
         except RepoAccessError:
-            pairs = ()
+            return ()
         with self._lock:
             self._couplings[entry.name] = (tip, pairs)
         return pairs
@@ -473,6 +478,7 @@ class RepoStore:
         Enrichment (SLOC, complexity) comes from the current snapshot; on an
         unmanaged worktree that can lag an uncommitted regeneration until the
         next refresh — the churn side is pure committed history either way.
+        Empty while the repo cannot be read, and that is not kept.
         """
         try:
             tip = _tip(entry)
@@ -488,7 +494,7 @@ class RepoStore:
         try:
             rows = hotspots.mine_hotspots(entry, tip, metrics)
         except RepoAccessError:
-            rows = ()
+            return ()
         with self._lock:
             self._hotspots[entry.name] = (key, rows)
         return rows
@@ -512,15 +518,16 @@ class RepoStore:
             # then leaves a warning too many, never a history taken for settled.
             limit = self._config.measure.max_commits
             pending = measure.pending(self._config.measure.dir, entry, tip, limit)
+            # Every mainline point, measured or not: the newest is what "current" means.
+            points = self._history(entry)
         except RepoAccessError:
             # Nothing is claimed about a repo that cannot be read (its badge
             # says so), and nothing is kept: a count that failed is not a
-            # count of zero, and the next read asks again.
+            # count of zero, a history that could not be read is not an empty
+            # one, and the next read asks again.
             with self._lock:
                 self._findings.pop(entry.name, None)
             return None
-        # Every mainline point, measured or not: the newest is what "current" means.
-        points = self.history(entry)
         commits = [(p.sha, p.date) for p in points]
         times = {p.sha: p.timestamp for p in points if p.timestamp}
         result = findings.build_history(
@@ -646,7 +653,8 @@ class RepoStore:
             self.findings_history(entry)
 
     def mainline_commits(self, entry: RepoEntry, limit: int = 200) -> tuple[MainlineCommit, ...]:
-        """The newest default-branch commits with their subjects, cached by tip."""
+        """The newest default-branch commits with their subjects, cached by tip
+        (empty while the repo cannot be read, and that is not kept)."""
         try:
             tip = _tip(entry)
         except RepoAccessError:
@@ -660,7 +668,7 @@ class RepoStore:
                 MainlineCommit(*row) for row in gitio.mainline_subjects(entry.path, tip, limit)
             )
         except RepoAccessError:
-            rows = ()
+            return ()
         with self._lock:
             self._commits[entry.name] = (tip, rows)
         return rows
