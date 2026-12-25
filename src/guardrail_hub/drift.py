@@ -193,16 +193,16 @@ def kit_copies(root: Path) -> list[tuple[KitFile, Path | None]]:
 
 def _compare_python(kit_file: KitFile, found: Path) -> FileDrift:
     try:
-        canonical = normalized_ast_dump(kit_file.source())
-        actual = normalized_ast_dump(found.read_text(encoding="utf-8"))
+        canonical, actual = kit_file.source(), found.read_text(encoding="utf-8")
+        same = normalized_ast_dump(canonical) == normalized_ast_dump(actual)
     except (SyntaxError, OSError) as exc:
         return FileDrift(path=kit_file.path, role=kit_file.role, status="error", detail=str(exc))
-    if canonical == actual:
+    if same:
         return FileDrift(
             path=kit_file.path,
             role=kit_file.role,
             status="same",
-            text_differs=_written_differently(kit_file, found),
+            text_differs=_written_differently(canonical, actual),
         )
     return FileDrift(
         path=kit_file.path,
@@ -212,11 +212,16 @@ def _compare_python(kit_file: KitFile, found: Path) -> FileDrift:
     )
 
 
-def _written_differently(kit_file: KitFile, found: Path) -> bool:
-    """Whether a copy the same in logic has other comments, docstrings or literal splits."""
+def _written_differently(canonical: str, actual: str) -> bool:
+    """Whether a copy the same in logic has other comments, docstrings or literal splits.
+
+    An identical copy, which most are, is not parsed a second time to find that out.
+    """
+    if canonical == actual:
+        return False
     try:
-        return written_dump(found.read_text(encoding="utf-8")) != written_dump(kit_file.source())
-    except (SyntaxError, OSError):
+        return written_dump(actual) != written_dump(canonical)
+    except SyntaxError:
         return False
 
 

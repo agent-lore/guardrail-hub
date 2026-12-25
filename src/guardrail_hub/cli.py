@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import shlex
 import sys
 from pathlib import Path
 from typing import Any
@@ -121,7 +122,8 @@ def _cmd_drift(args: argparse.Namespace) -> int:
         raise GuardrailHubError(f"repo {args.repo!r} is not in the registry")
 
     reports = [compare_repo(entry) for entry in entries]
-    sys.stdout.write(_drift_json(reports) if args.format == "json" else _drift_text(reports))
+    text = _drift_json(reports) if args.format == "json" else _drift_text(reports, args.config)
+    sys.stdout.write(text)
     return 0 if all(report.clean for report in reports) else 1
 
 
@@ -148,8 +150,13 @@ def _drift_json(reports: list[Any]) -> str:
     return json.dumps(payload, indent=2) + "\n"
 
 
-def _drift_text(reports: list[Any]) -> str:
-    """One line per repo, then one per file that is not the same as the canon."""
+def _drift_text(reports: list[Any], config: Path | None) -> str:
+    """One line per repo, then one per file that is not the same as the canon.
+
+    The command it suggests names ``config`` where one was given, so it reads
+    the registry this report was made from.
+    """
+    registry = f"--config {shlex.quote(str(config))} " if config else ""
     lines = []
     for report in reports:
         noteworthy = [f for f in report.files if f.status != "same"]
@@ -165,8 +172,8 @@ def _drift_text(reports: list[Any]) -> str:
             lines.append(
                 f"  {len(report.written_differently)} file(s) the same in logic are written "
                 + "differently (comments, docstrings or literal splits). Not drift: "
-                + f"`guardrail-hub upgrade --repo {report.repo} --dry-run` says which it "
-                + "would replace\n"
+                + f"`guardrail-hub upgrade {registry}--repo {report.repo} --dry-run` says "
+                + "which it would replace\n"
             )
     return "".join(lines)
 

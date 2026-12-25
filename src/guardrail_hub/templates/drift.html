@@ -41,8 +41,10 @@
   <p class="muted">
     {{ report.written_differently | length }} of them match in logic and are written
     differently (comments, docstrings or where a literal is split). That is not drift:
-    <code>guardrail-hub upgrade --repo {{ report.repo }} --dry-run</code> says which the
-    upgrade would replace.
+    {% for path in report.written_differently %}<code>{{ path }}</code>{{ ", " if not loop.last }}{% endfor %}.
+    In a working copy, <code>guardrail-hub upgrade --repo {{ report.repo }} --dry-run</code>
+    previews which of them an upgrade would replace there. The working copy may be on
+    another commit than the one this page reads, so its list can differ from this one.
   </p>
   {% endif %}
 </section>
