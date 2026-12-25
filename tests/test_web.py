@@ -348,8 +348,11 @@ def test_ledger_page_renders(client: TestClient) -> None:
     page = client.get("/ledger")
     assert page.status_code == 200
     assert "Budget ledger" in page.text
-    # fixture repos have no budget changes -> the empty state shows
-    assert "No budget or exception changes recorded yet" in page.text
+    # The fixture repo has no budget changes, and the ghost could not be read:
+    # it is named, and the page does not say every repo is on its first limits.
+    assert "No budget or exception changes in the repos that were read" in page.text
+    assert '<a href="/repos/ghost">ghost</a>' in page.text
+    assert "every repo is" not in page.text
     assert "architecture-exceptions" in page.text  # the page says exceptions count too
 
 

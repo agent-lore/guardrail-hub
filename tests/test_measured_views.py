@@ -1136,7 +1136,8 @@ def test_a_view_of_the_branch_that_cannot_be_read_is_asked_for_again(
     monkeypatch.setattr(read_by, reader, counted)
     after = getattr(store, view)(entry)
 
-    assert during == ()
+    # The ledger says it was not read: empty there means limits never changed.
+    assert during == (None if view == "ledger" else ())
     assert len(asked) == 1
     assert after == getattr(RepoStore(config), view)(entry)
 
@@ -1163,12 +1164,59 @@ def test_a_ledger_walk_that_loses_a_commit_is_not_kept_as_the_ledger(
     during = store.ledger(entry)
     after = store.ledger(entry)
 
-    assert during == ()
+    assert during is None
+    assert after is not None
     assert [(event.key, event.old, event.new) for event in after] == [
         ("module_cycles", None, 2),
         ("module_cycles", 2, 4),
         ("module_cycles", 4, 2),
     ]
+
+
+def test_the_ledger_page_names_a_repo_it_could_not_read_and_does_not_call_it_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    config = _config(repo, tmp_path / "cache")
+    declared = "component_cycles = 0"
+    raised = mini_architecture(with_store=True).replace(declared, "component_cycles = 3")
+    commit_files(repo, {"docs/architecture.toml": raised}, "raise a budget")
+    still_on_its_limits = "still on the limits it adopted with"
+
+    with TestClient(create_app(config)) as client:
+        away_during_one_call(monkeypatch, gitio, "tree_blobs", repo)
+        during = client.get("/ledger").text
+        after = client.get("/ledger").text
+
+    assert "<h2>Not read</h2>" in during and '<a href="/repos/mini">mini</a>' in during
+    assert still_on_its_limits not in during and "component_cycles" not in during
+    assert "<h2>Not read</h2>" not in after and "component_cycles" in after
+
+
+def test_a_config_that_could_not_be_read_for_one_scan_is_not_kept_as_a_repo_without_budgets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    config = _config(repo, tmp_path / "cache")
+    RepoStore(config).measuring.backfill()
+    store, entry = RepoStore(config), config.repos[0]
+    read_text, refused = Path.read_text, []
+
+    def refused_once(path: Path, *args: Any, **more: Any) -> str:
+        if path.name == "architecture.toml" and not refused:
+            refused.append(path)
+            raise PermissionError(13, "Permission denied", str(path))
+        return read_text(path, *args, **more)
+
+    monkeypatch.setattr(Path, "read_text", refused_once)
+    during = store.snapshot(entry)
+    after = store.snapshot(entry)
+
+    assert refused and "cannot read docs/architecture.toml" in during.status.error
+    assert (after.status.error, [budget.key for budget in after.budgets]) == (
+        "",
+        ["component_cycles"],
+    )
 
 
 @pytest.mark.parametrize("view", ["coupling", "hotspots"])
