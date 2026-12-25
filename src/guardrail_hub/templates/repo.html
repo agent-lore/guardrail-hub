@@ -109,7 +109,7 @@
   <p class="muted">Fix churn and fix commits count the commits whose subject opens with <code>fix</code>. They are evidence and are not part of the score.
     {{ convention.prefixed }} of the {{ convention.commits }} commits read say what kind of change they are (<code>fix:</code>, <code>feat:</code>, …).
     {% if convention.partial %}<strong>That is too few to count fixes by, so the fix figures are partial:</strong> a module showing none may still have been fixed.{% endif %}</p>
-  <table class="data-table">
+  <div class="table-scroll"><table class="data-table">
     <thead>
       <tr><th>Module</th><th>Component</th><th class="num">Churn (decayed)</th><th class="num">Commits</th>
           <th class="num">Fix churn{% if convention.partial %} (partial){% endif %}</th>
@@ -132,7 +132,7 @@
       </tr>
       {% endfor %}
     </tbody>
-  </table>
+  </table></div>
 </section>
 {% endif %}
 
