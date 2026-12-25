@@ -371,8 +371,16 @@ async def _board(store: RepoStore, days: int, repo: str) -> AttentionBoard:
     histories = await asyncio.gather(
         *(asyncio.to_thread(store.findings_history, e) for e in entries)
     )
+    # The fleet's hotspots follow each branch. Findings are ranked by the churn
+    # up to the commit they describe, as every other list of them is.
     hotspots = await asyncio.gather(*(asyncio.to_thread(store.hotspots, e) for e in entries))
-    rows = [(e.name, h, s) for e, h, s in zip(entries, histories, hotspots, strict=True)]
+    ranked_by = await asyncio.gather(
+        *(asyncio.to_thread(store.hotspots, e, h) for e, h in zip(entries, histories, strict=True))
+    )
+    rows = [
+        findings.BoardRepo(e.name, h, s, r)
+        for e, h, s, r in zip(entries, histories, hotspots, ranked_by, strict=True)
+    ]
     return findings.attention_board(rows, days, datetime.date.today())
 
 

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from tests.conftest import commit_files, git, make_monorepo, make_repo
 
 from guardrail_hub import coupling, gitio
 from guardrail_hub.archmap import ArchMap, load_archmap
+from guardrail_hub.errors import RepoAccessError
 from guardrail_hub.models import RepoEntry
 
 
@@ -17,7 +19,7 @@ def entry_for(repo: Path, subdir: str = "") -> RepoEntry:
 
 # --- archmap ------------------------------------------------------------------ #
 def test_archmap_python_module_naming(fixture_repo: Path) -> None:
-    arch = load_archmap(entry_for(fixture_repo))
+    arch = load_archmap(entry_for(fixture_repo), "HEAD")
 
     assert arch is not None
     assert arch.module_of("src/fixture/core.py") == "fixture.core"
@@ -29,7 +31,7 @@ def test_archmap_python_module_naming(fixture_repo: Path) -> None:
 
 
 def test_archmap_component_longest_prefix(fixture_repo: Path) -> None:
-    arch = load_archmap(entry_for(fixture_repo))
+    arch = load_archmap(entry_for(fixture_repo), "HEAD")
 
     assert arch is not None
     assert arch.component_of("fixture.core") == "Core"
@@ -51,7 +53,45 @@ def test_archmap_cpp_merges_header_and_impl() -> None:
 
 
 def test_archmap_missing_config_is_none(tmp_path: Path) -> None:
-    assert load_archmap(entry_for(tmp_path)) is None
+    repo = make_repo(tmp_path)
+    git(repo, "rm", "-q", "docs/architecture.toml")
+    git(repo, "commit", "-q", "-m", "no config")
+
+    assert load_archmap(entry_for(repo), "HEAD") is None
+
+
+def test_archmap_is_the_commits_own_whatever_the_working_tree_says(fixture_repo: Path) -> None:
+    committed = load_archmap(entry_for(fixture_repo), "HEAD")
+    (fixture_repo / "docs" / "architecture.toml").write_text("not [ toml", encoding="utf-8")
+
+    assert committed is not None
+    assert load_archmap(entry_for(fixture_repo), "HEAD") == committed
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        b'[project]\nroot_package = "caf\xe9"\n\n[components]\n',  # not UTF-8
+        b'project = "fixture"\n\n[components]\nCore = ["fixture.core"]\n',
+        b'[project]\nroot_package = "fixture"\nsrc_layout = ["src"]\n\n[components]\n',
+        b'[project]\nroot_package = "fixture"\nlanguage = 3\n\n[components]\n',
+    ],
+)
+def test_a_config_that_says_something_else_is_no_map_and_no_error(
+    tmp_path: Path, config: bytes
+) -> None:
+    repo = make_repo(tmp_path)
+    (repo / "docs" / "architecture.toml").write_bytes(config)
+    git(repo, "commit", "-q", "-am", "a config in another shape")
+    entry = entry_for(repo)
+
+    assert load_archmap(entry, "HEAD") is None
+    assert coupling.mine_coupling(entry, "HEAD") == ()
+
+
+def test_archmap_of_a_checkout_that_cannot_be_read_raises(tmp_path: Path) -> None:
+    with pytest.raises(RepoAccessError):
+        load_archmap(entry_for(tmp_path / "gone"), "HEAD")
 
 
 # --- gitio.first_parent_numstat ------------------------------------------------ #

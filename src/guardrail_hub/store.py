@@ -592,6 +592,8 @@ class RepoStore:
                 self._ledgers.pop(repo_name, None)
                 self._couplings.pop(repo_name, None)
                 self._hotspots.pop(repo_name, None)
+                self._couplings_at.pop(repo_name, None)
+                self._hotspots_at.pop(repo_name, None)
                 self._findings.pop(repo_name, None)
                 self._commits.pop(repo_name, None)
 

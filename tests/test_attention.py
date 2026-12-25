@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import datetime
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -489,6 +490,20 @@ def test_a_decision_carries_the_verdict_its_outcome_opens_with_and_when_it_was_f
     assert decided("Split it.\ndecision: refactor").verdict == ""
     assert decided("we took the decision: refactor").verdict == ""
     assert decided(None).verdict == "" and decided(7).verdict == ""
+
+
+def test_attention_ranks_a_finding_by_the_churn_up_to_the_commit_it_describes(hub: Hub) -> None:
+    def churn_shown() -> list[str]:
+        return re.findall(r"churn (\d+)", hub.client.get("/attention").text)
+
+    before = churn_shown()
+    core = hub.repo / "src/mini/core.py"
+    more = "".join(f"ROW_{n} = {n}\n" for n in range(300))
+    commit_files(hub.repo, {"src/mini/core.py": core.read_text(encoding="utf-8") + more})
+
+    # The new commit is not measured: the findings, and what ranks them, are
+    # still the measured commit's. Only the fleet's hotspots follow the branch.
+    assert before and churn_shown() == before
 
 
 def test_a_refactor_that_never_landed_gets_its_task_action_back(
