@@ -634,14 +634,25 @@ class RepoStore:
         rows: list[findings.Finding] = []
         covered: list[findings.Coverage] = []
         for entry in (e for e in self.entries if repo in (None, e.name)):
-            history = self.findings_history(entry)
-            covered.append(self._covered(entry, history))
-            if history is None:
-                continue
-            churn = {h.module: h.churn for h in self.hotspots(entry)}
-            rows += findings.repo_findings(history, days, datetime.date.today(), churn)
+            _, found, cover = self.repo_evidence(entry, days)
+            rows += found
+            covered.append(cover)
         kept = (f for f in rows if not new_only or f.status != "standing")
         return sorted(kept, key=lambda f: -f.score), covered
+
+    def repo_evidence(
+        self, entry: RepoEntry, days: int
+    ) -> tuple[findings.FindingHistory | None, list[findings.Finding], findings.Coverage]:
+        """One repo's history, its findings at the tip (ranked) and the commit
+        they describe, from one read: a measurement that lands meanwhile
+        cannot leave the three describing different commits."""
+        history = self.findings_history(entry)
+        cover = self._covered(entry, history)
+        if history is None:
+            return None, [], cover
+        churn = {h.module: h.churn for h in self.hotspots(entry)}
+        rows = findings.repo_findings(history, days, datetime.date.today(), churn)
+        return history, sorted(rows, key=lambda f: -f.score), cover
 
     def attention_summary(self, entry: RepoEntry) -> findings.RepoSummary | None:
         history = self.findings_history(entry)
