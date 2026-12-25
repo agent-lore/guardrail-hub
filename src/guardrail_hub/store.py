@@ -449,7 +449,8 @@ class RepoStore:
     ) -> tuple[Row, ...]:
         """What ``read`` finds at the default branch's tip, kept until the tip
         moves (with ``measured``: or a measurement lands). With ``at``, what
-        it finds at that commit, kept until another is asked about.
+        it finds at that commit, kept until another is asked about (and with
+        ``measured``, until that one is measured again).
 
         Empty while the repo cannot be read, and that is never kept: an outage
         does not move the tip, so an empty answer kept from one would stand
@@ -499,9 +500,9 @@ class RepoStore:
             sizes = self.snapshot(entry).metrics if described is None else described.tip
             return hotspots.mine_hotspots(entry, ref, sizes)
 
-        if described is None:
-            return self._by_tip(self._hotspots, entry, mine, measured=True)
-        return self._by_tip(self._hotspots_at, entry, mine, at=described.commits[-1][0])
+        at = "" if described is None else described.commits[-1][0]
+        kept = self._hotspots_at if at else self._hotspots
+        return self._by_tip(kept, entry, mine, measured=True, at=at)
 
     def findings_history(self, entry: RepoEntry) -> findings.FindingHistory | None:
         """Every finding across the measured mainline, cached by tip and measurements.

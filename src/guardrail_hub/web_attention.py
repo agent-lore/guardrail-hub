@@ -445,7 +445,8 @@ async def _subject(
 ) -> tuple[Finding | None, ExceptionReview | None]:
     """The finding and/or the exception a task would be about, at the newest commit."""
     history = _usable(await asyncio.to_thread(store.findings_history, entry))
-    churn = {h.module: h.churn for h in await asyncio.to_thread(store.hotspots, entry)}
+    hotspots = await asyncio.to_thread(store.hotspots, entry, history)
+    churn = {h.module: h.churn for h in hotspots}
     rows = findings.repo_findings(history, days, datetime.date.today(), churn)
     finding = findings.find(rows, f"{entry.name}|{metric}|{target}")
     review = next(
