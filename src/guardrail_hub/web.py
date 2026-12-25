@@ -117,7 +117,7 @@ def _gates(snapshot: RepoSnapshot) -> list[tuple[str, bool]]:
 
 def _measure_and_warm(store: RepoStore, name: str | None = None) -> None:
     """Measure what is new, then build the findings the pages read, off the request path."""
-    store.backfill(name)
+    store.measuring.backfill(name)
     store.warm_findings()
 
 
@@ -147,7 +147,7 @@ async def _published(store: RepoStore) -> dict[str, Published]:
 
 def _measure_in_background(app: FastAPI, store: RepoStore, name: str | None = None) -> None:
     """Measure newly fetched commits off the request path (a no-op when disabled)."""
-    if store.measuring:
+    if store.measuring.enabled:
         task = asyncio.create_task(asyncio.to_thread(_measure_and_warm, store, name))
         app.state.measure_tasks.add(task)  # the set keeps the task alive
         task.add_done_callback(app.state.measure_tasks.discard)
@@ -173,7 +173,7 @@ async def _stop_measuring(store: RepoStore) -> None:
     thread pool may be full of the very work that is being stopped.
     """
     deadline = time.monotonic() + STOP_GRACE_S
-    while not store.stop():
+    while not store.measuring.stop():
         if time.monotonic() > deadline:
             logger.warning("measuring had not stopped after %s s", STOP_GRACE_S)
             return
@@ -198,7 +198,7 @@ def create_app(
                 asyncio.create_task(asyncio.to_thread(store.refresh, entry.name))
                 for entry in config.repos
             ]
-        if store.measuring:
+        if store.measuring.enabled:
             app.state.measure_tasks.add(asyncio.create_task(_measure_after(fetches, store)))
         async with web_mcp.running(app):
             yield
@@ -280,7 +280,7 @@ def create_app(
             {
                 "active_view": "overview",
                 "snapshot": snapshot,
-                "measuring": store.measuring,
+                "measuring": store.measuring.enabled,
                 # Older commits a running pass has not reached are no points yet.
                 "pending_count": max(
                     coverage.pending, sum(1 for p in points if p.status == "pending")

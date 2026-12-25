@@ -125,7 +125,7 @@ def _hub(
     )
     store = RepoStore(config)
     if measure:
-        store.backfill()
+        store.measuring.backfill()
     fake = FakeLithos()
     app = create_app(config, lambda config: store, lambda config: lithos_client or fake)
     client = TestClient(app, base_url="http://127.0.0.1:8600")  # the hub's bind address
@@ -575,7 +575,7 @@ def test_the_selected_window_follows_the_task_through_form_post_and_return(
         lithos=LithosConfig(enabled=True),
     )
     store = RepoStore(config)
-    store.backfill()
+    store.measuring.backfill()
     fake = FakeLithos()
     client = TestClient(
         create_app(config, lambda config: store, lambda config: fake),
@@ -814,7 +814,7 @@ def test_the_attention_page_says_when_a_repo_s_history_is_still_being_measured(
     partly = TestClient(create_app(config), base_url="http://127.0.0.1:8600")
 
     page = partly.get("/attention").text
-    RepoStore(config).backfill()
+    RepoStore(config).measuring.backfill()
     settled = TestClient(create_app(config), base_url="http://127.0.0.1:8600").get("/attention")
 
     assert "mini: 2 mainline commits still to measure" in page

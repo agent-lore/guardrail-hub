@@ -225,7 +225,7 @@ def _cmd_measure(args: argparse.Namespace) -> int:
         sys.stdout.write(f"{repo} {sha[:12]} {outcome}\n")
         sys.stdout.flush()
 
-    count = store.backfill(
+    count = store.measuring.backfill(
         args.repo, pre_adoption=args.pre_adoption, force=args.force, on_result=report
     )
     sys.stdout.write(f"{count} commit(s) measured into {config.measure.dir}\n")
