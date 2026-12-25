@@ -60,6 +60,10 @@ TREND_KEYS = [
     "complexity.max",
     "seams.cross_module_private_refs",
     "seams.tests_private_imports",
+    "suppressions.type_ignores",
+    "suppressions.lint_suppressions",
+    "suppressions.no_cover_pragmas",
+    "suppressions.skipped_tests",
     "quality.branch_coverage.value",
     "quality.mutation.value",
 ]
