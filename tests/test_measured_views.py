@@ -39,6 +39,7 @@ from tests.conftest import (
 from guardrail_hub import findings, gitio, kit, measure, repo_scan, review, web
 from guardrail_hub.cli import main
 from guardrail_hub.config import HubConfig, MeasureConfig, ServerConfig
+from guardrail_hub.errors import RepoAccessError
 from guardrail_hub.history import series as history_series
 from guardrail_hub.models import Measurement, RepoEntry
 from guardrail_hub.store import RepoStore
@@ -1034,6 +1035,29 @@ def test_a_checkout_that_comes_back_has_its_pending_commits_counted_again(
     # Nothing is claimed about a repo that cannot be read, and what was known
     # before it went is not taken for what is true now it is back.
     assert (before, during, after) == (3, 0, 3)
+
+
+def test_a_count_that_fails_is_not_taken_for_nothing_left_to_measure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The checkout goes away between the read of its tip and the count of
+    # what is still to measure, and is back, unchanged, for the next read.
+    repo, (_, _, head) = make_measurable_repo(tmp_path)
+    config = _config(repo, tmp_path / "cache")
+    store, entry = RepoStore(config), config.repos[0]
+    measure.measure(config.measure.dir, entry, head)
+    count = measure.pending
+
+    def away_once(*_: object) -> int:
+        monkeypatch.setattr(measure, "pending", count)
+        raise RepoAccessError("the checkout went away")
+
+    monkeypatch.setattr(measure, "pending", away_once)
+    during = store.findings_coverage(entry)
+    after = store.findings_coverage(entry)
+
+    assert not during.complete
+    assert (after.state, after.pending, after.complete) == ("current", 2, False)
 
 
 def test_a_pre_adoption_pass_borrows_the_config_for_a_head_parked_before_the_kit(
