@@ -138,9 +138,10 @@ was measuring for itself (a comparison of two revisions the hub had not
 measured). The commit each was on is abandoned: its analyzer process is
 ended, the source tree exported for it is removed, nothing is written for it,
 and it is still counted as to be measured, by the next pass. That holds too
-when the stop signal reaches the analyzer before the hub acts on it, as it
-does when systemd stops the whole service. Measurements are written whole or
-not at all, so the cache needs no cleaning up. Measuring that has still not
+when the stop signal reaches the analyzer, or git while it reads or exports
+the commit for it, before the hub acts on it, as it does when systemd stops
+the whole service. Measurements are written whole or not at all, so the cache
+needs no cleaning up. Measuring that has still not
 stopped is logged (`measuring had not stopped`) and left behind: its analyzer
 runs to its end, and a `guardrail-hub-*` directory may stay in the temporary
 directory. Connected MCP clients do not hold a stop: the endpoint keeps no

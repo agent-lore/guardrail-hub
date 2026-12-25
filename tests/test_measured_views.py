@@ -10,7 +10,10 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 import signal
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -629,6 +632,55 @@ def test_an_analyzer_ended_with_the_hub_leaves_its_commit_to_measure(
     assert was_running
     assert [a.status for a in answers] == ["failed"]
     assert measure.pending(tmp_path / "cache", entry, head, 1) == still_to_measure
+
+
+@pytest.mark.parametrize(
+    ("at", "ended_by", "still_to_measure"),
+    [
+        # Reading the commit's config, then exporting its tree: the two steps
+        # before the analyzer starts.
+        ("ls-tree", "TERM", 1),
+        ("archive", "TERM", 1),
+        ("archive", "HUP", 1),
+        ("archive", "INT", 1),
+        ("archive", "KILL", 0),
+    ],
+)
+def test_git_ended_with_the_hub_leaves_its_commit_to_measure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, at: str, ended_by: str, still_to_measure: int
+) -> None:
+    # A stop of the service can land while git is still exporting the commit:
+    # git dies of the signal before the hub has been told to stop anything.
+    repo, (_, _, head) = make_measurable_repo(tmp_path)
+    entry = _config(repo, tmp_path / "cache").repos[0]
+    real_git = shutil.which("git")
+    fake = tmp_path / "bin" / "git"
+    fake.parent.mkdir()
+    fake.write_text(
+        f'#!/bin/sh\n[ "$1" = {at} ] && kill -s {ended_by} $$\nexec {real_git} "$@"\n',
+        encoding="utf-8",
+    )
+    fake.chmod(0o755)
+
+    with monkeypatch.context() as patched:
+        patched.setenv("PATH", str(fake.parent), prepend=os.pathsep)
+        answer = measure.measure(tmp_path / "cache", entry, head)
+
+    assert answer.status == "failed"
+    assert f"git {at}" in answer.error and "was ended by signal" in answer.error
+    assert measure.pending(tmp_path / "cache", entry, head, 1) == still_to_measure
+
+
+def test_measuring_loads_where_a_stop_signal_does_not_exist() -> None:
+    """Windows has no SIGHUP: the hub must still start there."""
+    loaded = subprocess.run(
+        [sys.executable, "-c", "import signal; del signal.SIGHUP; import guardrail_hub.measure"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert loaded.returncode == 0, loaded.stderr
 
 
 def test_a_stopping_hub_gives_up_on_a_pass_that_does_not_stop(

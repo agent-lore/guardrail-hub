@@ -44,7 +44,7 @@ from collections.abc import Callable, Container
 from pathlib import Path, PurePosixPath
 
 from guardrail_hub import gitio
-from guardrail_hub.errors import RepoAccessError
+from guardrail_hub.errors import GitSignalled, RepoAccessError
 from guardrail_hub.kit import kit_root, kit_version
 from guardrail_hub.models import Measurement, RepoEntry
 
@@ -70,9 +70,20 @@ class _Interrupted(_TryAgain):
     has been through the commit, so it is not noted as tried either."""
 
 
-# What ends a whole service: the analyzer gets these with the hub, and before
-# the hub has been asked to stop anything.
-_STOP_SIGNALS = frozenset({signal.SIGTERM, signal.SIGINT, signal.SIGHUP})
+# What ends a whole service: the analyzer and git get these with the hub, and
+# before the hub has been asked to stop anything. A platform that lacks one of
+# them (Windows has no SIGHUP) never sends it.
+_STOP_SIGNALS = frozenset(
+    getattr(signal, name) for name in ("SIGTERM", "SIGINT", "SIGHUP") if hasattr(signal, name)
+)
+
+
+def _cut_short(failure: Exception) -> bool:
+    """Whether the work was ended on purpose, by the hub or by a signal that
+    stops the whole service: no pass has been through the commit."""
+    if isinstance(failure, GitSignalled):
+        return failure.signal in _STOP_SIGNALS
+    return isinstance(failure, _Interrupted)
 
 
 def cache_file(cache_dir: Path, entry: RepoEntry, sha: str) -> Path:
@@ -299,14 +310,13 @@ def measure(
     today's, laid over yesterday's code; the borrowed policy and outcomes are
     left out. ``should_stop`` abandons a running analysis. A failure of the
     environment is returned uncached, and noted as tried (see ``pending``)
-    unless the analysis was abandoned or its analyzer was stopped with the hub.
+    unless the analysis was abandoned, or its analyzer or git was stopped with
+    the hub.
     """
     try:
         result = _outcome(entry, sha, config_from, should_stop)
-    except _Interrupted as exc:
-        return Measurement(sha=sha, status="failed", error=str(exc))
     except (_TryAgain, RepoAccessError, OSError) as exc:
-        if not should_stop():
+        if not (should_stop() or _cut_short(exc)):
             _note_tried(cache_dir, entry, sha)
         return Measurement(sha=sha, status="failed", error=str(exc))
     try:
