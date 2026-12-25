@@ -163,16 +163,30 @@ def _stem(path: str) -> str:
     return _file_name(path).rsplit(".", 1)[0]
 
 
-def _other_files(tip: Mapping[str, Any], module: str) -> list[str]:
-    """The file of every other module in the repo."""
-    rows = (tip.get("modules") or {}).items()
-    paths = (row.get("path") for name, row in rows if name != module and isinstance(row, Mapping))
-    return [path for path in paths if isinstance(path, str)]
+def _row_files(row: object) -> list[str]:
+    """The files one row of the measurement names: a module's path, or the
+    files a function lists (a C++ function names its source and its headers)."""
+    if not isinstance(row, Mapping):
+        return []
+    listed = row.get("paths")
+    named = listed if isinstance(listed, list) else [row.get("path")]
+    return [path for path in named if isinstance(path, str)]
+
+
+def _other_files(tip: Mapping[str, Any], module: str, files: Sequence[str]) -> list[str]:
+    """Every file another module of the repo is written in, ``files`` (the
+    module's own) left out: a header counts for the module whose functions
+    list it."""
+    rows = [row for name, row in (tip.get("modules") or {}).items() if name != module]
+    for row in (tip.get("functions") or {}).values():
+        if isinstance(row, Mapping) and row.get("module") != module:
+            rows.append(row)
+    return sorted({path for row in rows for path in _row_files(row)} - set(files))
 
 
 def terms(tip: Mapping[str, Any], module: str, files: Sequence[str]) -> Terms:
     """What names ``module`` (written in ``files``) and no other module of the repo."""
-    elsewhere = _other_files(tip, module)
+    elsewhere = _other_files(tip, module, files)
     classes = _classes(tip)
     taken = set().union(*(names for owner, names in classes.items() if owner != module))
     file_names = set(map(_file_name, files)) - set(map(_file_name, elsewhere))
@@ -261,9 +275,9 @@ def status_of(lines: Sequence[str]) -> str:
 
 
 def _words(line: str) -> Iterator[tuple[str, int]]:
-    """What a line could name a module by, and where in the line each starts:
-    its paths whole, and every other run of name characters
-    (`EdgeStore-backed` is `EdgeStore` and `backed`)."""
+    """What a line could name a module by, and where in the line each starts
+    (it ends its own length later): its paths whole, and every other run of
+    name characters (`EdgeStore-backed` is `EdgeStore` and `backed`)."""
     for found in _TOKEN.finditer(line):
         token, at = found[0], found.start()
         if "/" in token:
@@ -274,24 +288,28 @@ def _words(line: str) -> Iterator[tuple[str, int]]:
             at += len(part) + 1
 
 
-def _line_hit(line: str, wanted: Terms) -> tuple[Kind, int] | None:
-    """The strongest way ``line`` names the module, and where it first does."""
-    hits: list[tuple[Kind, int]] = [
-        (kind, at) for word, at in _words(line) if (kind := wanted.kind(word))
+def _line_hit(line: str, wanted: Terms) -> tuple[Kind, int, int] | None:
+    """The strongest way ``line`` names the module, and where it first does:
+    the kind, and the start and end of what names it."""
+    hits: list[tuple[Kind, int, int]] = [
+        (kind, at, at + len(word)) for word, at in _words(line) if (kind := wanted.kind(word))
     ]
     return min(hits, key=lambda hit: (_RANK[hit[0]], hit[1]), default=None)
 
 
-def _excerpt(line: str, at: int, limit: int) -> str:
-    """A line as the hub quotes it, cut so that what matched at ``at`` is in it.
+def _excerpt(line: str, at: int, end: int, limit: int) -> str:
+    """A line as the hub quotes it, cut so that what matched (``at`` to
+    ``end``) is in it.
 
     A match is quoted so the reader can tell a passing mention from a
-    decision, which a cut that stops short of it cannot show.
+    decision, which a cut that stops short of it cannot show. Where the match
+    alone is longer than the quote (a link to a file), its end is kept: a
+    path is told by its last parts.
     """
-    lead = limit // 3
-    if at <= limit - lead:
+    if end < limit:
         return _shown(line, limit)
-    start = at - lead
+    room = limit - 2  # an ellipsis in front, and one behind where the line goes on
+    start = max(at - limit // 3, end - room)
     space = line.find(" ", start, at)
     return "…" + _shown(line[start if space < 0 else space + 1 :], limit - 1)
 
@@ -299,12 +317,12 @@ def _excerpt(line: str, at: int, limit: int) -> str:
 def read_record(path: str, text: str, wanted: Terms) -> Record | None:
     """The record at ``path`` if it names the module (None: it does not)."""
     lines = text.splitlines()
-    hits: list[tuple[int, Kind, int]] = [
+    hits: list[tuple[int, Kind, int, int]] = [
         (at, *hit) for at, line in enumerate(lines, 1) if (hit := _line_hit(line, wanted))
     ]
     if not hits:
         return None
-    counts = Counter(kind for _, kind, _ in hits)
+    counts = Counter(kind for _, kind, *_ in hits)
     strongest = sorted(hits, key=lambda hit: (_RANK[hit[1]], hit[0]))[:LINES_SHOWN]
     titled = _title_line(lines)
     title = lines[titled - 1][2:] if titled else path.rsplit("/", 1)[-1]
@@ -314,11 +332,11 @@ def read_record(path: str, text: str, wanted: Terms) -> Record | None:
         status=status_of(lines),
         matched={kind: counts[kind] for kind in KINDS if counts[kind]},
         mentions=tuple(
-            Mention(at, kind, _excerpt(lines[at - 1], column, LINE_SHOWN))
-            for at, kind, column in sorted(strongest)
+            Mention(at, kind, _excerpt(lines[at - 1], start, end, LINE_SHOWN))
+            for at, kind, start, end in sorted(strongest)
         ),
         more_lines=len(hits) - len(strongest),
-        in_title=any(at == titled for at, _, _ in hits),
+        in_title=any(at == titled for at, *_ in hits),
     )
 
 

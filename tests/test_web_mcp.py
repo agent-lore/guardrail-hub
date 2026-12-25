@@ -447,6 +447,38 @@ async def test_a_measurement_landing_mid_answer_leaves_the_records_of_the_commit
     assert landed == [1]
 
 
+async def test_a_measurement_landing_mid_answer_leaves_the_hotspot_of_the_commit_described(
+    hub: Hub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = (hub.repo / CORE).read_text(encoding="utf-8")
+    branches = "".join(f"    if x == {n}:\n        return {n}\n" for n in range(60))
+    tangle = f"\n\ndef tangle(x: int) -> int:\n{branches}    return -1\n"
+    commit_files(hub.repo, {CORE: source + tangle}, "a tangle")  # not measured yet
+    read, landed = hub.store.findings_history, []
+
+    def then_the_next_commit_lands(entry: RepoEntry) -> FindingHistory | None:
+        history = read(entry)
+        if not landed:
+            landed.append(hub.store.backfill())
+        return history
+
+    monkeypatch.setattr(hub.store, "findings_history", then_the_next_commit_lands)
+
+    cluster = await hub.tools.get_cluster("mini", CORE)
+    later = await hub.tools.get_cluster("mini", CORE)
+
+    # One commit throughout: the module's hotspot is sized as the module is.
+    module, hotspot = cluster["module"], cluster["hotspot"]
+    assert cluster["coverage"]["measured"] == hub.head
+    assert (hotspot["max_complexity"], hotspot["sloc"]) == (
+        module["max_complexity"],
+        module["sloc"],
+    )
+    grown = later["module"]["max_complexity"]
+    assert later["hotspot"]["max_complexity"] == grown > module["max_complexity"]
+    assert landed == [1]
+
+
 def test_a_record_with_an_unquotable_file_name_does_not_fail_the_tool(hub: Hub) -> None:
     """A name that is not UTF-8 reaches Python with lone surrogates, which the
     answer cannot be serialised with: the record is left out, and counted."""

@@ -176,6 +176,45 @@ def test_a_written_path_names_the_one_file_it_can_only_be(written: str, names: l
     assert named == names
 
 
+def _cpp(module: str, folder: str) -> dict[str, Any]:
+    """A C++ module as the measurement shows it: the source is its path, and
+    its functions list the header beside it."""
+    source, header = f"src/{folder}/api/config.cpp", f"src/{folder}/api/config.h"
+    return {
+        "modules": {module: {"path": source}},
+        "functions": {f"{module}.load": {"module": module, "paths": [source, header]}},
+    }
+
+
+TWO_HEADERS: dict[str, Any] = {
+    part: _cpp("app/api/config", "app")[part] | _cpp("core/api/config", "core")[part]
+    for part in ("modules", "functions")
+}
+
+
+@pytest.mark.parametrize(
+    ("written", "names"),
+    [
+        # A header two modules could both mean names neither, as for a source.
+        ("api/config.h", []),
+        ("config.h", []),
+        ("api/config.cpp", []),
+        ("core/api/config.h", ["core/api/config"]),
+        ("src/app/api/config.h", ["app/api/config"]),
+    ],
+)
+def test_a_header_two_modules_share_the_end_of_names_neither(
+    written: str, names: list[str]
+) -> None:
+    named = []
+    for module, row in TWO_HEADERS["modules"].items():
+        files = [row["path"], row["path"].removesuffix(".cpp") + ".h"]
+        if adrs.terms(TWO_HEADERS, module, files).kind(written):
+            named.append(module)
+
+    assert named == names
+
+
 def test_a_package_is_not_named_by_its_init_file() -> None:
     assert _record("# Packages\n\nevery `__init__.py` stays empty\n", "shop.lcma") is None
 
@@ -237,6 +276,26 @@ def test_a_line_cut_to_length_keeps_what_matched_in_it() -> None:
     assert (mention.kind, len(mention.text) <= adrs.LINE_SHOWN) == ("module", True)
     assert "intro then `shop.lcma.edge_store` decides it and tail" in mention.text
     assert mention.text.startswith("…intro") and mention.text.endswith("…")
+
+
+@pytest.mark.parametrize(
+    ("commit", "ends"),
+    [
+        # The link starts well inside the quote and the file it names ends past it.
+        ("4f2a9c1e" * 5, "/src/shop/lcma/edge_store.py) for the rows, and tail"),
+        # A link longer than a whole quote: its end is what tells the file.
+        ("4f2a9c1e" * 40, "4f2a9c1e/src/shop/lcma/edge_store.py"),
+    ],
+)
+def test_a_long_link_is_quoted_with_the_file_it_ends_in(commit: str, ends: str) -> None:
+    link = f"https://github.com/example/shop/blob/{commit}/src/shop/lcma/edge_store.py"
+    line = "why " * 33 + f"see [the store]({link}) for the rows, and " + "tail " * 20
+    record = _record("# Edges\n\n" + line + "\n")
+
+    assert record is not None
+    (mention,) = record.mentions
+    assert (mention.kind, len(mention.text) <= adrs.LINE_SHOWN) == ("path", True)
+    assert ends in mention.text
 
 
 # ── Which records are listed ───────────────────────────────────────────

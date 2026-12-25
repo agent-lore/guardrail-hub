@@ -22,7 +22,7 @@ import dataclasses
 import datetime
 import inspect
 import socket
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from typing import Any
@@ -426,7 +426,7 @@ class HubTools:
                 for row in exception_rows(evidence.history, evidence.rows)
                 if row["target"] in names
             ],
-            **await self._surroundings(evidence.entry, found, tip),
+            **await self._surroundings(evidence.entry, found, evidence.history),
             "policy": policy_payload(tip),
             "test_coverage": file_tested(tested, found.path),
             "test_evidence": dict(tip.get("quality") or {}),
@@ -458,15 +458,17 @@ class HubTools:
         return adrs.payload(found)
 
     async def _surroundings(
-        self, entry: RepoEntry, cluster: Cluster, tip: Mapping[str, Any]
+        self, entry: RepoEntry, cluster: Cluster, history: FindingHistory
     ) -> Payload:
-        """What surrounds a cluster's code: its module, its churn, its co-changes."""
+        """What surrounds a cluster's code: its module, its churn, its co-changes,
+        all as of the commit ``history`` describes."""
+        tip, at = history.tip, history.commits[-1][0]
         if cluster.id == triage.DEPENDENCIES:
             return {"dependencies": dependency_evidence(tip, list(cluster.targets))}
         if cluster.id.startswith(triage.CYCLE):
             return {"cycle": cycle_evidence(tip, cluster.worst)}
-        hotspots = await asyncio.to_thread(self._store.hotspots, entry)
-        pairs = await asyncio.to_thread(self._store.coupling, entry)
+        hotspots = await asyncio.to_thread(self._store.hotspots, entry, history)
+        pairs = await asyncio.to_thread(self._store.coupling, entry, at)
         module = cluster.module
         hotspot = next((h for h in hotspots if h.module == module), None)
         mine = [p for p in pairs if module in (p.module_a, p.module_b)]
