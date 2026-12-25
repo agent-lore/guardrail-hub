@@ -434,70 +434,56 @@ class RepoStore:
         self._backfill_lock.release()
         return True
 
-    def ledger(self, entry: RepoEntry) -> tuple[BudgetEvent, ...]:
-        """Budget-change events from the default branch, cached by tip sha
-        (empty while the repo cannot be read, and that is not kept)."""
-        try:
-            tip = _tip(entry)
-        except RepoAccessError:
-            return ()
-        with self._lock:
-            cached = self._ledgers.get(entry.name)
-            if cached is not None and cached[0] == tip:
-                return cached[1]
-        try:
-            events = budget_ledger.mine_ledger(entry, tip)
-        except RepoAccessError:
-            return ()
-        with self._lock:
-            self._ledgers[entry.name] = (tip, events)
-        return events
+    def _by_tip[Row](
+        self,
+        kept: dict[str, tuple[str, tuple[Row, ...]]],
+        entry: RepoEntry,
+        read: Callable[[str], tuple[Row, ...]],
+        *,
+        measured: bool = False,
+    ) -> tuple[Row, ...]:
+        """What ``read`` finds at the default branch's tip, kept until the tip
+        moves (with ``measured``: or a measurement lands).
 
-    def coupling(self, entry: RepoEntry) -> tuple[CouplingPair, ...]:
-        """Cross-component co-change pairs from the default branch, cached by
-        tip sha (empty while the repo cannot be read, and that is not kept)."""
-        try:
-            tip = _tip(entry)
-        except RepoAccessError:
-            return ()
-        with self._lock:
-            cached = self._couplings.get(entry.name)
-            if cached is not None and cached[0] == tip:
-                return cached[1]
-        try:
-            pairs = coupling.mine_coupling(entry, tip)
-        except RepoAccessError:
-            return ()
-        with self._lock:
-            self._couplings[entry.name] = (tip, pairs)
-        return pairs
-
-    def hotspots(self, entry: RepoEntry) -> tuple[ModuleHotspot, ...]:
-        """Module hotspots from the default branch, cached by tip sha.
-
-        Enrichment (SLOC, complexity) comes from the current snapshot; on an
-        unmanaged worktree that can lag an uncommitted regeneration until the
-        next refresh — the churn side is pure committed history either way.
-        Empty while the repo cannot be read, and that is not kept.
+        Empty while the repo cannot be read, and that is never kept: an outage
+        does not move the tip, so an empty answer kept from one would stand
+        until the next commit. The next read asks again.
         """
         try:
             tip = _tip(entry)
-        except RepoAccessError:
-            return ()
-        # The enrichment snapshot may be a hub measurement that lands later.
-        key = f"{tip}:{self._generation(entry.name)}"
-        with self._lock:
-            cached = self._hotspots.get(entry.name)
-            if cached is not None and cached[0] == key:
-                return cached[1]
-        metrics = self.snapshot(entry).metrics
-        try:
-            rows = hotspots.mine_hotspots(entry, tip, metrics)
+            key = f"{tip}:{self._generation(entry.name)}" if measured else tip
+            with self._lock:
+                cached = kept.get(entry.name)
+                if cached is not None and cached[0] == key:
+                    return cached[1]
+            found = read(tip)
         except RepoAccessError:
             return ()
         with self._lock:
-            self._hotspots[entry.name] = (key, rows)
-        return rows
+            kept[entry.name] = (key, found)
+        return found
+
+    def ledger(self, entry: RepoEntry) -> tuple[BudgetEvent, ...]:
+        """Budget-change events from the default branch."""
+        return self._by_tip(self._ledgers, entry, lambda tip: budget_ledger.mine_ledger(entry, tip))
+
+    def coupling(self, entry: RepoEntry) -> tuple[CouplingPair, ...]:
+        """Cross-component co-change pairs from the default branch."""
+        return self._by_tip(self._couplings, entry, lambda tip: coupling.mine_coupling(entry, tip))
+
+    def hotspots(self, entry: RepoEntry) -> tuple[ModuleHotspot, ...]:
+        """Module hotspots from the default branch.
+
+        Enrichment (SLOC, complexity) comes from the current snapshot, which
+        may be a hub measurement that lands later. On an unmanaged worktree
+        it can lag an uncommitted regeneration until the next refresh — the
+        churn side is pure committed history either way.
+        """
+
+        def mine(tip: str) -> tuple[ModuleHotspot, ...]:
+            return hotspots.mine_hotspots(entry, tip, self.snapshot(entry).metrics)
+
+        return self._by_tip(self._hotspots, entry, mine, measured=True)
 
     def findings_history(self, entry: RepoEntry) -> findings.FindingHistory | None:
         """Every finding across the measured mainline, cached by tip and measurements.
@@ -664,25 +650,13 @@ class RepoStore:
             self.findings_history(entry)
 
     def mainline_commits(self, entry: RepoEntry, limit: int = 200) -> tuple[MainlineCommit, ...]:
-        """The newest default-branch commits with their subjects, cached by tip
-        (empty while the repo cannot be read, and that is not kept)."""
-        try:
-            tip = _tip(entry)
-        except RepoAccessError:
-            return ()
-        with self._lock:
-            cached = self._commits.get(entry.name)
-            if cached is not None and cached[0] == tip:
-                return cached[1]
-        try:
-            rows = tuple(
-                MainlineCommit(*row) for row in gitio.mainline_subjects(entry.path, tip, limit)
-            )
-        except RepoAccessError:
-            return ()
-        with self._lock:
-            self._commits[entry.name] = (tip, rows)
-        return rows
+        """The newest default-branch commits with their subjects."""
+
+        def read(tip: str) -> tuple[MainlineCommit, ...]:
+            rows = gitio.mainline_subjects(entry.path, tip, limit)
+            return tuple(MainlineCommit(*row) for row in rows)
+
+        return self._by_tip(self._commits, entry, read)
 
     def resolve_ref(self, entry: RepoEntry, ref: str) -> str:
         """``#123`` names the mainline commit of that pull request; anything else is as given.
