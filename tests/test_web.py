@@ -309,6 +309,9 @@ def test_repo_page_shows_hotspots_and_coupling_panels(tmp_path: Path) -> None:
 
     assert "Change coupling" in page
     assert "Hotspots" in page
+    # Eleven columns: the table scrolls inside its panel, never the whole page.
+    hotspots = page[page.index("<h2>Hotspots") :].split("</section>")[0]
+    assert '<div class="table-scroll"><table' in hotspots
     assert "fixture.core" in page and "fixture.web" in page
     assert "components/Web.md" in page  # component drill-down links
     # No subject here names its kind, so the fix columns say they undercount.
