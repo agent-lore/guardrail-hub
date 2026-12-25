@@ -134,8 +134,11 @@ class Measuring:
             if not self._pass.acquire(blocking=False):
                 break
             try:
-                self._wanted.clear()
-                done += self._one_pass(list(self._entries), False, False, on_result)
+                # Looked for again now the lock is held: a caller that was
+                # slow to take it may find another has done the round since.
+                if self._wanted.is_set():
+                    self._wanted.clear()
+                    done += self._one_pass(list(self._entries), False, False, on_result)
             finally:
                 self._pass.release()
         return done

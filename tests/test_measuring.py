@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 from tests.conftest import commit_files, git, make_measurable_repo
@@ -99,3 +100,60 @@ def test_a_pass_over_one_repo_does_not_take_away_a_request_for_another(
     assert asked[0] == 0
     found = measure.load(cache.dir, entries[0], late[0])
     assert found is not None and found.status == "measured"
+
+
+class SlowToTakeIt:
+    """The lock a pass holds, where the thread called ``late`` asks for a
+    round while the first pass still holds it, and is then slow to take it."""
+
+    def __init__(self, ask: Callable[[], object]) -> None:
+        self._lock = threading.Lock()
+        self._late = threading.Thread(target=ask, name="late")
+        self._late_tries = 0
+        self.late_is_waiting = threading.Event()
+        self.first_is_done = threading.Event()
+
+    def acquire(self, blocking: bool = True) -> bool:
+        if threading.current_thread() is self._late:
+            self._late_tries += 1
+            if self._late_tries == 2:  # it left word, saw it was still there, and now stalls
+                self.late_is_waiting.set()
+                self.first_is_done.wait(timeout=10)
+        return self._lock.acquire(blocking)
+
+    def release(self) -> None:
+        if not self._late.is_alive() and not self.late_is_waiting.is_set():
+            self._late.start()
+            self.late_is_waiting.wait(timeout=10)
+        self._lock.release()
+
+    def finish(self) -> None:
+        self.first_is_done.set()
+        self._late.join(timeout=10)
+
+
+def test_a_caller_slow_to_take_the_lock_does_not_repeat_a_round_already_done(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    entry = RepoEntry(name="mini", path=repo, family="test")
+    cache = MeasureConfig(enabled=True, dir=tmp_path / "cache")
+    store = RepoStore(HubConfig(repos=(entry,), server=ServerConfig(), measure=cache))
+    walks: list[object] = []
+    walk = measure.backfill
+
+    def counted(*args: Any, **options: Any) -> int:
+        walks.append(args)
+        return walk(*args, **options)
+
+    handoff = SlowToTakeIt(store.measuring.backfill)
+    monkeypatch.setattr(measure, "backfill", counted)
+    monkeypatch.setattr(store.measuring, "_pass", handoff)
+
+    store.measuring.backfill()  # its own round, then the one the late caller asked for
+    handoff.finish()
+
+    # Two rounds, each walking the one repo's history to three depths. The late
+    # caller found its round done and walked nothing more.
+    assert handoff.late_is_waiting.is_set()
+    assert len(walks) == 6
