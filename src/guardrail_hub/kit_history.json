@@ -8,6 +8,7 @@
    "24689edbaeb42395",
    "2e539bf0bd3d7edd",
    "67431dffa7996b87",
+   "98f7d6ec3b18f9c4",
    "9fbb4d9c51cc9551",
    "a0ecfb814eda00c8",
    "ab2685ed2413634e",
@@ -80,6 +81,7 @@
    "634a2828b1a32286",
    "7bf4fc9c9a29aaa4",
    "7f9ba3a778df2602",
+   "a831a189a647a29d",
    "abb76d87f0fcce65",
    "b35573524569108e",
    "b63346bcbc38a43b",
@@ -177,6 +179,9 @@
   "tests/guardrail/conftest.py": [
    "925dd4750cf9e45e",
    "a920af8ed0c65810"
+  ],
+  "tests/guardrail/test_agent_instructions.py": [
+   "9ca592efa5f605e5"
   ],
   "tests/guardrail/test_architecture_diagram.py": [
    "eba55ff6329b132b"
@@ -282,6 +287,7 @@
    "24689edbaeb42395",
    "2e539bf0bd3d7edd",
    "67431dffa7996b87",
+   "98f7d6ec3b18f9c4",
    "a0ecfb814eda00c8",
    "aff9bb7c2d6ae195",
    "bb17dbc21fa55215",
@@ -338,6 +344,7 @@
    "634a2828b1a32286",
    "7bf4fc9c9a29aaa4",
    "7f9ba3a778df2602",
+   "a831a189a647a29d",
    "abb76d87f0fcce65",
    "b35573524569108e",
    "b63346bcbc38a43b",
@@ -442,6 +449,9 @@
   "tests/guardrail/conftest.py": [
    "941be31941542fd1",
    "e8cfca0c025d468d"
+  ],
+  "tests/guardrail/test_agent_instructions.py": [
+   "af08f49e13454a93"
   ],
   "tests/guardrail/test_architecture_diagram.py": [
    "be552432d14a89cc"

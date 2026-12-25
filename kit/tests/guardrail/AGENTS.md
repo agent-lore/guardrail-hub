@@ -82,7 +82,7 @@ component, store, or tool means editing the toml.
 
 Config sections: `[project]`, `[components]`, `[tiers]`, `[domain]`,
 `[tool_catalog]`, `[containers]`, `[cpp]`, `[budgets]`, `[component_docs]`,
-`[seams]`.
+`[seams]`, `[conventions]`.
 
 For C++ projects, `[cpp] virtual_includes` maps generated include-path prefixes
 (e.g. protobuf headers emitted into the build dir) to synthetic modules so a
@@ -93,6 +93,14 @@ are optional adapters: their driver tests skip and their artifacts are omitted
 when the section is absent, and their Lithos-specific bits (tool prefix, tool
 floor, closure var, the `StorageConfig` anchor) are config, not code. The other
 views run from `[project]` + `[components]`/`[tiers]` + `[domain]` alone.
+
+`test_agent_instructions` is the one check here that is not about the code,
+and it generates nothing. At the repository root (the nearest directory at or
+above this instance that holds `.git`) `AGENTS.md` holds the agent
+instructions and `CLAUDE.md` is the one line `@AGENTS.md`, because Codex does
+not follow an `@` import. It is skipped where there is no `.git`, and
+`[conventions] agent_instructions = false` turns it off. See
+`docs/quality-guide.md`.
 
 ## The registry is the manifest
 
@@ -237,7 +245,7 @@ things never touch the same lines. Do not stack rationale comments above
 | `_cpp_graph.py` | quoted-`#include` graph for `language = "cpp"` (grimp duck-type) |
 | `_component_pages.py` | `components/<Component>.md` drill-down pages |
 | `_index.py` | artifact registry + `README.md` index |
-| `test_*.py` | one driver per artifact, plus manifest + budget guards |
+| `test_*.py` | one driver per artifact, plus manifest + budget guards, and `test_agent_instructions.py` (the repository's `CLAUDE.md` is the one line `@AGENTS.md`) |
 
 For the project-level view of this system (the CI gate, when to edit the toml),
 see the "Architecture guardrails & generated docs" section of the repo-root

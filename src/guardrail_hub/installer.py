@@ -260,7 +260,9 @@ _CHECKLIST = """\
 7. Run `make diagrams` again after the budget edit and commit docs/generated/.
 8. Add the Makefile targets and the CI 'Diagram drift' job (snippets above);
    update .PHONY. Add the guardrail policy to the repo-root agent instructions
-   so agents working outside tests/guardrail also follow it.
+   so agents working outside tests/guardrail also follow it. They live in
+   AGENTS.md, and CLAUDE.md is the one line @AGENTS.md
+   (test_agent_instructions checks both at the repository root).
 9. `make check` green, commit, PR.
 10. Register the repo in your guardrail-hub config
     (~/.config/guardrail-hub/config.toml) so the dashboard picks it up.
@@ -292,7 +294,9 @@ _CHECKLIST_CPP = """\
    the drift gate (`git status --porcelain <root>/docs/generated`) to CI —
    the include scan is pure text, no compiler or build dir needed. Add the
    guardrail policy to the repo-root agent instructions so agents working
-   outside tests/guardrail also follow it.
+   outside tests/guardrail also follow it. They live in AGENTS.md, and
+   CLAUDE.md is the one line @AGENTS.md (test_agent_instructions checks both
+   at the repository root).
 9. Checks green, commit, PR.
 10. Register the instance in your guardrail-hub config — with `subdir = "..."`
     if this is a monorepo component — so the dashboard picks it up.
