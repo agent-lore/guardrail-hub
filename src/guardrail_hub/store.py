@@ -503,18 +503,22 @@ class RepoStore:
             return None
         try:
             tip = _tip(entry)
-        except RepoAccessError:
+            key = f"{tip}:{self._generation(entry.name)}"
             with self._lock:
-                self._findings.pop(entry.name, None)  # nothing known while it is away
+                cached = self._findings.get(entry.name)
+                if cached is not None and cached[0] == key:
+                    return cached[1]
+            # Counted before the measurements are read: one that lands in between
+            # then leaves a warning too many, never a history taken for settled.
+            limit = self._config.measure.max_commits
+            pending = measure.pending(self._config.measure.dir, entry, tip, limit)
+        except RepoAccessError:
+            # Nothing is claimed about a repo that cannot be read (its badge
+            # says so), and nothing is kept: a count that failed is not a
+            # count of zero, and the next read asks again.
+            with self._lock:
+                self._findings.pop(entry.name, None)
             return None
-        key = f"{tip}:{self._generation(entry.name)}"
-        with self._lock:
-            cached = self._findings.get(entry.name)
-            if cached is not None and cached[0] == key:
-                return cached[1]
-        # Counted before the measurements are read: one that lands in between
-        # then leaves a warning too many, never a history taken for settled.
-        pending = self._pending(entry, tip)
         # Every mainline point, measured or not: the newest is what "current" means.
         points = self.history(entry)
         commits = [(p.sha, p.date) for p in points]
@@ -527,15 +531,6 @@ class RepoStore:
         with self._lock:
             self._findings[entry.name] = (key, result, pending)
         return result
-
-    def _pending(self, entry: RepoEntry, tip: str) -> int:
-        """Mainline commits still to measure (0 where the repo cannot be read:
-        its badge says so, and nothing is claimed about its history)."""
-        try:
-            limit = self._config.measure.max_commits
-            return measure.pending(self._config.measure.dir, entry, tip, limit)
-        except RepoAccessError:
-            return 0
 
     def repo_findings(self, entry: RepoEntry) -> list[findings.Finding] | None:
         """Every finding at the tip, ranked, in the default window (None: not measured)."""
