@@ -315,6 +315,25 @@ def make_measurable_repo(root: Path, subdir: str = "") -> tuple[Path, list[str]]
     return repo, [pre_kit, adopted, grown]
 
 
+def away_during_one_call(
+    monkeypatch: pytest.MonkeyPatch, owner: object, name: str, checkout: Path
+) -> None:
+    """The next call of ``owner.name`` finds ``checkout`` gone. It is back,
+    unchanged, as soon as that call ends, and later calls are the real ones."""
+    real = getattr(owner, name)
+
+    def away(*args: object, **more: object) -> object:
+        monkeypatch.setattr(owner, name, real)
+        hidden = checkout.with_name(checkout.name + ".away")
+        checkout.rename(hidden)
+        try:
+            return real(*args, **more)
+        finally:
+            hidden.rename(checkout)
+
+    monkeypatch.setattr(owner, name, away)
+
+
 # ── A Lithos MCP endpoint stand-in ─────────────────────────────────────
 
 _STUB_DEFAULTS: dict[str, dict[str, Any]] = {

@@ -66,6 +66,13 @@ class RepoStatus:
     fetched_at: str = ""
     fetch_error: str = ""
 
+    @property
+    def readable(self) -> bool:
+        """Whether the checkout answered: not for a missing directory, something
+        that is not a repository, or a git failure. ``error`` alone does not
+        say: a repo that is read and has no metrics yet carries one too."""
+        return bool(self.head_sha)
+
 
 @dataclass(frozen=True)
 class Measurement:

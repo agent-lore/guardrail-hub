@@ -28,6 +28,7 @@ import pytest
 from fastapi.testclient import TestClient
 from tests.conftest import (
     MINI_POLICY,
+    away_during_one_call,
     commit_files,
     commit_snapshot,
     git,
@@ -37,6 +38,7 @@ from tests.conftest import (
 )
 
 from guardrail_hub import (
+    archmap,
     budget_ledger,
     coupling,
     findings,
@@ -1129,6 +1131,91 @@ def test_a_view_of_the_branch_that_cannot_be_read_is_asked_for_again(
     assert during == ()
     assert len(asked) == 1
     assert after == getattr(RepoStore(config), view)(entry)
+
+
+# A reader that makes an ordinary result of a failed read leaves the store
+# nothing to tell it by. In each test the checkout is gone for one call inside
+# the reader, and the second read, with nothing refreshed, is the true one.
+
+
+@pytest.mark.parametrize("reads", ["tree_blobs", "blob_bytes"])
+def test_a_ledger_walk_that_loses_a_commit_is_not_kept_as_the_ledger(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reads: str
+) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    config = _config(repo, tmp_path / "cache")
+    store, entry = RepoStore(config), config.repos[0]
+    declared = "component_cycles = 0"
+    for cycles in (2, 4, 2):  # raised, then lowered again
+        budgets = f"{declared}\nmodule_cycles = {cycles}"
+        config_text = mini_architecture(with_store=True).replace(declared, budgets)
+        commit_files(repo, {"docs/architecture.toml": config_text})
+
+    away_during_one_call(monkeypatch, gitio, reads, repo)
+    during = store.ledger(entry)
+    after = store.ledger(entry)
+
+    assert during == ()
+    assert [(event.key, event.old, event.new) for event in after] == [
+        ("module_cycles", None, 2),
+        ("module_cycles", 2, 4),
+        ("module_cycles", 4, 2),
+    ]
+
+
+@pytest.mark.parametrize("view", ["coupling", "hotspots"])
+def test_a_config_that_could_not_be_read_is_not_taken_for_a_repo_without_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, view: str
+) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    for n in range(3):  # the api and its store keep changing together
+        commit_files(
+            repo,
+            {"src/mini/api.py": f"A = {n}\n", "src/mini/store.py": f"ROWS = [{n}]\n"},
+            f"both {n}",
+        )
+    config = _config(repo, tmp_path / "cache")
+    store, entry = RepoStore(config), config.repos[0]
+
+    away_during_one_call(monkeypatch, archmap, "load_archmap", repo)
+    during = getattr(store, view)(entry)
+    after = getattr(store, view)(entry)
+
+    assert during == ()
+    assert after and after == getattr(RepoStore(config), view)(entry)
+
+
+def test_a_checkout_gone_for_one_scan_is_not_kept_as_gone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    config = _config(repo, tmp_path / "cache")
+    RepoStore(config).backfill()
+    store, entry = RepoStore(config), config.repos[0]
+
+    away_during_one_call(monkeypatch, repo_scan, "scan", repo)
+    during = store.snapshot(entry)
+    after = store.snapshot(entry)
+
+    assert "checkout not found" in during.status.error
+    assert (after.status.error, after.metrics is not None) == ("", True)
+
+
+def test_hotspots_sized_by_a_checkout_that_was_gone_are_not_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    config = _config(repo, tmp_path / "cache")
+    RepoStore(config).backfill()
+    store, entry = RepoStore(config), config.repos[0]
+
+    away_during_one_call(monkeypatch, repo_scan, "scan", repo)
+    during = store.hotspots(entry)
+    after = store.hotspots(entry)
+
+    assert during == ()
+    assert any(row.sloc for row in after)
+    assert after == RepoStore(config).hotspots(entry)
 
 
 def test_a_series_that_cannot_be_read_is_asked_for_again(

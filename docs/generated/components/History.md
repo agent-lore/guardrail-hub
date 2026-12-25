@@ -12,7 +12,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
 | `guardrail_hub.adrs` | M | 5 | 6 |
-| `guardrail_hub.archmap` | XS | 1 | 1 |
+| `guardrail_hub.archmap` | S | 1 | 1 |
 | `guardrail_hub.budget_ledger` | S | 0 | 4 |
 | `guardrail_hub.coupling` | XS | 0 | 1 |
 | `guardrail_hub.coverage_notes` | S | 3 | 5 |
@@ -41,7 +41,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 
 ### `guardrail_hub.archmap`
 - class `ArchMap` — Module naming + component ownership rules of one kit instance.
-- def `load_archmap` — ArchMap for a registered repo, or None when its config is absent/invalid.
+- def `load_archmap` — ArchMap for a registered repo, or None when its config is absent/invalid. Raises RepoAccessError where the config cannot be read at all.
 
 ### `guardrail_hub.budget_ledger`
 - def `architecture_path` — Repo-relative path of architecture.toml (subdir-aware for monorepos).

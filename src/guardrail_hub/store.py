@@ -193,8 +193,11 @@ class RepoStore:
                 fetch_error=fetch_error,
             )
             snapshot = replace(snapshot, status=status)
-        with self._lock:
-            self._snapshots[entry.name] = (key, snapshot)
+        # A checkout that did not answer is not kept: it can be back, at the
+        # commit and with the files the key was made from, for the next read.
+        if snapshot.status.readable:
+            with self._lock:
+                self._snapshots[entry.name] = (key, snapshot)
         return snapshot
 
     def history(self, entry: RepoEntry) -> tuple[MetricPoint, ...]:
@@ -497,8 +500,12 @@ class RepoStore:
         """
 
         def mine(ref: str) -> tuple[ModuleHotspot, ...]:
-            sizes = self.snapshot(entry).metrics if described is None else described.tip
-            return hotspots.mine_hotspots(entry, ref, sizes)
+            if described is not None:
+                return hotspots.mine_hotspots(entry, ref, described.tip)
+            current = self.snapshot(entry)
+            if not current.status.readable:  # rows sized by nothing are not kept
+                raise RepoAccessError(current.status.error)
+            return hotspots.mine_hotspots(entry, ref, current.metrics)
 
         at = "" if described is None else described.commits[-1][0]
         kept = self._hotspots_at if at else self._hotspots
