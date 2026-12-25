@@ -36,7 +36,19 @@ from tests.conftest import (
     mini_architecture,
 )
 
-from guardrail_hub import findings, gitio, kit, measure, repo_scan, review, web
+from guardrail_hub import (
+    budget_ledger,
+    coupling,
+    findings,
+    gitio,
+    history,
+    hotspots,
+    kit,
+    measure,
+    repo_scan,
+    review,
+    web,
+)
 from guardrail_hub.cli import main
 from guardrail_hub.config import HubConfig, MeasureConfig, ServerConfig
 from guardrail_hub.errors import RepoAccessError
@@ -1037,6 +1049,18 @@ def test_a_checkout_that_comes_back_has_its_pending_commits_counted_again(
     assert (before, during, after) == (3, 0, 3)
 
 
+def _away_for_one_call(monkeypatch: pytest.MonkeyPatch, owner: object, name: str) -> None:
+    """Make the next call of ``owner.name`` fail as it does while the checkout
+    is away. The call after that is the real one again."""
+    real = getattr(owner, name)
+
+    def away(*_: object, **__: object) -> object:
+        monkeypatch.setattr(owner, name, real)
+        raise RepoAccessError("the checkout went away")
+
+    monkeypatch.setattr(owner, name, away)
+
+
 def test_a_count_that_fails_is_not_taken_for_nothing_left_to_measure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1046,18 +1070,81 @@ def test_a_count_that_fails_is_not_taken_for_nothing_left_to_measure(
     config = _config(repo, tmp_path / "cache")
     store, entry = RepoStore(config), config.repos[0]
     measure.measure(config.measure.dir, entry, head)
-    count = measure.pending
 
-    def away_once(*_: object) -> int:
-        monkeypatch.setattr(measure, "pending", count)
-        raise RepoAccessError("the checkout went away")
-
-    monkeypatch.setattr(measure, "pending", away_once)
+    _away_for_one_call(monkeypatch, measure, "pending")
     during = store.findings_coverage(entry)
     after = store.findings_coverage(entry)
 
     assert not during.complete
     assert (after.state, after.pending, after.complete) == ("current", 2, False)
+
+
+def test_a_history_that_cannot_be_read_is_not_taken_for_a_repo_with_nothing_measured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The checkout goes away after the count, while its commits are read, and
+    # is back, unchanged and still fully measured, for the next read.
+    repo, _ = make_measurable_repo(tmp_path)
+    config = _config(repo, tmp_path / "cache")
+    RepoStore(config).backfill(pre_adoption=True)
+    store, entry = RepoStore(config), config.repos[0]
+
+    _away_for_one_call(monkeypatch, history, "mine_measured")
+    during = store.findings_coverage(entry)
+    after = store.findings_coverage(entry)
+
+    assert during.state == "unmeasured"
+    assert (after.state, after.pending, after.complete) == ("current", 0, True)
+
+
+@pytest.mark.parametrize(
+    ("view", "read_by", "reader"),
+    [
+        ("ledger", budget_ledger, "mine_ledger"),
+        ("coupling", coupling, "mine_coupling"),
+        ("hotspots", hotspots, "mine_hotspots"),
+        ("mainline_commits", gitio, "mainline_subjects"),
+    ],
+)
+def test_a_view_of_the_branch_that_cannot_be_read_is_asked_for_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, view: str, read_by: object, reader: str
+) -> None:
+    # Each is kept by the branch's tip, which an outage does not move: an
+    # empty answer kept from one would stand until the next commit.
+    repo, _ = make_measurable_repo(tmp_path)
+    config = _config(repo, tmp_path / "cache")
+    store, entry = RepoStore(config), config.repos[0]
+    real = getattr(read_by, reader)
+    asked: list[object] = []
+
+    def counted(*args: object, **more: object) -> object:
+        asked.append(args)
+        return real(*args, **more)
+
+    _away_for_one_call(monkeypatch, read_by, reader)
+    during = getattr(store, view)(entry)
+    monkeypatch.setattr(read_by, reader, counted)
+    after = getattr(store, view)(entry)
+
+    assert during == ()
+    assert len(asked) == 1
+    assert after == getattr(RepoStore(config), view)(entry)
+
+
+def test_a_series_that_cannot_be_read_is_asked_for_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, commits = make_measurable_repo(tmp_path)
+    config = _config(repo, tmp_path / "cache")
+    RepoStore(config).backfill(pre_adoption=True)
+    store, entry = RepoStore(config), config.repos[0]
+
+    _away_for_one_call(monkeypatch, history, "mine_measured")
+    during = store.history(entry)
+    after = store.history(entry)
+
+    assert during == ()
+    assert [point.sha for point in after] == list(commits)
 
 
 def test_a_pre_adoption_pass_borrows_the_config_for_a_head_parked_before_the_kit(
