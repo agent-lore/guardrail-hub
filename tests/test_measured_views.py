@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shlex
 import shutil
 import signal
 import subprocess
@@ -602,13 +603,13 @@ def test_a_stopped_store_measures_nothing_a_request_asks_for(
     ("ended_by", "still_to_measure"),
     [
         # The whole service being stopped: no pass has been through the commit.
-        (signal.SIGTERM, 1),
+        ("TERM", 1),
         # The machine ending it (out of memory): a pass has, and may again.
-        (signal.SIGKILL, 0),
+        ("KILL", 0),
     ],
 )
 def test_an_analyzer_ended_with_the_hub_leaves_its_commit_to_measure(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ended_by: int, still_to_measure: int
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ended_by: str, still_to_measure: int
 ) -> None:
     # A stop of the service signals the analyzer as well as the hub, and the
     # analyzer dies before the hub has been told to stop anything.
@@ -623,7 +624,7 @@ def test_an_analyzer_ended_with_the_hub_leaves_its_commit_to_measure(
     measuring.start()
     try:
         was_running = _started(slow)
-        os.kill(int(slow.started.read_text(encoding="utf-8")), ended_by)
+        os.kill(int(slow.started.read_text(encoding="utf-8")), getattr(signal, f"SIG{ended_by}"))
         measuring.join(timeout=10)  # the signal ends it, not the clean-up below
     finally:
         slow.end()
@@ -654,10 +655,23 @@ def test_git_ended_with_the_hub_leaves_its_commit_to_measure(
     repo, (_, _, head) = make_measurable_repo(tmp_path)
     entry = _config(repo, tmp_path / "cache").repos[0]
     real_git = shutil.which("git")
-    fake = tmp_path / "bin" / "git"
-    fake.parent.mkdir()
+    stub = tmp_path / "bin" / "git.py"
+    stub.parent.mkdir()
+    stub.write_text(
+        "import os, signal, sys\n"
+        f"ended_by = signal.SIG{ended_by}\n"
+        f"if sys.argv[1] == {at!r}:\n"
+        # A test run started with the signal ignored (nohup, a shell's "&")
+        # hands that on to every child. The service's git dies of the signal.
+        "    if ended_by != signal.SIGKILL:\n"
+        "        signal.signal(ended_by, signal.SIG_DFL)\n"
+        "    os.kill(os.getpid(), ended_by)\n"
+        f"os.execv({real_git!r}, [{real_git!r}, *sys.argv[1:]])\n",
+        encoding="utf-8",
+    )
+    fake = stub.with_name("git")
     fake.write_text(
-        f'#!/bin/sh\n[ "$1" = {at} ] && kill -s {ended_by} $$\nexec {real_git} "$@"\n',
+        f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -I {shlex.quote(str(stub))} "$@"\n',
         encoding="utf-8",
     )
     fake.chmod(0o755)
@@ -674,7 +688,11 @@ def test_git_ended_with_the_hub_leaves_its_commit_to_measure(
 def test_measuring_loads_where_a_stop_signal_does_not_exist() -> None:
     """Windows has no SIGHUP: the hub must still start there."""
     loaded = subprocess.run(
-        [sys.executable, "-c", "import signal; del signal.SIGHUP; import guardrail_hub.measure"],
+        [
+            sys.executable,
+            "-c",
+            "import signal; vars(signal).pop('SIGHUP', None); import guardrail_hub.measure",
+        ],
         capture_output=True,
         text=True,
         check=False,
