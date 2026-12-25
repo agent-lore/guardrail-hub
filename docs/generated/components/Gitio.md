@@ -11,7 +11,7 @@ The one git subprocess seam (rev-parse, status, first-parent log, show, clone/fe
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
-| `guardrail_hub.gitio` | M | 0 | 27 |
+| `guardrail_hub.gitio` | M | 0 | 28 |
 
 ## Public API
 
@@ -20,6 +20,7 @@ The one git subprocess seam (rev-parse, status, first-parent log, show, clone/fe
 - def `head_sha`
 - def `current_branch` — Current branch name, or the literal ``HEAD`` when detached.
 - def `branch_tip` — Sha of a local branch tip, or None when the branch does not exist.
+- def `mainline_tip` — The tip of the default branch, or HEAD where the branch is not there.
 - def `is_dirty`
 - def `uncommitted` — The entries of ``git status`` under ``paths`` (relative to ``repo``).
 - def `remote_url` — URL of a remote. Raises RepoAccessError when the remote does not exist.

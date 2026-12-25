@@ -11,9 +11,13 @@ In-process cache over the scanners, keyed on checkout state (HEAD sha + mtimes).
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
-| `guardrail_hub.store` | L | 1 | 0 |
+| `guardrail_hub.measuring` | S | 1 | 0 |
+| `guardrail_hub.store` | M | 1 | 0 |
 
 ## Public API
+
+### `guardrail_hub.measuring`
+- class `Measuring` — Every measurement the hub makes, one pass at a time, and their stop.
 
 ### `guardrail_hub.store`
 - class `RepoStore` — Cached access to snapshots and histories for every registered repo.

@@ -46,7 +46,7 @@ Errors     = "GuardrailHubError hierarchy (ConfigError, RepoAccessError, KitErro
 [components]
 Cli        = ["guardrail_hub.cli", "guardrail_hub.__main__"]
 Web        = ["guardrail_hub.web", "guardrail_hub.web_attention", "guardrail_hub.web_mcp", "guardrail_hub.mcp_answers"]
-Store      = ["guardrail_hub.store"]
+Store      = ["guardrail_hub.store", "guardrail_hub.measuring"]
 RepoScan   = ["guardrail_hub.repo_scan"]
 History    = ["guardrail_hub.history", "guardrail_hub.measure", "guardrail_hub.hotspots", "guardrail_hub.budget_ledger", "guardrail_hub.coupling", "guardrail_hub.archmap", "guardrail_hub.review", "guardrail_hub.findings", "guardrail_hub.triage", "guardrail_hub.outcomes", "guardrail_hub.coverage_notes", "guardrail_hub.adrs"]
 Budgets    = ["guardrail_hub.budgets"]

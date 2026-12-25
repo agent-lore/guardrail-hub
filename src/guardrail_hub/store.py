@@ -7,12 +7,12 @@ mtime(architecture.toml))`` — the mtimes catch a regenerated-but-uncommitted
 branch tip. Dirty worktrees bypass snapshot caching so source-only edits update
 the freshness badge even when generated files have not changed.
 
-With ``[measure]`` enabled the store also owns the hub's own measurements:
-``backfill`` runs the canonical analyzer over mainline commits (cached on disk
-by ``measure``), snapshots and histories prefer those measurements, and a
-per-repo generation counter — bumped whenever a measurement lands — joins the
-cache keys so views pick up new points. A commit the hub has not measured
-falls back to the snapshot the repo committed there, if any.
+With ``[measure]`` enabled the hub measures mainline commits itself
+(``measuring``: its passes, and their stop; cached on disk by ``measure``).
+Snapshots and histories prefer those measurements, and a per-repo generation
+counter — bumped whenever a measurement lands — joins the cache keys so views
+pick up new points. A commit the hub has not measured falls back to the
+snapshot the repo committed there, if any.
 
 With ``[checkouts]`` enabled, ``entries``/``entry()`` hand out entries whose
 ``path`` points at the hub-managed clone, so every reader downstream works on
@@ -50,6 +50,7 @@ from guardrail_hub import (
 )
 from guardrail_hub.config import HubConfig
 from guardrail_hub.errors import RepoAccessError
+from guardrail_hub.measuring import Measuring
 from guardrail_hub.models import (
     BudgetEvent,
     CouplingPair,
@@ -98,20 +99,9 @@ def _slim(metrics: Mapping[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in metrics.items() if k not in _HISTORY_OMITS}
 
 
-# How deep the measuring pass goes in every repo before it takes any one
-# repo's whole history. A new kit version empties the cache, and the fleet has
-# some 1,500 commits to measure at about 20 a minute: taken a repo at a time,
-# the last repo stays unmeasured for an hour. So first each repo's newest
-# commit, which is all "current" needs, then about as many commits as the
-# busiest repo makes in the default findings window, so that what is new or
-# worse there is settled everywhere before the deep history starts. The whole
-# of each history follows as the last round.
-_SOONEST = (1, 60)
-
-
 def _tip(entry: RepoEntry) -> str:
     """Default-branch tip (HEAD fallback). Raises RepoAccessError."""
-    return gitio.branch_tip(entry.path, entry.default_branch) or gitio.head_sha(entry.path)
+    return gitio.mainline_tip(entry.path, entry.default_branch)
 
 
 class RepoStore:
@@ -130,15 +120,13 @@ class RepoStore:
             self._fetch_locks.setdefault(str(e.path), threading.Lock())
         self._snapshots: dict[str, tuple[_SnapshotKey, RepoSnapshot]] = {}
         self._histories: dict[str, tuple[_HistoryKey, tuple[MetricPoint, ...]]] = {}
-        # Hub measurement state. One backfill runs at a time (it is CPU-bound
-        # analysis); `_generations` counts landed measurements per repo.
-        # `_points` and `_committed` memoize the slimmed per-commit snapshots
-        # histories chart — both are immutable per sha, so never invalidated
-        # (a forced re-measure replaces its `_points` entry).
-        self._backfill_lock = threading.Lock()
-        self._backfill_wanted = threading.Event()
-        self._stopping = threading.Event()
-        self._asked_for = 0  # measurements a request is waiting on, outside any pass
+        # What the hub measures and when, and its stop: start a pass, ask for
+        # one commit or stop them through this. `_generations` counts the
+        # measurements it lands per repo. `_points` and `_committed` memoize
+        # the slimmed per-commit snapshots histories chart — both are
+        # immutable per sha, so never invalidated (a forced re-measure
+        # replaces its `_points` entry).
+        self.measuring = Measuring(config.measure, self._resolved, self._landed)
         self._generations: dict[str, int] = {}
         self._points: dict[tuple[str, str], Measurement] = {}
         self._committed: dict[tuple[str, str], Measurement | None] = {}
@@ -163,10 +151,6 @@ class RepoStore:
     def entry(self, name: str) -> RepoEntry | None:
         return self._resolved.get(name)
 
-    @property
-    def measuring(self) -> bool:
-        return self._config.measure.enabled
-
     def _generation(self, name: str) -> int:
         with self._lock:
             return self._generations.get(name, 0)
@@ -179,10 +163,10 @@ class RepoStore:
                 return cached[1]
         measured = (
             measure.load(self._config.measure.dir, entry, key[0])
-            if self.measuring and key[0]
+            if self.measuring.enabled and key[0]
             else None
         )
-        snapshot = repo_scan.scan(entry, measured, measuring=self.measuring)
+        snapshot = repo_scan.scan(entry, measured, measuring=self.measuring.enabled)
         if self._config.checkouts.enabled:
             with self._lock:
                 fetch_error = self._fetch_errors.get(entry.name, "")
@@ -221,7 +205,7 @@ class RepoStore:
             cached = self._histories.get(entry.name)
             if cached is not None and cached[0] == key:
                 return cached[1]
-        if self.measuring:
+        if self.measuring.enabled:
             points = history.mine_measured(
                 entry,
                 tip,
@@ -257,189 +241,11 @@ class RepoStore:
                 self._committed[memo] = committed
         return committed or found
 
-    def measurement(self, entry: RepoEntry, sha: str) -> Measurement | None:
-        """The hub's full measurement of ``sha``, measuring it now if need be.
-
-        A failed measurement is returned as such (it carries the reason);
-        None means the hub does not measure at all, so callers fall back to
-        the snapshot the repo committed.
-        """
-        if not self.measuring:
-            return None
-        found = measure.load(self._config.measure.dir, entry, sha)
-        if found is None:
-            # Under the lock ``stop`` reads the count with: a measurement is
-            # either counted before a stop is answered or refused after it.
-            with self._lock:
-                if self._stopping.is_set():
-                    return Measurement(sha=sha, status="failed", error="the hub is stopping")
-                self._asked_for += 1
-            try:
-                found = measure.measure(
-                    self._config.measure.dir, entry, sha, should_stop=self._stopping.is_set
-                )
-            finally:
-                with self._lock:
-                    self._asked_for -= 1
-            self._landed(entry.name, found)
-        return found
-
     def _landed(self, name: str, result: Measurement) -> None:
+        """A measurement landed: the views kept for the repo no longer hold."""
         with self._lock:
             self._generations[name] = self._generations.get(name, 0) + 1
             self._points.pop((name, result.sha), None)
-
-    def backfill(
-        self,
-        name: str | None = None,
-        *,
-        pre_adoption: bool = False,
-        force: bool = False,
-        on_result: Callable[[str, str, str], None] | None = None,
-    ) -> int:
-        """Measure every mainline commit not yet measured — one repo, or all.
-
-        Returns how many commits this call measured. One pass runs at a time:
-        a call that finds a pass already running returns 0 at once, and that
-        pass goes round again (all repos, plain options) before it ends — so
-        any number of refresh clicks costs one waiting thread, not one each.
-        A plain pass goes round as soon as the repo it is in is done, so newly
-        fetched commits do not wait behind the rest of the fleet's history.
-        Stops early after ``stop()``. Nothing a repo does can raise out of
-        here: an unmeasurable commit is a cached failure the views render as a
-        gap. ``on_result`` hears ``(repo, sha, outcome)`` per commit, where
-        outcome is ``"measured"`` or the failure reason.
-        """
-        if not self.measuring:
-            return 0
-        # Flag first, then try the lock: the running pass either sees the flag
-        # or has already let go of the lock, so a request is never lost.
-        self._backfill_wanted.set()
-        if not self._backfill_lock.acquire(blocking=False):
-            return 0
-        try:
-            names = [e.name for e in self._config.repos] if name is None else [name]
-            done = 0
-            while self._backfill_wanted.is_set() and not self._stopping.is_set():
-                self._backfill_wanted.clear()
-                done += self._one_pass(names, pre_adoption, force, on_result)
-                names = [e.name for e in self._config.repos]
-                pre_adoption = force = False
-            return done
-        finally:
-            self._backfill_lock.release()
-
-    def _one_pass(
-        self,
-        names: list[str],
-        pre_adoption: bool,
-        force: bool,
-        on_result: Callable[[str, str, str], None] | None,
-    ) -> int:
-        """Measure what ``names`` lack: across the repos first, to the depths
-        of ``_SOONEST``, and only then down each history.
-
-        Each round goes over the commits of the one before, so the pass keeps
-        what it has tried per repo and tries nothing twice: a forced pass
-        measures each commit once, and so does one that meets a commit it
-        cannot measure. A plain pass gives way, between repos, to a request
-        that arrived meanwhile (a refresh that fetched new commits): the
-        caller starts again from the newest commits, which costs only
-        re-reading what is cached. A pass with options runs to its end,
-        since starting it again would repeat its work.
-        """
-        plain = not (pre_adoption or force)
-        tried: dict[str, set[str]] = {name: set() for name in names}
-        done = 0
-        for depth in (*_SOONEST, None):
-            for name in names:
-                if plain and self._backfill_wanted.is_set():
-                    return done
-                done += self._backfill_repo(
-                    name, pre_adoption, force, on_result, depth, tried[name]
-                )
-        return done
-
-    def _backfill_repo(
-        self,
-        name: str,
-        pre_adoption: bool,
-        force: bool,
-        on_result: Callable[[str, str, str], None] | None,
-        depth: int | None,
-        tried: set[str],
-    ) -> int:
-        """Measure what is missing among one repo's newest ``depth`` mainline
-        commits (None: as far back as the hub measures), leaving out the
-        commits in ``tried`` and adding to it each one this call tries."""
-        entry = self._resolved.get(name)
-        if entry is None or self._stopping.is_set():
-            return 0
-
-        def landed(result: Measurement) -> None:
-            tried.add(result.sha)
-            self._landed(name, result)
-            if on_result is not None:
-                on_result(name, result.sha, result.error or result.status)
-
-        cache = self._config.measure.dir
-        try:
-            done = measure.backfill(
-                cache,
-                entry,
-                _tip(entry),
-                limit=min(
-                    depth or self._config.measure.max_commits, self._config.measure.max_commits
-                ),
-                pre_adoption=pre_adoption,
-                force=force,
-                skip=tried,
-                on_result=landed,
-                should_stop=self._stopping.is_set,
-            )
-            if depth is None:
-                done += self._measure_parked_head(entry, tried, landed)
-            return done
-        except Exception:  # a background pass must outlive any one repo's surprise
-            logger.exception("measuring %s failed", name)
-            return 0
-
-    def _measure_parked_head(
-        self, entry: RepoEntry, tried: set[str], landed: Callable[[Measurement], None]
-    ) -> int:
-        """Measure the checkout's HEAD where the mainline walk did not (1 if so).
-
-        A worktree parked off the default branch: its HEAD is what the repo
-        card shows, and the walk never reaches it. Only once the whole
-        mainline has been walked: a HEAD that is on it is the walk's to
-        measure (with the options of the pass, which this does not apply),
-        and no repo's parked HEAD is worth another repo's newest commit.
-        """
-        cache = self._config.measure.dir
-        head = gitio.head_sha(entry.path)
-        if head in tried or measure.load(cache, entry, head) is not None:
-            return 0
-        if self._stopping.is_set():
-            return 0
-        landed(measure.measure(cache, entry, head, should_stop=self._stopping.is_set))
-        return 1
-
-    def stop(self) -> bool:
-        """Ask every running measurement (a backfill, or one a request asked
-        for) to abandon its commit and return; says whether none is running now.
-
-        Each ends its analyzer and removes the tree it exported on the way
-        out, which a process that exits before it leaves behind: ask again
-        until this is true. Never waits, so it is safe on an event loop.
-        """
-        self._stopping.set()
-        with self._lock:
-            if self._asked_for:
-                return False
-        if not self._backfill_lock.acquire(blocking=False):
-            return False
-        self._backfill_lock.release()
-        return True
 
     def _by_tip[Row](
         self,
@@ -517,7 +323,7 @@ class RepoStore:
         Reads only the hub's own measurements (never measures on demand, never
         a committed snapshot): one analyzer, one policy, so commits compare.
         """
-        if not self.measuring:
+        if not self.measuring.enabled:
             return None
         try:
             tip = _tip(entry)
@@ -731,7 +537,7 @@ class RepoStore:
             entry,
             self.resolve_ref(entry, base),
             self.resolve_ref(entry, head or entry.default_branch),
-            lambda sha: self.measurement(entry, sha),
+            lambda sha: self.measuring.measurement(entry, sha),
             self._baseline(entry, explicit_head=bool(head)),
         )
         if head and not base and result["error"] and result.get("base"):
@@ -748,7 +554,7 @@ class RepoStore:
         """How an empty base is chosen (None: the previous change to the project)."""
         if explicit_head:
             return lambda sha: review.first_parent(entry, sha)
-        if not self.measuring:
+        if not self.measuring.enabled:
             snapshot = history.snapshot_path(entry)
             return lambda sha: review.previous_revision(entry, sha, snapshot)
         return None

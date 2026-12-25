@@ -246,8 +246,10 @@ Strict src layout, flat modules in three layers (import-linter enforced):
   (worktree → RepoSnapshot), `budgets`, `history` (the per-commit series, from
   hub measurements or committed snapshots), `hotspots` (churn x
   complexity over the mined series, and how much of the churn was fixes), `budget_ledger` ([budgets] change events),
-  `checkouts` (hub-managed default-branch clones), `store` (cache keyed on
-  HEAD sha + mtimes), `docs_render` (markdown-it + mermaid fences +
+  `checkouts` (hub-managed default-branch clones), `measuring` (what the hub
+  measures and when: one pass at a time, a commit a request needs, and the
+  stop both obey), `store` (cache keyed on HEAD sha + mtimes; hands out
+  `measuring`), `docs_render` (markdown-it + mermaid fences +
   escape-link rewriting), `drift` (normalized AST compare),
   `kit` (canon access), `installer`, `findings` (findings over time: first
   seen, trend, window status, exception states, ranking), `triage` (findings

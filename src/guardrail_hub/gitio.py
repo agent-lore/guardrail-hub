@@ -96,6 +96,11 @@ def branch_tip(repo: Path, branch: str) -> str | None:
         return None
 
 
+def mainline_tip(repo: Path, branch: str) -> str:
+    """The tip of the default branch, or HEAD where the branch is not there."""
+    return branch_tip(repo, branch) or head_sha(repo)
+
+
 def is_dirty(repo: Path) -> bool:
     return bool(_git(repo, "status", "--porcelain").strip())
 

@@ -53,7 +53,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> World:
         measure=MeasureConfig(enabled=True, dir=root / "cache"),
     )
     store = RepoStore(config)
-    store.backfill()
+    store.measuring.backfill()
     store.warm_findings()
     client = TestClient(create_app(config, lambda config: store))
     return World(config, store, client, repo, git(repo, "rev-parse", "HEAD").strip())
@@ -217,7 +217,7 @@ def _monorepo_world(root: Path) -> tuple[RepoStore, RepoEntry]:
         measure=MeasureConfig(enabled=True, dir=root / "cache"),
     )
     store = RepoStore(config)
-    store.backfill()
+    store.measuring.backfill()
     return store, entry
 
 
@@ -244,7 +244,7 @@ def _stale_world(root: Path, *, measured: bool) -> tuple[Path, Path]:
             server=ServerConfig(),
             measure=MeasureConfig(enabled=True, dir=cache),
         )
-        RepoStore(config).backfill()
+        RepoStore(config).measuring.backfill()
         # fixed, but not measured yet
         commit_files(repo, {"src/mini/core.py": "def route(x: int) -> int:\n    return x\n"}, "fix")
     path = root / "config.toml"
@@ -343,7 +343,7 @@ def test_findings_table_keeps_the_policy_and_the_exceptions_reason(tmp_path: Pat
         measure=MeasureConfig(enabled=True, dir=tmp_path / "cache"),
     )
     store = RepoStore(config)
-    store.backfill()
+    store.measuring.backfill()
 
     page = TestClient(create_app(config, lambda config: store)).get("/repos/mini").text
 
@@ -368,7 +368,7 @@ def test_a_feature_branch_checkout_keeps_its_own_violations(tmp_path: Path) -> N
         measure=MeasureConfig(enabled=True, dir=tmp_path / "cache"),
     )
     store = RepoStore(config)
-    store.backfill()
+    store.measuring.backfill()
 
     page = TestClient(create_app(config, lambda config: store)).get("/repos/mini").text
 

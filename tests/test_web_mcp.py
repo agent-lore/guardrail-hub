@@ -131,7 +131,7 @@ def _hub(
         lithos=LithosConfig(enabled=lithos),
     )
     store = RepoStore(config)
-    store.backfill()
+    store.measuring.backfill()
     fake = FakeLithos()
     tools = HubTools(store, fake if lithos else None, URL, grace)
     return Hub(tools, fake, store, config, repo, git(repo, "rev-parse", "HEAD").strip())
@@ -359,7 +359,7 @@ async def test_an_overloaded_function_and_a_property_setter_get_their_own_figure
     )
     commit_files(hub.repo, {CORE: source}, "overloads and a setter")
     hub.store.refresh()
-    hub.store.backfill()
+    hub.store.measuring.backfill()
     head = git(hub.repo, "rev-parse", "HEAD").strip()
     measured = await hub.tools.get_cluster("mini", CORE)
     lines = {t["target"]: t["function"]["line"] for t in measured["targets"]}
@@ -399,7 +399,7 @@ async def test_a_cluster_lists_the_decision_records_that_name_its_file(hub: Hub)
     kept_none = await hub.tools.get_cluster("mini", CORE)
     record = "---\nstatus: accepted\n---\n\n# Routing stays one function\n\n`mini.core` keeps it.\n"
     commit_files(hub.repo, {"docs/adr/0001-routing.md": record}, "record a decision")
-    hub.store.backfill()
+    hub.store.measuring.backfill()
 
     cluster = await hub.tools.get_cluster("mini", CORE)
     other = await hub.tools.get_cluster("mini", "dependencies")
@@ -426,7 +426,7 @@ async def test_a_measurement_landing_mid_answer_leaves_the_records_of_the_commit
     commit_files(
         hub.repo, {CORE: source + engine, "docs/adr/0001-routing.md": record}, "add an engine"
     )
-    hub.store.backfill()
+    hub.store.measuring.backfill()
     with_engine = git(hub.repo, "rev-parse", "HEAD").strip()
     commit_files(hub.repo, {CORE: source}, "remove the engine")  # not measured yet
     read, landed = hub.store.findings_history, []
@@ -434,7 +434,7 @@ async def test_a_measurement_landing_mid_answer_leaves_the_records_of_the_commit
     def then_the_next_commit_lands(entry: RepoEntry) -> FindingHistory | None:
         history = read(entry)
         if not landed:
-            landed.append(hub.store.backfill())
+            landed.append(hub.store.measuring.backfill())
         return history
 
     monkeypatch.setattr(hub.store, "findings_history", then_the_next_commit_lands)
@@ -459,7 +459,7 @@ async def test_a_measurement_landing_mid_answer_leaves_the_hotspot_of_the_commit
     def then_the_next_commit_lands(entry: RepoEntry) -> FindingHistory | None:
         history = read(entry)
         if not landed:
-            landed.append(hub.store.backfill())
+            landed.append(hub.store.measuring.backfill())
         return history
 
     monkeypatch.setattr(hub.store, "findings_history", then_the_next_commit_lands)
@@ -490,7 +490,7 @@ def test_a_record_with_an_unquotable_file_name_does_not_fail_the_tool(hub: Hub) 
     (directory / "0003-two\nlines.md").write_text("# Split\n\n`mini.core` once more.\n")
     git(hub.repo, "add", "-A")
     git(hub.repo, "commit", "-q", "-m", "records with odd names", "--no-verify")
-    hub.store.backfill()
+    hub.store.measuring.backfill()
 
     with _client(hub) as client:
         params = {"name": "get_cluster", "arguments": {"repo": "mini", "cluster": CORE}}
@@ -529,7 +529,7 @@ async def test_what_a_ratchet_counts_is_in_the_queue_with_the_evidence_to_decide
         },
         "a cycle and two private reaches",
     )
-    hub.store.backfill()
+    hub.store.measuring.backfill()
 
     queue = await hub.tools.work_queue()
     by_id = {c["cluster"]: c for c in queue["clusters"]}
@@ -596,10 +596,10 @@ async def test_one_import_fewer_can_leave_a_smaller_cycle_and_the_same_count(hub
         "src/mini/store.py": named("store", "core"),
     }
     commit_files(hub.repo, tangled, "two loops through core")
-    hub.store.backfill()
+    hub.store.measuring.backfill()
     both = await hub.tools.get_cluster("mini", "cycle:modules:mini.api+mini.core+mini.store")
     commit_files(hub.repo, {"src/mini/api.py": named("api")}, "api no longer imports core")
-    hub.store.backfill()
+    hub.store.measuring.backfill()
     after = await hub.tools.work_queue()
 
     assert both["cycle"]["dependencies"] == [
@@ -627,7 +627,7 @@ async def test_a_size_finding_and_a_reach_in_one_file_are_two_tasks(hub: Hub) ->
         + "def test_twice() -> None:\n    assert _twice(1) == 2\n",
     }
     commit_files(hub.repo, reached, "api and a test use a private name of core")
-    hub.store.backfill()
+    hub.store.measuring.backfill()
     reach, tests_import = "mini|private_reach|mini.core", "mini|tests_private_import|mini.core"
 
     size = (await hub.tools.get_finding("mini", "function_complexity", "mini.core.sprawl"))[
@@ -864,7 +864,7 @@ async def test_a_draft_for_an_accepted_finding_does_not_forbid_the_exceptions_it
     # pending; the same task covers sprawl's two open findings.
     roomy = mini_architecture(with_store=True) + EXCEPTION.replace("limit = 12", "limit = 14")
     commit_files(hub.repo, {"docs/architecture.toml": roomy}, "give route some room")
-    hub.store.backfill()
+    hub.store.measuring.backfill()
     found = await hub.tools.get_finding("mini", "function_complexity", "mini.core.route")
     draft = found["task_draft"]
 
@@ -915,7 +915,7 @@ async def test_a_draft_covers_only_as_many_findings_as_the_hub_reads_back(hub: H
     branches = "".join(f"    if x == {i}: return {i}\n" for i in range(11))  # short: no long file
     many = "\n\n".join(f"def f{n}(x: int) -> int:\n{branches}    return -1" for n in range(53))
     commit_files(hub.repo, {"src/mini/many.py": many + "\n"}, "fifty-three dispatch tables")
-    hub.store.backfill()
+    hub.store.measuring.backfill()
 
     found = await hub.tools.get_finding("mini", "function_complexity", "mini.many.f0")
     draft = found["task_draft"]
@@ -1002,7 +1002,7 @@ async def test_an_exception_limit_blocks_only_where_the_repo_enforces_worsening(
         "[budgets]", "[review]\nenforce_worsened = true\n\n[budgets]"
     )
     commit_files(hub.repo, {"docs/architecture.toml": enforcing + EXCEPTION}, "enforce worsening")
-    hub.store.backfill()
+    hub.store.measuring.backfill()
 
     (row,) = (await hub.tools.list_exceptions())["exceptions"]
 
@@ -1071,7 +1071,7 @@ async def test_source_stays_at_the_cluster_s_revision_when_the_hub_measures_a_ne
     cluster = await hub.tools.get_cluster("mini", CORE)
     commit_files(hub.repo, {CORE: "# rewritten since\n"}, "rewrite")
     newer = git(hub.repo, "rev-parse", "HEAD").strip()
-    hub.store.backfill()  # the hub now describes the rewrite
+    hub.store.measuring.backfill()  # the hub now describes the rewrite
 
     pinned = await hub.tools.get_source("mini", **cluster["source"], limit=1)
     second_page = await hub.tools.get_source("mini", **cluster["source"], start=2, limit=1)
@@ -1094,7 +1094,7 @@ async def test_a_binary_file_is_refused_as_not_text(hub: Hub) -> None:
     (hub.repo / "src/mini/logo.bin").write_bytes(b"\x89PNG\xff\xfe\x00")
     git(hub.repo, "add", "-A")
     git(hub.repo, "commit", "-q", "-m", "add a binary")
-    hub.store.backfill()
+    hub.store.measuring.backfill()
 
     with pytest.raises(ToolError, match="not a text file"):
         await hub.tools.get_source("mini", "src/mini/logo.bin")
@@ -1193,8 +1193,8 @@ async def test_a_fleet_keeps_each_repo_s_answer_with_its_own_coverage(tmp_path: 
         measure=MeasureConfig(enabled=True, dir=tmp_path / "cache"),
     )
     store = RepoStore(config)
-    store.backfill("measured")
-    store.backfill("invalid")
+    store.measuring.backfill("measured")
+    store.measuring.backfill("invalid")
     tools = HubTools(store, None, URL)
 
     status = await tools.fleet_status()
@@ -1228,7 +1228,7 @@ async def test_a_malformed_seams_setting_is_reported_not_raised_by_the_policy_to
         measure=MeasureConfig(enabled=True, dir=tmp_path / "cache"),
     )
     store = RepoStore(config)
-    store.backfill()
+    store.measuring.backfill()
 
     policy = await HubTools(store, None, URL).repo_policy("mini")
 
@@ -1356,7 +1356,7 @@ async def test_outcomes_for_one_repo_are_as_complete_as_that_repo(tmp_path: Path
         lithos=LithosConfig(enabled=True),
     )
     store = RepoStore(config)
-    store.backfill("measured")
+    store.measuring.backfill("measured")
     tools = HubTools(store, FakeLithos(), URL)
 
     one = await tools.decision_outcomes("measured")

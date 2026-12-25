@@ -85,7 +85,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> World:
     repo, (pre_kit, adopted, grown) = make_measurable_repo(root)
     config = _config(repo, root / "cache")
     store = RepoStore(config)
-    count = store.backfill()
+    count = store.measuring.backfill()
     return World(config, store, config.repos[0], pre_kit, adopted, grown, count)
 
 
@@ -190,7 +190,7 @@ _SHARED_PRIVATE = {
 def _seams_at_head(repo: Path, cache: Path) -> tuple[dict, RepoStore, HubConfig]:
     config = _config(repo, cache)
     store = RepoStore(config)
-    measured = store.measurement(config.repos[0], gitio.head_sha(repo))
+    measured = store.measuring.measurement(config.repos[0], gitio.head_sha(repo))
     assert measured is not None and measured.metrics is not None
     return measured.metrics["seams"], store, config
 
@@ -227,7 +227,7 @@ def test_a_file_declared_in_two_modules_makes_the_policy_invalid_not_the_count_w
     commit_files(repo, {**_SHARED_PRIVATE, "docs/architecture.toml": twice}, "declared twice")
     config = _config(repo, tmp_path / "cache")
     store = RepoStore(config)
-    store.backfill()
+    store.measuring.backfill()
 
     coverage = store.findings_coverage(config.repos[0])
 
@@ -332,7 +332,7 @@ def test_comparison_with_a_pre_adoption_revision_names_the_borrowed_config(
     tip = git(repo, "rev-parse", "HEAD").strip()
     config = _config(repo, tmp_path / "cache")
     store, entry = RepoStore(config), config.repos[0]
-    store.backfill(pre_adoption=True)
+    store.measuring.backfill(pre_adoption=True)
 
     result = store.comparison(entry, pre_kit, tip)
     points = store.history(entry)
@@ -358,7 +358,7 @@ def test_trend_heading_counts_failed_measurements_apart_from_measured(tmp_path: 
     )
     config = _config(repo, tmp_path / "cache")
     store = RepoStore(config)
-    store.backfill()
+    store.measuring.backfill()
 
     page = TestClient(create_app(config, lambda config: store)).get("/repos/mini")
 
@@ -376,7 +376,7 @@ def test_unmeasured_repo_renders_a_not_yet_badge_then_fills_in(tmp_path: Path) -
     assert store.history(entry) == ()
 
     outcomes: list[tuple[str, str, str]] = []
-    store.backfill("mini", on_result=lambda *row: outcomes.append(row))
+    store.measuring.backfill("mini", on_result=lambda *row: outcomes.append(row))
 
     # a landed measurement invalidates the cached views without a refresh
     assert store.snapshot(entry).source == "hub"
@@ -423,8 +423,8 @@ def test_disabled_measurement_never_runs_the_analyzer(
 
     monkeypatch.setattr(measure, "measure", explode)
 
-    assert store.backfill() == 0
-    assert store.measurement(config.repos[0], "a" * 40) is None
+    assert store.measuring.backfill() == 0
+    assert store.measuring.measurement(config.repos[0], "a" * 40) is None
     assert "no metrics.json" in store.snapshot(config.repos[0]).status.error
 
 
@@ -432,9 +432,9 @@ def test_stopped_store_starts_no_measuring(tmp_path: Path) -> None:
     repo, _ = make_measurable_repo(tmp_path)
     store = RepoStore(_config(repo, tmp_path / "cache"))
 
-    store.stop()
+    store.measuring.stop()
 
-    assert store.backfill() == 0
+    assert store.measuring.backfill() == 0
 
 
 @dataclass(frozen=True)
@@ -483,18 +483,18 @@ def _slow_analyzer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SlowAnaly
 @contextmanager
 def _pass_in_a_thread(store: RepoStore) -> Iterator[threading.Thread]:
     """A measuring pass on a thread of its own, ended whatever the test does."""
-    worker = threading.Thread(target=store.backfill)
+    worker = threading.Thread(target=store.measuring.backfill)
     worker.start()
     try:
         yield worker
     finally:
-        store.stop()
+        store.measuring.stop()
         worker.join(timeout=10)
 
 
 def _stopped_within(store: RepoStore, seconds: float) -> bool:
     deadline = time.monotonic() + seconds
-    while not store.stop():
+    while not store.measuring.stop():
         if time.monotonic() > deadline:
             return False
         time.sleep(0.02)
@@ -514,7 +514,7 @@ def test_a_stopped_pass_ends_its_analyzer_and_removes_its_export(
         while time.monotonic() < deadline and not slow.started.exists():
             time.sleep(0.02)
         was_running = slow.running()
-        asked = store.stop()
+        asked = store.measuring.stop()
         stopped = _stopped_within(store, 10)
         left = (slow.running(), list(slow.exports.iterdir()))
 
@@ -545,7 +545,7 @@ def test_a_stopping_hub_waits_for_the_measuring_pass_before_it_is_done(
                     was_running = slow.running()
                 return was_running, slow.running(), list(slow.exports.iterdir())
         finally:
-            store.stop()  # a test that fails inside the app must not leave a pass
+            store.measuring.stop()  # a test that fails inside the app must not leave a pass
 
     was_running, still_running, left = asyncio.run(stop_while_measuring())
 
@@ -571,17 +571,17 @@ def test_a_stopping_store_ends_a_measurement_a_request_asked_for(
     slow = _slow_analyzer(tmp_path, monkeypatch)
     answers: list[Measurement | None] = []
     asking = threading.Thread(
-        target=lambda: answers.append(store.measurement(config.repos[0], head))
+        target=lambda: answers.append(store.measuring.measurement(config.repos[0], head))
     )
 
     asking.start()
     try:
         was_running = _started(slow)
-        asked = store.stop()
+        asked = store.measuring.stop()
         stopped = _stopped_within(store, 10)
         left = (slow.running(), list(slow.exports.iterdir()))
     finally:
-        store.stop()
+        store.measuring.stop()
         slow.end()
         asking.join(timeout=10)
 
@@ -602,16 +602,16 @@ def test_a_stopped_store_measures_nothing_a_request_asks_for(
     store = RepoStore(config)
     slow = _slow_analyzer(tmp_path, monkeypatch)
 
-    stopped = store.stop()
+    stopped = store.measuring.stop()
     try:
-        answer = store.measurement(config.repos[0], head)
+        answer = store.measuring.measurement(config.repos[0], head)
     finally:
         slow.end()
 
     assert stopped
     assert answer is not None and (answer.status, answer.error) == ("failed", "the hub is stopping")
     assert (slow.started.exists(), list(slow.exports.iterdir())) == (False, [])
-    assert store.stop()  # and nothing is left counted as running
+    assert store.measuring.stop()  # and nothing is left counted as running
 
 
 @pytest.mark.parametrize(
@@ -730,7 +730,7 @@ def test_a_stopping_hub_gives_up_on_a_pass_that_does_not_stop(
         release.wait(timeout=10)
         return 0
 
-    monkeypatch.setattr(store, "_backfill_repo", held)
+    monkeypatch.setattr(store.measuring, "_backfill_repo", held)
     monkeypatch.setattr(web, "STOP_GRACE_S", 0.2)
     app = create_app(config, lambda _: store)
 
@@ -760,7 +760,7 @@ def test_head_parked_on_a_feature_branch_is_measured_too(tmp_path: Path) -> None
     config = _config(repo, tmp_path / "cache")
     store, entry = RepoStore(config), config.repos[0]
 
-    store.backfill()
+    store.measuring.backfill()
 
     # the card shows HEAD, which the mainline walk never reaches
     assert store.snapshot(entry).source == "hub"
@@ -779,13 +779,13 @@ def test_backfill_requested_during_a_pass_is_coalesced_into_one_more_round(
     def fake_backfill(*args: object, **kwargs: object) -> int:
         rounds.append(len(rounds))
         if len(rounds) == 1:  # three refresh clicks arrive while the pass runs
-            nested.extend(store.backfill() for _ in range(3))
+            nested.extend(store.measuring.backfill() for _ in range(3))
         return 0
 
     monkeypatch.setattr(measure, "backfill", fake_backfill)
     monkeypatch.setattr(measure, "load", lambda *args: Measurement(sha="x", status="measured"))
 
-    store.backfill()
+    store.measuring.backfill()
 
     assert nested == [0, 0, 0]  # none of them waited or ran its own pass
     # The running pass gave way after the repo it was in, then went round once
@@ -816,20 +816,26 @@ def test_read_revision_prefers_the_callers_measurement(tmp_path: Path) -> None:
     assert result == {"sha": grown, "metrics": {"schema": 1}, "config_from": ""}
 
 
-def test_startup_and_refresh_measure_in_the_background(tmp_path: Path) -> None:
+def test_startup_and_refresh_measure_in_the_background(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     repo, _ = make_measurable_repo(tmp_path)
     config = _config(repo, tmp_path / "cache")
     started: list[str | None] = []
     twice = threading.Event()
 
-    class RecordingStore(RepoStore):
-        def backfill(self, name: str | None = None, **kwargs: object) -> int:
-            started.append(name)
-            if len(started) == 2:
-                twice.set()
-            return 0
+    def asked(name: str | None = None, **kwargs: object) -> int:
+        started.append(name)
+        if len(started) == 2:
+            twice.set()
+        return 0
 
-    with TestClient(create_app(config, RecordingStore)) as client:
+    def recording(config: HubConfig) -> RepoStore:
+        store = RepoStore(config)
+        monkeypatch.setattr(store.measuring, "backfill", asked)
+        return store
+
+    with TestClient(create_app(config, recording)) as client:
         response = client.post("/repos/mini/refresh", follow_redirects=False)
         assert response.status_code == 303
         assert twice.wait(timeout=10)
@@ -880,7 +886,7 @@ def test_changes_page_says_what_to_do_about_a_blocked_dependency(tmp_path: Path)
     tip = git(repo, "rev-parse", "HEAD").strip()
     config = _config(repo, tmp_path / "cache")
     store = RepoStore(config)
-    store.backfill()
+    store.measuring.backfill()
 
     page = TestClient(create_app(config, lambda config: store)).get(
         f"/repos/mini/changes?base={adopted}&head={tip}"
@@ -917,9 +923,9 @@ def test_a_pass_measures_every_repo_s_newest_commit_before_any_repo_s_history(
     def stop_after_one_each(repo: str, sha: str, _outcome: str) -> None:
         landed.append((repo, sha))
         if len(landed) == len(config.repos):
-            store.stop()
+            store.measuring.stop()
 
-    assert store.backfill(on_result=stop_after_one_each) == 3
+    assert store.measuring.backfill(on_result=stop_after_one_each) == 3
 
     # One measurement per repo, and the fleet is current: nothing is "unmeasured".
     assert landed == [(name, shas[name][-1]) for name in ("a", "b", "c")]
@@ -950,7 +956,7 @@ def test_a_pass_measures_every_repo_s_newest_commit_before_any_repo_s_history(
 
     # The pass that follows takes the rest, and nothing stays provisional.
     rest = RepoStore(config)
-    assert rest.backfill() == 6
+    assert rest.measuring.backfill() == 6
     settled = [rest.findings_coverage(entry) for entry in rest.entries]
     assert [(c.pending, c.provisional()) for c in settled] == [(0, "")] * 3
     capsys.readouterr()
@@ -973,7 +979,9 @@ def test_a_parked_head_waits_for_the_mainline_and_delays_no_other_repo_s_tip(
     parked = git(parked_repo, "rev-parse", "HEAD").strip()
     landed: list[tuple[str, str]] = []
 
-    RepoStore(config).backfill(on_result=lambda repo, sha, _outcome: landed.append((repo, sha)))
+    RepoStore(config).measuring.backfill(
+        on_result=lambda repo, sha, _outcome: landed.append((repo, sha))
+    )
 
     assert landed[:3] == [(name, shas[name][-1]) for name in ("a", "b", "c")]
     mainline = {(name, sha) for name, repo_shas in shas.items() for sha in repo_shas}
@@ -990,9 +998,9 @@ def test_a_stopped_pass_leaves_the_parked_head_unmeasured(tmp_path: Path) -> Non
 
     def stop_at_the_end_of_the_mainline(_repo: str, sha: str, _outcome: str) -> None:
         if sha == pre_kit:
-            store.stop()
+            store.measuring.stop()
 
-    store.backfill(on_result=stop_at_the_end_of_the_mainline)
+    store.measuring.backfill(on_result=stop_at_the_end_of_the_mainline)
 
     assert measure.load(config.measure.dir, config.repos[0], parked) is None
 
@@ -1003,7 +1011,7 @@ def test_the_repo_page_says_when_its_findings_wait_for_the_history(tmp_path: Pat
     measure.measure(config.measure.dir, config.repos[0], grown)
 
     partly = TestClient(create_app(config)).get("/repos/mini").text
-    RepoStore(config).backfill()
+    RepoStore(config).measuring.backfill()
     settled = TestClient(create_app(config)).get("/repos/mini").text
 
     # "No findings at the tip" is on the page, and must not be read alone.
@@ -1088,7 +1096,7 @@ def test_a_history_that_cannot_be_read_is_not_taken_for_a_repo_with_nothing_meas
     # is back, unchanged and still fully measured, for the next read.
     repo, _ = make_measurable_repo(tmp_path)
     config = _config(repo, tmp_path / "cache")
-    RepoStore(config).backfill(pre_adoption=True)
+    RepoStore(config).measuring.backfill(pre_adoption=True)
     store, entry = RepoStore(config), config.repos[0]
 
     _away_for_one_call(monkeypatch, history, "mine_measured")
@@ -1190,7 +1198,7 @@ def test_a_checkout_gone_for_one_scan_is_not_kept_as_gone(
 ) -> None:
     repo, _ = make_measurable_repo(tmp_path)
     config = _config(repo, tmp_path / "cache")
-    RepoStore(config).backfill()
+    RepoStore(config).measuring.backfill()
     store, entry = RepoStore(config), config.repos[0]
 
     away_during_one_call(monkeypatch, repo_scan, "scan", repo)
@@ -1206,7 +1214,7 @@ def test_hotspots_sized_by_a_checkout_that_was_gone_are_not_kept(
 ) -> None:
     repo, _ = make_measurable_repo(tmp_path)
     config = _config(repo, tmp_path / "cache")
-    RepoStore(config).backfill()
+    RepoStore(config).measuring.backfill()
     store, entry = RepoStore(config), config.repos[0]
 
     away_during_one_call(monkeypatch, repo_scan, "scan", repo)
@@ -1223,7 +1231,7 @@ def test_a_series_that_cannot_be_read_is_asked_for_again(
 ) -> None:
     repo, commits = make_measurable_repo(tmp_path)
     config = _config(repo, tmp_path / "cache")
-    RepoStore(config).backfill(pre_adoption=True)
+    RepoStore(config).measuring.backfill(pre_adoption=True)
     store, entry = RepoStore(config), config.repos[0]
 
     _away_for_one_call(monkeypatch, history, "mine_measured")
@@ -1244,7 +1252,7 @@ def test_a_pre_adoption_pass_borrows_the_config_for_a_head_parked_before_the_kit
     git(repo, "checkout", "-q", "--detach", pre_kit)
     config = _config(repo, tmp_path / "cache")
 
-    RepoStore(config).backfill(pre_adoption=True)
+    RepoStore(config).measuring.backfill(pre_adoption=True)
 
     result = measure.load(config.measure.dir, config.repos[0], pre_kit)
     assert result is not None
@@ -1278,7 +1286,7 @@ def test_a_measurement_landing_while_an_answer_is_built_leaves_the_warning_in_it
 
     def then_the_pass_finishes(*args: Any, **kwargs: Any) -> findings.FindingHistory | None:
         built = build(*args, **kwargs)
-        RepoStore(config).backfill()  # another process, as the service is to the CLI
+        RepoStore(config).measuring.backfill()  # another process, as the service is to the CLI
         return built
 
     monkeypatch.setattr(findings, "build_history", then_the_pass_finishes)
@@ -1303,7 +1311,7 @@ def test_a_forced_pass_measures_each_commit_once_whatever_is_cached(
         measure.measure(config.measure.dir, config.repos[0], sha)
     again: list[str] = []
 
-    count = RepoStore(config).backfill(
+    count = RepoStore(config).measuring.backfill(
         force=True, on_result=lambda _repo, sha, _outcome: again.append(sha)
     )
 
@@ -1351,7 +1359,7 @@ def test_a_commit_that_cannot_be_measured_is_tried_each_pass_and_holds_nothing_p
     assert store.findings_coverage(entry).pending == 2  # no pass has been through yet
     assert main(new_findings) == 3
 
-    assert store.backfill(on_result=note) == 2
+    assert store.measuring.backfill(on_result=note) == 2
 
     # Tried once, though all three rounds of the pass cover it, and not cached as a verdict.
     assert [t for t in tried if t[0] == adopted] == [(adopted, "analyzer ran out of memory")]
@@ -1362,11 +1370,11 @@ def test_a_commit_that_cannot_be_measured_is_tried_each_pass_and_holds_nothing_p
     assert (covered.state, covered.pending, covered.provisional()) == ("current", 0, "")
     assert main(new_findings) == 0
     # Every later pass tries it again...
-    assert store.backfill(on_result=note) == 1
+    assert store.measuring.backfill(on_result=note) == 1
     assert tried[-1] == (adopted, "analyzer ran out of memory")
     # ...and the day it works, it is an ordinary measured commit.
     monkeypatch.setattr(measure, "kit_root", lambda: real_kit)
-    assert store.backfill(on_result=note) == 1
+    assert store.measuring.backfill(on_result=note) == 1
     assert tried[-1] == (adopted, "measured")
     files = measure.cache_file(cache, entry, adopted).parent.iterdir()
     assert {path.name.split(".", 1)[1] for path in files} == {"json.gz"}
@@ -1384,9 +1392,9 @@ def test_a_refresh_during_a_pass_has_its_new_commit_measured_before_more_history
         landed.append((repo, sha))
         if len(landed) == 2:  # the pass is in b: a refresh brings a its next commit
             commit_files(first.path, {"src/mini/more.py": "MORE = 1\n"}, "more")
-            assert store.backfill() == 0
+            assert store.measuring.backfill() == 0
 
-    count = store.backfill(on_result=fetch_during_the_second)
+    count = store.measuring.backfill(on_result=fetch_during_the_second)
 
     newest = git(first.path, "rev-parse", "HEAD").strip()
     # The pass gave way after the repo it was in and began again at the newest
