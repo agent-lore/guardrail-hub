@@ -13,8 +13,10 @@ file. A tree with no ``.git`` above it (an exported commit) is not checked.
 
 They are two files. Where one is a link to the other, writing the import line
 to ``CLAUDE.md`` writes it over the instructions, so a linked pair is refused
-with its own fix and never the general one. An ``AGENTS.md`` that is only an
-import of either file holds no instructions, and is refused as well.
+with its own fix and never the general one. A link whose target is not there
+is refused before anything else is said, for the same reason: text written to
+the target would be overwritten through the link. An ``AGENTS.md`` whose every
+line is an import holds nothing Codex reads, and is refused as well.
 
 This is a convention, not an architectural invariant. A repository that
 organises its instructions another way turns the check off in
@@ -26,7 +28,9 @@ organises its instructions another way turns the check off in
 
 from __future__ import annotations
 
+import os
 import pathlib
+import re
 
 import pytest
 from tests.guardrail._common import REPO_ROOT, load_architecture
@@ -34,8 +38,10 @@ from tests.guardrail._common import REPO_ROOT, load_architecture
 INSTRUCTIONS = "AGENTS.md"
 ENTRY = "CLAUDE.md"
 IMPORT_LINE = "@" + INSTRUCTIONS
-# An AGENTS.md that is only one of these imports itself, or the file importing it.
-_NO_INSTRUCTIONS = frozenset({IMPORT_LINE, "@" + ENTRY})
+# A line that is an import and nothing else, however its path is spelt.
+_IMPORT_ONLY = re.compile(r"@\S+")
+# Git's spelling of a path from the top of the repository, good in any directory.
+_HISTORY = f"git log -- :/{INSTRUCTIONS} :/{ENTRY}"
 SETTING = "agent_instructions"
 # A lone line up to this long is quoted back; anything more is counted.
 _QUOTABLE = 60
@@ -74,13 +80,27 @@ def _instructions_problem(instructions: str | None) -> str | None:
     if not instructions:
         state = "missing" if instructions is None else "empty"
         return f"{INSTRUCTIONS} is {state}. Fix: write the agent instructions in it."
-    if instructions in _NO_INSTRUCTIONS:
+    lines = [line.strip() for line in instructions.splitlines() if line.strip()]
+    if all(_IMPORT_ONLY.fullmatch(line) for line in lines):
+        only = f"the import {lines[0]}" if len(lines) == 1 else f"{len(lines)} imports"
         return (
-            f"{INSTRUCTIONS} is only the import {instructions}, so it holds no "
-            + "instructions. Fix: write the agent instructions in it. If they were "
-            + f"there before, restore them: git log -- {INSTRUCTIONS} {ENTRY}"
+            f"{INSTRUCTIONS} is only {only}, so it holds no instructions: Codex "
+            + "follows no import. Fix: write the agent instructions in it. If they "
+            + f"were there before, restore them: {_HISTORY}"
         )
     return None
+
+
+def _dangling(path: pathlib.Path) -> str | None:
+    """What to do about a link whose target is not there; None if not one."""
+    if not path.is_symlink() or path.exists():
+        return None
+    return (
+        f"{path.name} is a link to {os.readlink(path)}, which is not there. "
+        + f"Fix: delete the link {path.name} before writing either file, because "
+        + "text written to its target would be overwritten through it. Then run "
+        + "this check again."
+    )
 
 
 def _link_problem(instructions: pathlib.Path, entry: pathlib.Path) -> str:
@@ -123,6 +143,9 @@ def _entry_problem(entry: str | None) -> str | None:
 def _problems(root: pathlib.Path) -> list[str]:
     """What is wrong with the two files at ``root``, each with its fix."""
     instructions, entry = root / INSTRUCTIONS, root / ENTRY
+    dangling = [problem for problem in map(_dangling, (instructions, entry)) if problem]
+    if dangling:
+        return dangling  # no advice to write a file until the link is gone
     linked = _one_file(instructions, entry)
     found = [
         _instructions_problem(_text(instructions)),

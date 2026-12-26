@@ -194,7 +194,7 @@ def test_the_import_line_written_through_the_link_is_caught(tmp_path: Path) -> N
     said = refusal(repo)
 
     assert "AGENTS.md is only the import @AGENTS.md, so it holds no instructions" in said
-    assert "restore them: git log -- AGENTS.md CLAUDE.md" in said
+    assert "restore them: git log -- :/AGENTS.md :/CLAUDE.md" in said
     assert "CLAUDE.md is a link to AGENTS.md" in said
 
 
@@ -235,13 +235,73 @@ def test_a_hard_linked_pair_is_one_file_under_two_names(tmp_path: Path) -> None:
     assert "make @AGENTS.md its only line" not in said
 
 
-# --- two files that only import ----------------------------------------------- #
-@pytest.mark.parametrize("only", ["@AGENTS.md", "@CLAUDE.md"])
+# --- a link to nothing -------------------------------------------------------- #
+@pytest.mark.parametrize(
+    ("link", "target"), [("CLAUDE.md", "AGENTS.md"), ("AGENTS.md", "CLAUDE.md")]
+)
+def test_a_link_to_a_missing_file_is_removed_before_anything_is_written(
+    tmp_path: Path, link: str, target: str
+) -> None:
+    repo = kit_instance(a_repo(tmp_path / "repo", {}))
+    (repo / link).symlink_to(target)
+
+    said = refusal(repo)
+    (repo / link).unlink()
+    after = refusal(repo)
+    (repo / "AGENTS.md").write_text(INSTRUCTIONS, encoding="utf-8")
+    (repo / "CLAUDE.md").write_text(BARE, encoding="utf-8")
+    result = run_check(repo)
+
+    assert f"{link} is a link to {target}, which is not there" in said
+    assert f"Fix: delete the link {link} before writing either file" in said
+    assert "write the agent instructions in it" not in said  # would go through the link
+    assert "make @AGENTS.md its only line" not in said
+    assert "AGENTS.md is missing" in after and "CLAUDE.md is missing" in after
+    assert passes(result), result.stdout + result.stderr
+    assert (repo / "AGENTS.md").read_text(encoding="utf-8") == INSTRUCTIONS
+
+
+def test_a_link_to_a_missing_file_elsewhere_is_named_with_its_target(tmp_path: Path) -> None:
+    repo = kit_instance(a_repo(tmp_path / "repo", {"AGENTS.md": INSTRUCTIONS}))
+    (repo / "CLAUDE.md").symlink_to("docs/gone.md")
+
+    said = refusal(repo)
+
+    assert "CLAUDE.md is a link to docs/gone.md, which is not there" in said
+    assert "- AGENTS.md" not in said
+
+
+# --- an AGENTS.md of imports and nothing else --------------------------------- #
+@pytest.mark.parametrize("only", ["@AGENTS.md", "@CLAUDE.md", "@./AGENTS.md", "@./CLAUDE.md"])
 def test_an_agents_md_that_only_imports_holds_no_instructions(tmp_path: Path, only: str) -> None:
     said = failure(tmp_path / "repo", {"AGENTS.md": only + "\n", "CLAUDE.md": BARE})
 
     assert f"AGENTS.md is only the import {only}, so it holds no instructions" in said
     assert "- CLAUDE.md" not in said  # the import line is already right
+
+
+def test_an_agents_md_of_several_imports_is_counted(tmp_path: Path) -> None:
+    only = "@docs/build.md\n\n  @docs/review.md\n"
+
+    said = failure(tmp_path / "repo", {"AGENTS.md": only, "CLAUDE.md": BARE})
+
+    assert "AGENTS.md is only 2 imports, so it holds no instructions" in said
+    assert "Codex follows no import" in said
+
+
+def test_the_history_hint_finds_the_root_files_from_a_nested_instance(tmp_path: Path) -> None:
+    repo = a_repo(tmp_path / "mono", {"AGENTS.md": INSTRUCTIONS, "CLAUDE.md": BARE})
+    client = kit_instance(repo / "client")
+    git(repo, "add", "-A")
+    git(repo, "-c", "user.name=Test", "-c", "user.email=t@example.com", "commit", "-qm", "all")
+    (repo / "AGENTS.md").write_text(BARE, encoding="utf-8")
+
+    said = refusal(client)
+    hint = said.split("restore them: ", 1)[1].splitlines()[0].split()
+
+    assert hint == ["git", "log", "--", ":/AGENTS.md", ":/CLAUDE.md"]
+    assert "all" in git(client, "log", "--oneline", *hint[2:])  # run where the check ran
+    assert git(client, "log", "--oneline", "--", "AGENTS.md", "CLAUDE.md").strip() == ""
 
 
 def test_an_agents_md_that_names_an_import_among_its_instructions_passes(tmp_path: Path) -> None:

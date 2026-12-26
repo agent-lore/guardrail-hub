@@ -565,15 +565,18 @@ keeps its agent instructions in `AGENTS.md`, and its `CLAUDE.md` is the one
 line `@AGENTS.md`. `tests/guardrail/test_agent_instructions.py` (kit 1.9.10)
 fails when, at the repository root:
 
-- `AGENTS.md` is missing or empty, or is only an import of `AGENTS.md` or
-  `CLAUDE.md`, which holds no instructions;
+- `AGENTS.md` is missing or empty, or every line of it is an import, which
+  gives Codex nothing to read;
 - `CLAUDE.md` is missing, or holds anything but that line (white space around
   it is ignored);
-- the two names are one file, because one is a link to the other.
+- the two names are one file, because one is a link to the other;
+- either name is a link whose target is not there.
 
 A linked pair gets its own fix: delete the link and create `CLAUDE.md` as a
 file of its own. Writing `@AGENTS.md` to either name of a linked pair writes
-it over the instructions, so the check never suggests that there.
+it over the instructions, so the check never suggests that there. A link to
+nothing is reported alone, with one fix, which is to delete it: the other
+advice comes on the next run, once no write can go through the link.
 
 The repository root is the nearest directory at or above the kit instance that
 holds `.git`, so every instance in a monorepo is judged by the one pair of
