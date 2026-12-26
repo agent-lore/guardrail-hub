@@ -210,8 +210,8 @@ _CI_SNIPPET = """\
     name: Diagram drift
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v4
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           version: "latest"
       - run: uv sync --locked
