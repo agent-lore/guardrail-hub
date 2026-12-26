@@ -308,6 +308,10 @@ never patch the applied files.
    F541). The drift engine's `_FoldStringConcat` normalizes `+`-joined plain
    AND f-string pieces back to the canonical literal, so explicit `+` never
    shows as drift.
+9. **A change under `agent-skills/plugins/<name>/` bumps that plugin's
+   version** in its `.tessl-plugin/plugin.json`, in the same PR. The merge
+   publishes the plugin at that version and the registry refuses one it
+   already has; the `Review Agent Skills` job asks it on the pull request.
 
 ## Guardrail policy
 
