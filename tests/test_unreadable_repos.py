@@ -220,6 +220,16 @@ def _away(path: Path) -> Iterator[None]:
         hidden.rename(path)
 
 
+@contextlib.contextmanager
+def _a_link_to_itself(path: Path) -> Iterator[None]:
+    with _away(path):
+        path.symlink_to(path)
+        try:
+            yield
+        finally:
+            path.unlink()
+
+
 def _paths(repo: Path) -> list[Path]:
     """Every directory and file of a checkout, deepest first, with ``.git``
     as one path: what is under it is git's, and git answers for it."""
@@ -229,14 +239,14 @@ def _paths(repo: Path) -> list[Path]:
 
 @pytest.mark.parametrize(
     "damaged",
-    [pytest.param(_locked, marks=_NOT_AS_ROOT), _not_text, _away],
+    [pytest.param(_locked, marks=_NOT_AS_ROOT), _not_text, _away, _a_link_to_itself],
     ids=lambda d: d.__name__,
 )
 def test_no_page_fails_whatever_one_path_of_a_checkout_has_become(
     tmp_path: Path, damaged: Callable[[Path], contextlib.AbstractContextManager[None]]
 ) -> None:
-    """Each path of a checkout in turn cannot be read, is not text, or is
-    gone, beside a healthy repo. No page fails, the healthy repo is still
+    """Each path of a checkout in turn cannot be read, is not text, is gone,
+    or is a link to itself, beside a healthy repo. No page fails, the healthy repo is still
     shown, and the checkout reads as it did once the path is back."""
     healthy = make_repo(tmp_path / "healthy", snapshots=[make_metrics()])
     repo = make_repo(tmp_path / "damaged", snapshots=[make_metrics()])

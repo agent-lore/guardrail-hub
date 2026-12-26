@@ -86,10 +86,14 @@ def render_plain(text: str) -> str:
 
 
 def contained(root: Path, candidate: Path) -> Path | None:
-    """Resolve ``candidate`` and require it inside ``root`` (symlink-safe)."""
+    """Resolve ``candidate`` and require it inside ``root`` (symlink-safe).
+
+    None also for a path that does not resolve: a link that leads back to
+    itself is RuntimeError from ``resolve`` on Python 3.12.
+    """
     try:
         resolved = candidate.resolve()
         resolved.relative_to(root.resolve())
-    except (OSError, ValueError):
+    except (OSError, ValueError, RuntimeError):
         return None
     return resolved
