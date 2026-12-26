@@ -10,9 +10,11 @@ import shlex
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
+from typing import cast
 
 import httpx2
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from tests.conftest import commit_files, make_metrics, make_repo
 
@@ -30,8 +32,8 @@ _PARAMETERS = {
     "metric": "module_lines",
     "target": "pkg.core",
 }
-# Routes that answer 404 for the healthy repo too: this fixture has no finding
-# to file a task for. Every other route must answer 200 there, which is what
+# Routes that answer 404 for the healthy repo too: this fixture has no Lithos
+# to file a task in. Every other route must answer 200 there, which is what
 # says the matrix asked each route a question it can answer.
 _NOT_IN_THIS_FIXTURE = {"/attention/task"}
 
@@ -116,10 +118,10 @@ def fleet(
 
 def _pages(client: TestClient, repo: str) -> dict[str, str]:
     """Every GET route the app registers, asked about ``repo``: route -> URL."""
-    app = client.app
+    app = cast(FastAPI, client.app)
     values = {"name": repo, "repo": repo, **_PARAMETERS}
     pages = {}
-    for route, methods in app.openapi()["paths"].items():  # type: ignore[attr-defined]
+    for route, methods in app.openapi()["paths"].items():
         if "get" not in methods:
             continue
         asked = methods["get"].get("parameters", [])

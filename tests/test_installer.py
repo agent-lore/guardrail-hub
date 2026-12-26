@@ -135,7 +135,7 @@ def test_a_target_the_filesystem_refuses_is_one_line_from_the_command_not_a_trac
     assert main(["apply", str(refused)]) == 1
 
     captured = capsys.readouterr()
-    assert captured.err.startswith("guardrail-hub: ")
+    assert captured.err.startswith("guardrail-hub: cannot look at target ")
     assert captured.err.count("\n") == 1
     assert "File name too long" in captured.err
 

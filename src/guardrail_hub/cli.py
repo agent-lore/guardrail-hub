@@ -345,9 +345,7 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_measure(args)
         if args.command == "findings":
             return _cmd_findings(args)
-    except (GuardrailHubError, OSError) as exc:
-        # A path the filesystem refuses is the user's to put right, as a repo
-        # git refuses is: one line that names it, not a traceback.
+    except GuardrailHubError as exc:
         sys.stderr.write(f"guardrail-hub: {exc}\n")
         return 1
     raise AssertionError(f"unhandled command {args.command!r}")
