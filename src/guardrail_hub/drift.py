@@ -161,12 +161,15 @@ def _adapters_enabled(architecture: Mapping[str, Any]) -> set[str]:
 
 
 def _load_architecture(repo: Path) -> Mapping[str, Any]:
+    """What the repo's config says ({}: it has none, or one that is not UTF-8
+    TOML). Raises OSError where it is there and cannot be read: that is not a
+    repo that turns no adapter on."""
     path = repo / "docs" / "architecture.toml"
     if not path.is_file():
         return {}
     try:
         return tomllib.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError):
         return {}
 
 
@@ -261,7 +264,27 @@ def installed_version(repo: Path) -> str:
 
 
 def compare_repo(entry: RepoEntry) -> DriftReport:
-    """Drift report for one registered repo (never raises for repo-side problems)."""
+    """Drift report for one registered repo (never raises for repo-side problems).
+
+    A checkout that is not there, or that cannot be read, gets a report with
+    ``unread`` set and no files: nothing was compared, which is neither a
+    clean kit nor one with every file missing.
+    """
+    try:
+        if not entry.root.is_dir():
+            return _unread(entry, f"checkout not found at {entry.root}")
+        return _compared(entry)
+    except OSError as exc:
+        return _unread(entry, f"cannot read {entry.root}: {exc}")
+
+
+def _unread(entry: RepoEntry, why: str) -> DriftReport:
+    return DriftReport(
+        repo=entry.name, kit_version=kit_version(), installed_version=UNREADABLE, unread=why
+    )
+
+
+def _compared(entry: RepoEntry) -> DriftReport:
     manifest = load_manifest()
     architecture = _load_architecture(entry.root)
     enabled = _adapters_enabled(architecture)

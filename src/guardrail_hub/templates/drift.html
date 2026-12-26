@@ -15,12 +15,16 @@
 {% for report in reports %}
 <section class="panel">
   <h2>{{ report.repo }}
-    <span class="muted">kit {{ report.installed_version }}</span>
     {% set findings = report.files | rejectattr("status", "equalto", "same") | list %}
+    {% if report.unread %}<span class="traffic traffic-unknown">not compared</span>
+    {% else %}<span class="muted">kit {{ report.installed_version }}</span>
     {% if not findings %}<span class="traffic traffic-ok">clean</span>{% endif %}
+    {% endif %}
   </h2>
   {% set noteworthy = report.files | rejectattr("status", "equalto", "same") | list %}
-  {% if noteworthy %}
+  {% if report.unread %}
+  <p class="muted">The kit in this checkout was not compared: {{ report.unread }}.</p>
+  {% elif noteworthy %}
   <table class="data-table">
     <thead><tr><th>File</th><th>Role</th><th>Status</th><th>Detail</th></tr></thead>
     <tbody>

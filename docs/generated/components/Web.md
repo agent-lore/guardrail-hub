@@ -11,7 +11,7 @@ FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, the 
 
 | Module | Size | Classes | Functions |
 |---|---|---:|---:|
-| `guardrail_hub.mcp_answers` | L | 2 | 28 |
+| `guardrail_hub.mcp_answers` | L | 2 | 29 |
 | `guardrail_hub.web` | M | 0 | 3 |
 | `guardrail_hub.web_attention` | M | 0 | 12 |
 | `guardrail_hub.web_mcp` | L | 1 | 4 |
@@ -46,6 +46,7 @@ FastAPI dashboard: overview, repo detail, doc viewer, compare, drift panel, the 
 - def `exception_rows` — Every accepted exception at the tip, the ones needing a decision first.
 - def `finding_counts` — How many findings are open, and how many of those are new, worse or marginal.
 - def `kit_source` — The checkout a kit comparison read: the hub's clone, or a working copy as it stands.
+- def `kit_payload` — The repo's vendored kit against the canonical one. A checkout that could not be read has no installed version and no list of files, never an empty one.
 - def `checkout_payload` — How fresh the hub's copy of a repo is: findings are current as of this fetch.
 - def `repo_status` — One repo's line in ``fleet_status`` (the tool adds its checkout).
 - def `outcomes_payload` — What was decided, per metric and per repo, and what became of it.

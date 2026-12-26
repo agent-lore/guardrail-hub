@@ -196,6 +196,12 @@
 
 <section class="panel">
   <h2>Kit drift</h2>
+  {% if drift.unread %}
+  <p>
+    <span class="traffic traffic-unknown">not compared</span>
+    <span class="muted">{{ drift.unread }}</span>
+  </p>
+  {% else %}
   <p>
     Installed kit: <strong>{{ drift.installed_version }}</strong>
     (canonical {{ drift.kit_version }}) —
@@ -206,6 +212,7 @@
     <a href="/drift">{{ findings | length }} finding(s)</a>
     {% endif %}
   </p>
+  {% endif %}
 </section>
 {% endblock %}
 

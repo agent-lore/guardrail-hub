@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 
@@ -27,6 +28,33 @@ def _kitted_repo(tmp_path: Path, **kwargs: bool) -> RepoEntry:
 
 def _statuses(entry: RepoEntry) -> dict[str, str]:
     return {f.path: f.status for f in compare_repo(entry).files}
+
+
+# ── a checkout that was not compared ───────────────────────────────────
+
+
+@pytest.mark.parametrize("where", ["nope", "x" * 300], ids=["missing", "cannot be looked at"])
+def test_a_checkout_that_is_not_read_is_not_compared(tmp_path: Path, where: str) -> None:
+    report = compare_repo(RepoEntry(name="away", path=tmp_path / where, family="test"))
+
+    # Neither a clean kit nor one with every file missing: nothing was compared.
+    assert report.unread
+    assert not report.clean
+    assert report.files == ()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may read any file")
+def test_a_config_that_cannot_be_read_is_not_a_repo_with_no_adapter_on(tmp_path: Path) -> None:
+    entry = _kitted_repo(tmp_path)
+    config = entry.root / "docs" / "architecture.toml"
+    config.chmod(0)
+    try:
+        report = compare_repo(entry)
+    finally:
+        config.chmod(0o644)
+
+    assert "architecture.toml" in report.unread
+    assert report.files == ()  # no adapter file is called "extra" on a guess
 
 
 # ── normalization ──────────────────────────────────────────────────────

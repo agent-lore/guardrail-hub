@@ -7,6 +7,7 @@ command's two renderings and its exit status over fixture repos.
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -142,7 +143,8 @@ def test_json_carries_every_file_of_every_selected_repo(
     assert status == 1
     assert out.startswith("[\n  {\n") and out.endswith("]\n")  # indented, newline-terminated
     assert [r["repo"] for r in reports] == ["clean", "drifted", "extended"]
-    assert set(reports[0]) == {"repo", "kit_version", "installed_version", "files"}
+    assert set(reports[0]) == {"repo", "kit_version", "installed_version", "unread", "files"}
+    assert reports[0]["unread"] == ""
     assert (reports[1]["kit_version"], reports[1]["installed_version"]) == (kit_version(), "1.0.0")
     files = {f["path"]: f for f in reports[1]["files"]}
     assert files[f"{GUARDRAIL}/_index.py"] == {
@@ -155,6 +157,22 @@ def test_json_carries_every_file_of_every_selected_repo(
     assert files[f"{GUARDRAIL}/_common.py"]["status"] == "missing"
     assert files[f"{GUARDRAIL}/conftest.py"]["status"] == "same"  # unlike text, "same" is listed
     assert {f["status"] for f in reports[0]["files"]} == {"same"}
+
+
+def test_a_checkout_that_is_gone_is_not_compared_and_is_not_clean(
+    config: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shutil.rmtree(config.parent / "clean")
+
+    assert _drift(config, "--repo", "clean") == 1
+    gone = config.parent / "clean" / "repo"
+    assert capsys.readouterr().out == f"clean: not compared — checkout not found at {gone}\n"
+
+    assert _drift(config, "--repo", "clean", "--format", "json") == 1
+    (report,) = json.loads(capsys.readouterr().out)
+    assert report["unread"] == f"checkout not found at {gone}"
+    assert report["installed_version"] is None  # not the marker of a kit that was read
+    assert report["files"] == []
 
 
 def test_an_unregistered_repo_is_an_error_not_an_empty_report(

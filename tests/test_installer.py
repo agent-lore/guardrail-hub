@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from guardrail_hub.cli import main
 from guardrail_hub.errors import KitError
 from guardrail_hub.installer import apply_kit, build_architecture_skeleton
 from guardrail_hub.kit import kit_version
@@ -124,6 +125,19 @@ def test_apply_requires_git_repo(tmp_path: Path) -> None:
 
     with pytest.raises(KitError, match="not a git repository"):
         apply_kit(plain)
+
+
+def test_a_target_the_filesystem_refuses_is_one_line_from_the_command_not_a_traceback(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    refused = tmp_path / ("x" * 300)  # as under a parent that may not be entered
+
+    assert main(["apply", str(refused)]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.err.startswith("guardrail-hub: ")
+    assert captured.err.count("\n") == 1
+    assert "File name too long" in captured.err
 
 
 def test_apply_requires_detectable_package(tmp_path: Path) -> None:

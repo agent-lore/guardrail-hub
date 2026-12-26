@@ -26,7 +26,7 @@ from guardrail_hub.coverage_notes import LOOKBACK, FileCoverage, Published
 from guardrail_hub.errors import LithosError
 from guardrail_hub.findings import Coverage, Finding, FindingHistory
 from guardrail_hub.lithos_tasks import Decision, LithosTasks, TaskRef
-from guardrail_hub.models import RepoEntry, RepoStatus
+from guardrail_hub.models import DriftReport, RepoEntry, RepoStatus
 from guardrail_hub.triage import Cluster
 
 MAX_PAGE = 100
@@ -702,13 +702,24 @@ def finding_counts(rows: Sequence[Finding]) -> Payload:
     }
 
 
-def kit_source(status: RepoStatus) -> Payload:
-    """The checkout a kit comparison read: the hub's clone, or a working copy as it stands."""
+def kit_payload(report: DriftReport, status: RepoStatus) -> Payload:
+    """The repo's vendored kit against the canonical one, and the checkout it
+    was read from: the hub's clone, or a working copy as it stands. A checkout
+    that could not be read has no installed version and no list of files,
+    never an empty one."""
+    compared = not report.unread
+    drifted = [f.path for f in report.files if f.status not in ("same", "extra")]
     return {
-        "managed": status.managed,
-        "branch": status.branch,
-        "head": status.head_sha,
-        "dirty": status.dirty,
+        "canonical": report.kit_version,
+        "installed": report.installed_version if compared else None,
+        "drifted_files": drifted if compared else None,
+        "error": report.unread or None,
+        "read_from": {
+            "managed": status.managed,
+            "branch": status.branch,
+            "head": status.head_sha,
+            "dirty": status.dirty,
+        },
     }
 
 

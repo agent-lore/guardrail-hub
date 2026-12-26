@@ -44,6 +44,24 @@ STATIC_DIR = PACKAGE_ROOT / "static"
 
 MAX_FILE_BYTES = 2_000_000
 
+
+def _served_text(
+    target: Path | None, limit: int | None = None, errors: str = "strict"
+) -> str | None:
+    """The text of a repo file a route may show, None where there is none to
+    show: no such file (``target`` is None for a path outside the repo), one
+    over ``limit`` bytes, one that is not text, or a checkout that cannot be
+    read. A route answers that with 404, never 500."""
+    try:
+        if target is None or not target.is_file():
+            return None
+        if limit is not None and target.stat().st_size > limit:
+            return None
+        return target.read_text(encoding="utf-8", errors=errors)
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
 # Default trend keys — identical to the kit's metrics_history DEFAULT_KEYS
 # (test_web asserts equality, so edit both together).
 TREND_KEYS = [
@@ -315,9 +333,9 @@ def create_app(
         entry = _entry_or_404(name)
         generated = entry.root / "docs" / "generated"
         target = docs_render.contained(generated, generated / doc_path)
-        if target is None or not target.is_file() or target.suffix != ".md":
+        text = _served_text(target) if target is not None and target.suffix == ".md" else None
+        if text is None:
             raise HTTPException(status_code=404, detail="no such generated doc")
-        text = target.read_text(encoding="utf-8")
         body = docs_render.render_markdown(text, name, doc_path)
         return templates.TemplateResponse(
             request,
@@ -335,14 +353,10 @@ def create_app(
     async def repo_file(request: Request, name: str, file_path: str) -> HTMLResponse:
         entry = _entry_or_404(name)
         target = docs_render.contained(entry.root, entry.root / file_path)
-        if (
-            target is None
-            or not target.is_file()
-            or ".git" in Path(file_path).parts
-            or target.stat().st_size > MAX_FILE_BYTES
-        ):
+        inside_git = ".git" in Path(file_path).parts
+        text = None if inside_git else _served_text(target, MAX_FILE_BYTES, "replace")
+        if target is None or text is None:
             raise HTTPException(status_code=404, detail="no such file")
-        text = target.read_text(encoding="utf-8", errors="replace")
         if target.suffix == ".md":
             body = docs_render.render_markdown(text, name, f"../../{file_path}")
         else:

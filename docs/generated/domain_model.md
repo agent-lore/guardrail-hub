@@ -259,6 +259,7 @@ classDiagram
     +repo str
     +kit_version str
     +installed_version str
+    +unread str
   }
   class FileDrift {
     +path str

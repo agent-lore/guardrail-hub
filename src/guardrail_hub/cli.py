@@ -133,7 +133,8 @@ def _drift_json(reports: list[Any]) -> str:
         {
             "repo": r.repo,
             "kit_version": r.kit_version,
-            "installed_version": r.installed_version,
+            "installed_version": None if r.unread else r.installed_version,
+            "unread": r.unread,
             "files": [
                 {
                     "path": f.path,
@@ -159,6 +160,9 @@ def _drift_text(reports: list[Any], config: Path | None) -> str:
     registry = f"--config {shlex.quote(str(config))} " if config else ""
     lines = []
     for report in reports:
+        if report.unread:
+            lines.append(f"{report.repo}: not compared — {report.unread}\n")
+            continue
         noteworthy = [f for f in report.files if f.status != "same"]
         summary = "clean" if not noteworthy else f"{len(noteworthy)} finding(s)"
         lines.append(
@@ -341,7 +345,9 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_measure(args)
         if args.command == "findings":
             return _cmd_findings(args)
-    except GuardrailHubError as exc:
+    except (GuardrailHubError, OSError) as exc:
+        # A path the filesystem refuses is the user's to put right, as a repo
+        # git refuses is: one line that names it, not a traceback.
         sys.stderr.write(f"guardrail-hub: {exc}\n")
         return 1
     raise AssertionError(f"unhandled command {args.command!r}")
