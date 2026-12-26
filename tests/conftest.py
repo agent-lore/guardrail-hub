@@ -7,8 +7,11 @@ user's real checkouts.
 from __future__ import annotations
 
 import json
+import os
+import shlex
 import shutil
 import subprocess
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -208,6 +211,16 @@ def clone_of(origin: Path, dest: Path) -> Path:
     return dest
 
 
+@pytest.fixture(autouse=True, scope="session")
+def _no_repo_above_the_fixtures(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """A fixture directory that is not a repo is not one for git either: git
+    stops looking at the temporary directory, wherever that is (``--basetemp``
+    can put it inside this checkout)."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path_factory.getbasetemp()))
+        yield
+
+
 @pytest.fixture
 def fixture_repo(tmp_path: Path) -> Path:
     return make_repo(tmp_path)
@@ -332,6 +345,20 @@ def away_during_one_call(
             hidden.rename(checkout)
 
     monkeypatch.setattr(owner, name, away)
+
+
+def git_killed_on(monkeypatch: pytest.MonkeyPatch, bin_dir: Path, argument: str) -> None:
+    """Put a git first on PATH that is killed whenever it is given ``argument``
+    (as the kernel kills one for memory) and is the real git for anything else."""
+    real = shutil.which("git")
+    bin_dir.mkdir()
+    fake = bin_dir / "git"
+    assert real is not None
+    script = f'#!/bin/sh\ncase " $* " in *" {argument} "*) kill -9 $$ ;; esac\n'
+    script += f'exec {shlex.quote(real)} "$@"\n'
+    fake.write_text(script, encoding="utf-8")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir), prepend=os.pathsep)
 
 
 # ── A Lithos MCP endpoint stand-in ─────────────────────────────────────

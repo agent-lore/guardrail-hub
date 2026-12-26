@@ -16,7 +16,7 @@ The one git subprocess seam (rev-parse, status, first-parent log, show, clone/fe
 ## Public API
 
 ### `guardrail_hub.gitio`
-- def `is_git_repo`
+- def `is_git_repo` — Whether git finds a work tree at ``repo``. False is an answer: there is no such directory, or git looked and said no.
 - def `head_sha`
 - def `current_branch` — Current branch name, or the literal ``HEAD`` when detached.
 - def `branch_tip` — Sha of a local branch tip, or None when the branch does not exist.

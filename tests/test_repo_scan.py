@@ -40,6 +40,17 @@ def test_scan_missing_checkout(tmp_path: Path) -> None:
     assert not snapshot.has_metrics and snapshot.budgets == ()
 
 
+def test_scan_of_a_path_that_cannot_be_looked_at(tmp_path: Path) -> None:
+    # A name the filesystem refuses: looking at it is an error, not "not there".
+    unlookable = tmp_path / ("x" * 300)
+
+    snapshot = scan(RepoEntry(name="odd", path=unlookable, family="test"))
+
+    assert snapshot.status.present  # nothing says it is gone
+    assert "cannot read" in snapshot.status.error
+    assert not snapshot.status.readable
+
+
 def test_scan_plain_directory(tmp_path: Path) -> None:
     plain = tmp_path / "plain"
     plain.mkdir()

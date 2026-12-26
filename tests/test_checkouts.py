@@ -5,7 +5,15 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from tests.conftest import clone_of, commit_snapshot, git, make_metrics, make_repo
+import pytest
+from tests.conftest import (
+    clone_of,
+    commit_snapshot,
+    git,
+    git_killed_on,
+    make_metrics,
+    make_repo,
+)
 
 from guardrail_hub import checkouts, gitio
 from guardrail_hub.config import CheckoutsConfig
@@ -133,6 +141,27 @@ def test_refresh_degrades_offline_keeping_clone(tmp_path: Path) -> None:
     assert error != ""  # fetch failed
     assert gitio.is_git_repo(clone)  # last-fetched state still served
     assert (clone / "docs" / "generated" / "metrics.json").is_file()
+
+
+def test_refresh_keeps_a_clone_it_could_not_ask_about(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    origin = make_repo(tmp_path)
+    work = clone_of(origin, tmp_path / "work")
+    cfg = CheckoutsConfig(enabled=True, dir=tmp_path / "data")
+    entry = _entry(work)
+    assert checkouts.refresh(cfg, entry) == ""
+    clone = checkouts.clone_dir(cfg.dir, work)
+    fetched = gitio.head_sha(clone)
+    shutil.rmtree(origin)  # nothing to clone again from
+    # git is killed as refresh asks whether the clone is one: no answer, which
+    # is not the "no" that marks an interrupted clone to throw away.
+    git_killed_on(monkeypatch, tmp_path / "bin", "--is-inside-work-tree")
+
+    error = checkouts.refresh(cfg, entry)
+
+    assert "signal 9" in error
+    assert gitio.head_sha(clone) == fetched  # the last fetched state is still served
 
 
 def test_refresh_recovers_interrupted_clone(tmp_path: Path) -> None:
