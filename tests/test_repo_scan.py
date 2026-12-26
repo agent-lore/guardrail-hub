@@ -70,6 +70,19 @@ def test_a_config_that_is_not_valid_toml_is_said_not_shown_as_no_budgets(
     assert snapshot.status.readable  # what the commit holds, so it is kept
 
 
+def test_a_source_root_that_is_a_link_to_itself_is_invalid_provenance(tmp_path: Path) -> None:
+    # The snapshot is the repo's, and so is where it says its source is.
+    scope = {"source_root": "loop", "source_suffixes": [".py"]}
+    provenance = {"scope": scope, "source_hash": "0" * 64}
+    repo = make_repo(tmp_path, snapshots=[make_metrics(measurement=provenance)])
+    (repo / "loop").symlink_to(repo / "loop")
+
+    snapshot = scan(RepoEntry(name="fixture", path=repo, family="test"))
+
+    assert snapshot.measurement_status == "invalid"
+    assert "Symlink loop" in snapshot.measurement_note
+
+
 def test_scan_plain_directory(tmp_path: Path) -> None:
     plain = tmp_path / "plain"
     plain.mkdir()

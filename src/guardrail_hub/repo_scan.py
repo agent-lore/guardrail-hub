@@ -152,7 +152,8 @@ def measurement_status(entry: RepoEntry, metrics: Mapping[str, Any] | None) -> t
         if current != meta["source_hash"]:
             return "stale", "Source in this checkout differs from the measured snapshot"
         return "measured", "Snapshot matches the measured source files"
-    except (KeyError, TypeError, OSError, AttributeError, ValueError) as exc:
+    except (KeyError, TypeError, OSError, AttributeError, ValueError, RuntimeError) as exc:
+        # RuntimeError: a source root that is a link leading back to itself.
         return "invalid", f"Invalid measurement provenance: {exc}"
 
 
