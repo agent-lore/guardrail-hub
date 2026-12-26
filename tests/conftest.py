@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -206,6 +207,16 @@ def clone_of(origin: Path, dest: Path) -> Path:
     _run(dest, "config", "user.email", "test@example.com")
     _run(dest, "config", "user.name", "Test")
     return dest
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_repo_above_the_fixtures(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """A fixture directory that is not a repo is not one for git either: git
+    stops looking at the temporary directory, wherever that is (``--basetemp``
+    can put it inside this checkout)."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path_factory.getbasetemp()))
+        yield
 
 
 @pytest.fixture

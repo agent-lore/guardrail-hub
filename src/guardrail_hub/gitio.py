@@ -27,9 +27,15 @@ _CLONE_TIMEOUT_S = 600
 EVIDENCE_NOTES = "refs/notes/guardrail/"
 
 
+# How a git call fails: it could not be started (git is missing, or the repo's
+# directory is gone, is a file or may not be entered), ran out of time, or
+# said no.
+_GIT_FAILED = (OSError, subprocess.TimeoutExpired, subprocess.CalledProcessError)
+
+
 def _access_error(repo: Path, args: tuple[str, ...], exc: Exception) -> RepoAccessError:
-    if isinstance(exc, FileNotFoundError):  # git itself missing
-        return RepoAccessError("git executable not found")
+    if isinstance(exc, OSError):
+        return RepoAccessError(f"cannot run git in {repo}: {exc}")
     if isinstance(exc, subprocess.TimeoutExpired):
         return RepoAccessError(f"git {' '.join(args)} timed out in {repo}")
     ended_by = -getattr(exc, "returncode", 0)
@@ -54,7 +60,7 @@ def _git(repo: Path, *args: str, timeout: int = _TIMEOUT_S) -> str:
             check=True,
             timeout=timeout,
         )
-    except (FileNotFoundError, subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
+    except _GIT_FAILED as exc:
         raise _access_error(repo, args, exc) from exc
     return result.stdout
 
@@ -67,7 +73,7 @@ def _git_bytes(
         result = subprocess.run(
             ["git", *args], cwd=repo, capture_output=True, check=True, timeout=timeout, input=stdin
         )
-    except (FileNotFoundError, subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
+    except _GIT_FAILED as exc:
         raise _access_error(repo, args, exc) from exc
     return result.stdout
 
@@ -104,7 +110,7 @@ def branch_tip(repo: Path, branch: str) -> str | None:
         if exc.returncode == 1:  # how --quiet says there is no such ref
             return None
         raise _access_error(repo, args, exc) from exc
-    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+    except (OSError, subprocess.TimeoutExpired) as exc:
         raise _access_error(repo, args, exc) from exc
     return found.stdout.strip()
 
@@ -359,10 +365,11 @@ def export_tree(repo: Path, sha: str, dest: Path, subdir: str = "") -> None:
         archive = subprocess.run(
             command, cwd=repo, capture_output=True, check=True, timeout=_FETCH_TIMEOUT_S
         ).stdout
+    except _GIT_FAILED as exc:
+        raise _access_error(repo, ("archive", sha), exc) from exc
+    try:
         with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
             tar.extractall(dest, filter="data")
-    except (FileNotFoundError, subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
-        raise _access_error(repo, ("archive", sha), exc) from exc
     except (tarfile.TarError, OSError) as exc:
         raise RepoAccessError(f"cannot extract {sha} from {repo}: {exc}") from exc
 

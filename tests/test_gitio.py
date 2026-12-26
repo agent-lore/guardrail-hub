@@ -55,6 +55,23 @@ def test_branch_tip_of_a_repo_that_cannot_be_asked_is_not_a_missing_branch(tmp_p
             gitio.branch_tip(unreadable, "main")
 
 
+def test_a_checkout_git_cannot_start_in_is_a_repo_that_cannot_be_read(tmp_path: Path) -> None:
+    # The path is a file: git is installed and never starts. That is neither
+    # git's own refusal nor a missing git, and it is still the repo's problem.
+    a_file = tmp_path / "checkout"
+    a_file.write_text("not a directory")
+
+    assert not gitio.is_git_repo(a_file)
+    for ask in (
+        gitio.head_sha,
+        lambda repo: gitio.branch_tip(repo, "main"),
+        lambda repo: gitio.blob_bytes(repo, "0" * 40),
+        lambda repo: gitio.export_tree(repo, "HEAD", tmp_path / "out"),
+    ):
+        with pytest.raises(RepoAccessError, match=r"cannot run git in .*checkout"):
+            ask(a_file)
+
+
 def test_first_parent_log_and_show(tmp_path: Path) -> None:
     repo = make_repo(tmp_path, snapshots=[make_metrics(schema=1), make_metrics(schema=2)])
 
