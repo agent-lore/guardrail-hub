@@ -65,12 +65,15 @@ def _load_metrics(repo: Path) -> tuple[Mapping[str, Any] | None, str]:
 
 
 def _load_architecture(repo: Path) -> Mapping[str, Any]:
+    """What the repo's architecture.toml says ({}: it has none, or one that is
+    not UTF-8 TOML). Raises OSError where the file is there and cannot be
+    read: that is not a repo without budgets."""
     path = repo / ARCHITECTURE_TOML
     if not path.is_file():
         return {}
     try:
         return tomllib.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except ValueError:
         return {}
 
 
@@ -191,7 +194,14 @@ def scan(
             head_sha=status.head_sha,
             error=metrics_error,
         )
-    architecture = _load_architecture(entry.root)
+    try:
+        architecture = _load_architecture(entry.root)
+    except OSError as exc:
+        # What git said of the checkout stands (its branch, whether it is
+        # dirty). The HEAD is left out, as for a checkout that did not answer:
+        # nothing keeps such a snapshot, so the next read looks again.
+        unread = f"cannot read {ARCHITECTURE_TOML}: {exc}"
+        return RepoSnapshot(entry=entry, status=replace(status, head_sha="", error=unread))
     schema = metrics.get("schema") if metrics else None
     try:
         budgets = budget_statuses(architecture, metrics)

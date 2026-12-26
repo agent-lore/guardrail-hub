@@ -266,22 +266,38 @@ class RepoStore:
         until the next commit. The next read asks again.
         """
         try:
-            tip = at or _tip(entry)
-            key = f"{tip}:{self._generation(entry.name)}" if measured else tip
-            with self._lock:
-                cached = kept.get(entry.name)
-                if cached is not None and cached[0] == key:
-                    return cached[1]
-            found = read(tip)
+            return self._kept_by_tip(kept, entry, read, measured, at)
         except RepoAccessError:
             return ()
+
+    def _kept_by_tip[Row](
+        self,
+        kept: dict[str, tuple[str, tuple[Row, ...]]],
+        entry: RepoEntry,
+        read: Callable[[str], tuple[Row, ...]],
+        measured: bool = False,
+        at: str = "",
+    ) -> tuple[Row, ...]:
+        """``_by_tip``, raising RepoAccessError where the repo cannot be read."""
+        tip = at or _tip(entry)
+        key = f"{tip}:{self._generation(entry.name)}" if measured else tip
+        with self._lock:
+            cached = kept.get(entry.name)
+            if cached is not None and cached[0] == key:
+                return cached[1]
+        found = read(tip)
         with self._lock:
             kept[entry.name] = (key, found)
         return found
 
-    def ledger(self, entry: RepoEntry) -> tuple[BudgetEvent, ...]:
-        """Budget-change events from the default branch."""
-        return self._by_tip(self._ledgers, entry, lambda tip: budget_ledger.mine_ledger(entry, tip))
+    def ledger(self, entry: RepoEntry) -> tuple[BudgetEvent, ...] | None:
+        """Budget-change events from the default branch (None: the repo could
+        not be read just now, which is not a repo whose limits never changed)."""
+        try:
+            read = self._kept_by_tip
+            return read(self._ledgers, entry, lambda tip: budget_ledger.mine_ledger(entry, tip))
+        except RepoAccessError:
+            return None
 
     def coupling(self, entry: RepoEntry, at: str = "") -> tuple[CouplingPair, ...]:
         """Cross-component co-change pairs from the default branch: all of its

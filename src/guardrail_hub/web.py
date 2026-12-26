@@ -269,7 +269,7 @@ def create_app(
         snapshot = await asyncio.to_thread(store.snapshot, entry)
         points = await asyncio.to_thread(store.history, entry)
         drift = await asyncio.to_thread(compare_repo, entry)
-        ledger = await asyncio.to_thread(store.ledger, entry)
+        ledger = await asyncio.to_thread(store.ledger, entry) or ()
         coupling = await asyncio.to_thread(store.coupling, entry)
         hotspots = await asyncio.to_thread(store.hotspots, entry)
         quality = await asyncio.to_thread(store.quality, entry)
@@ -448,13 +448,13 @@ def create_app(
 
     @app.get("/ledger", response_class=HTMLResponse)
     async def ledger_panel(request: Request) -> HTMLResponse:
-        ledgers: list[tuple[RepoEntry, tuple[BudgetEvent, ...]]] = list(
-            zip(
-                store.entries,
-                await asyncio.gather(*(asyncio.to_thread(store.ledger, e) for e in store.entries)),
-                strict=True,
-            )
-        )
+        read = await asyncio.gather(*(asyncio.to_thread(store.ledger, e) for e in store.entries))
+        found = list(zip(store.entries, read, strict=True))
+        # A ledger that could not be read is named, never shown as no changes.
+        unread = [entry.name for entry, entry_events in found if entry_events is None]
+        ledgers: list[tuple[RepoEntry, tuple[BudgetEvent, ...]]] = [
+            (entry, entry_events) for entry, entry_events in found if entry_events is not None
+        ]
         events = sorted(
             ((entry, event) for entry, entry_events in ledgers for event in entry_events),
             key=lambda pair: (pair[1].date, pair[1].sha),
@@ -471,7 +471,7 @@ def create_app(
         return templates.TemplateResponse(
             request,
             "ledger.html",
-            {"active_view": "ledger", "events": events, "raises": raises},
+            {"active_view": "ledger", "events": events, "raises": raises, "unread": unread},
         )
 
     @app.get("/drift", response_class=HTMLResponse)

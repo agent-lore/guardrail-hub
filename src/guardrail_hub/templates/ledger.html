@@ -10,6 +10,16 @@
     ratchet; a falling one is locked-in improvement.</p>
 </section>
 
+{% if unread %}
+<section class="panel">
+  <h2>Not read</h2>
+  <p>The changes of {% for repo in unread %}<a href="/repos/{{ repo }}">{{ repo }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+    could not be read, so they are missing below. That says nothing about
+    whether there are any. A repo's own page says what is wrong with its
+    checkout; if nothing is, reloading this page reads it again.</p>
+</section>
+{% endif %}
+
 {% if raises %}
 <section class="panel">
   <h2>Raises per key <span class="muted">(the weak-ratchet signal)</span></h2>
@@ -32,7 +42,9 @@
 
 <section class="panel">
   <h2>All changes <span class="muted">(newest first)</span></h2>
-  {% if not events %}
+  {% if not events and unread %}
+  <p class="muted">No budget or exception changes in the repos that were read.</p>
+  {% elif not events %}
   <p class="muted">No budget or exception changes recorded yet — every repo is
     still on the limits it adopted with.</p>
   {% else %}
