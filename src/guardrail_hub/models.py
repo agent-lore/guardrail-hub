@@ -284,10 +284,13 @@ class DriftReport:
     kit_version: str
     installed_version: str
     files: tuple[FileDrift, ...] = field(default_factory=tuple)
+    # Why nothing was compared ("" when it was): the checkout is not there or
+    # could not be read. Such a report has no files, and that is not "clean".
+    unread: str = ""
 
     @property
     def clean(self) -> bool:
-        return all(f.status in ("same", "extra") for f in self.files)
+        return not self.unread and all(f.status in ("same", "extra") for f in self.files)
 
     @property
     def written_differently(self) -> tuple[str, ...]:

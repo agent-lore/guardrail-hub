@@ -63,7 +63,7 @@ from guardrail_hub.mcp_answers import (
     finding_row,
     function_shape,
     function_tested,
-    kit_source,
+    kit_payload,
     module_evidence,
     module_files,
     outcomes_payload,
@@ -702,7 +702,9 @@ class HubTools:
         re-applying the kit, never by editing them. The kit is read from the
         hub's checkout as it stands (`kit.read_from`), not from the measured
         commit: when `managed` is false that is a working copy, on whatever
-        branch it is parked, uncommitted edits (`dirty`) included.
+        branch it is parked, uncommitted edits (`dirty`) included. Where
+        that checkout could not be read, `installed` and `drifted_files` are
+        null and `kit.error` says why: nothing was compared.
         """
         evidence = await self._evidence(repo, findings.DEFAULT_WINDOW)
         report = await asyncio.to_thread(compare_repo, evidence.entry)
@@ -713,14 +715,7 @@ class HubTools:
             "coverage": coverage_payload(evidence.covered),
             **policy_payload(tip),
             "lithos_project": evidence.entry.lithos_project,
-            "kit": {
-                "canonical": report.kit_version,
-                "installed": report.installed_version,
-                "drifted_files": [
-                    f.path for f in report.files if f.status not in ("same", "extra")
-                ],
-                "read_from": kit_source(snapshot.status),
-            },
+            "kit": kit_payload(report, snapshot.status),
         }
 
     async def get_source(

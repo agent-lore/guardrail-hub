@@ -41,7 +41,7 @@ from guardrail_hub.lithos_tasks import (
     finding_tasks,
 )
 from guardrail_hub.mcp_answers import LITHOS_RETRY_S, LithosReader
-from guardrail_hub.models import RepoEntry
+from guardrail_hub.models import DriftReport, RepoEntry, RepoStatus
 from guardrail_hub.store import RepoStore
 from guardrail_hub.web import STOP_GRACE_S, create_app, serve
 from guardrail_hub.web_mcp import HubTools, hub_url
@@ -143,6 +143,17 @@ def hub(tmp_path: Path) -> Hub:
 
 
 # ── The tools ──────────────────────────────────────────────────────────
+
+
+def test_a_kit_that_was_not_compared_has_no_version_and_no_list_of_files() -> None:
+    report = DriftReport("mini", "1.9.10", "unreadable", unread="checkout not found at /x")
+
+    kit = mcp_answers.kit_payload(report, RepoStatus(present=False))
+
+    # Null, never empty: an empty list would say that no kit file drifted.
+    assert (kit["installed"], kit["drifted_files"]) == (None, None)
+    assert kit["error"] == "checkout not found at /x"
+    assert kit["canonical"] == "1.9.10"
 
 
 async def test_fleet_status_counts_what_is_open_and_says_which_commit(hub: Hub) -> None:

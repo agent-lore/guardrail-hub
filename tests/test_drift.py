@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 
@@ -27,6 +28,33 @@ def _kitted_repo(tmp_path: Path, **kwargs: bool) -> RepoEntry:
 
 def _statuses(entry: RepoEntry) -> dict[str, str]:
     return {f.path: f.status for f in compare_repo(entry).files}
+
+
+# ── a checkout that was not compared ───────────────────────────────────
+
+
+@pytest.mark.parametrize("where", ["nope", "x" * 300], ids=["missing", "cannot be looked at"])
+def test_a_checkout_that_is_not_read_is_not_compared(tmp_path: Path, where: str) -> None:
+    report = compare_repo(RepoEntry(name="away", path=tmp_path / where, family="test"))
+
+    # Neither a clean kit nor one with every file missing: nothing was compared.
+    assert report.unread
+    assert not report.clean
+    assert report.files == ()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may read any file")
+def test_a_config_that_cannot_be_read_is_not_a_repo_with_no_adapter_on(tmp_path: Path) -> None:
+    entry = _kitted_repo(tmp_path)
+    config = entry.root / "docs" / "architecture.toml"
+    config.chmod(0)
+    try:
+        report = compare_repo(entry)
+    finally:
+        config.chmod(0o644)
+
+    assert "architecture.toml" in report.unread
+    assert report.files == ()  # no adapter file is called "extra" on a guess
 
 
 # ── normalization ──────────────────────────────────────────────────────
@@ -345,3 +373,39 @@ def test_plain_plus_fstring_mix_folds() -> None:
     canonical = 'x = "a " f"{y} b"\n'
     split = 'x = "a " + f"{y}" + " b"\n'
     assert normalized_ast_dump(canonical) == normalized_ast_dump(split)
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [b"\n[review\n", b"\n# caf\xe9\n"],
+    ids=["an unfinished table header", "a comment that is not UTF-8"],
+)
+def test_a_config_that_cannot_be_interpreted_does_not_pass_a_drifted_adapter(
+    tmp_path: Path, damage: bytes
+) -> None:
+    entry = _kitted_repo(tmp_path)
+    _set_language_cpp(entry)
+    adapter = entry.path / "tests" / "guardrail" / "_cpp_graph.py"
+    adapter.write_text("def changed():\n    return 1\n", encoding="utf-8")
+    assert _statuses(entry)["tests/guardrail/_cpp_graph.py"] == "differs"
+    config = entry.root / "docs" / "architecture.toml"
+
+    config.write_bytes(config.read_bytes() + damage)
+    report = compare_repo(entry)
+
+    # Read as "no adapter on", the config made the changed adapter an extra
+    # and the report clean. What cannot be interpreted is not compared.
+    assert "architecture.toml is not valid TOML" in report.unread
+    assert not report.clean
+    assert report.files == ()
+
+
+def test_a_kit_file_that_is_not_utf8_is_that_file_s_error(tmp_path: Path) -> None:
+    entry = _kitted_repo(tmp_path)
+    latin = "# -*- coding: latin-1 -*-\n# caf\xe9\nX = 1\n".encode("latin-1")
+    (entry.path / "tests" / "guardrail" / "_index.py").write_bytes(latin)
+
+    statuses = _statuses(entry)
+
+    assert statuses["tests/guardrail/_index.py"] == "error"
+    assert statuses["tests/guardrail/_common.py"] == "same"  # the rest is still compared

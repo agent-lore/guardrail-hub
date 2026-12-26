@@ -133,7 +133,8 @@ def _drift_json(reports: list[Any]) -> str:
         {
             "repo": r.repo,
             "kit_version": r.kit_version,
-            "installed_version": r.installed_version,
+            "installed_version": None if r.unread else r.installed_version,
+            "unread": r.unread,
             "files": [
                 {
                     "path": f.path,
@@ -159,6 +160,9 @@ def _drift_text(reports: list[Any], config: Path | None) -> str:
     registry = f"--config {shlex.quote(str(config))} " if config else ""
     lines = []
     for report in reports:
+        if report.unread:
+            lines.append(f"{report.repo}: not compared — {report.unread}\n")
+            continue
         noteworthy = [f for f in report.files if f.status != "same"]
         summary = "clean" if not noteworthy else f"{len(noteworthy)} finding(s)"
         lines.append(

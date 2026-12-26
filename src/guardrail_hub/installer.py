@@ -332,7 +332,11 @@ def apply_kit(
     """Port the kit into ``target``; returns the human report. Never edits files."""
     if language not in ("python", "cpp"):
         raise KitError(f"unsupported language {language!r} (expected 'python' or 'cpp')")
-    if not target.is_dir():
+    try:
+        there = target.is_dir()
+    except OSError as exc:  # a parent that may not be entered, a name refused
+        raise KitError(f"cannot look at target {target}: {exc}") from exc
+    if not there:
         raise KitError(f"target {target} is not a directory")
     # rev-parse (not a .git-dir check) so a monorepo subdir counts as a target.
     if not gitio.is_git_repo(target):

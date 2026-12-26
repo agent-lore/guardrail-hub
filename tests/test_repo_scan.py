@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from tests.conftest import git, make_metrics, make_monorepo
+import pytest
+from tests.conftest import git, make_metrics, make_monorepo, make_repo
 
 from guardrail_hub.models import RepoEntry
 from guardrail_hub.repo_scan import scan
@@ -49,6 +50,24 @@ def test_scan_of_a_path_that_cannot_be_looked_at(tmp_path: Path) -> None:
     assert snapshot.status.present  # nothing says it is gone
     assert "cannot read" in snapshot.status.error
     assert not snapshot.status.readable
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [b"\n[budgets\n", b"\n# caf\xe9\n"],
+    ids=["an unfinished table header", "a comment that is not UTF-8"],
+)
+def test_a_config_that_is_not_valid_toml_is_said_not_shown_as_no_budgets(
+    tmp_path: Path, damage: bytes
+) -> None:
+    repo = make_repo(tmp_path, snapshots=[make_metrics()])
+    config = repo / "docs" / "architecture.toml"
+    config.write_bytes(config.read_bytes() + damage)
+
+    snapshot = scan(RepoEntry(name="fixture", path=repo, family="test"))
+
+    assert "docs/architecture.toml is not valid TOML" in snapshot.status.error
+    assert snapshot.status.readable  # what the commit holds, so it is kept
 
 
 def test_scan_plain_directory(tmp_path: Path) -> None:

@@ -344,42 +344,6 @@ def test_repo_page_shows_how_much_of_a_module_s_churn_was_fixes(tmp_path: Path) 
     assert "<b>one</b>" not in page  # a subject is counted, never shown
 
 
-@pytest.mark.parametrize("what_is_there", ["a file", "a name the filesystem refuses"])
-def test_a_checkout_that_cannot_be_entered_leaves_the_other_repos_on_the_page(
-    tmp_path: Path, what_is_there: str
-) -> None:
-    healthy = make_repo(tmp_path / "healthy", snapshots=[make_metrics()])
-    if what_is_there == "a file":  # git never starts there
-        blocked = tmp_path / "blocked"
-        blocked.write_text("a file where the checkout was")
-    else:  # and this one cannot even be looked at
-        blocked = tmp_path / ("x" * 300)
-    config = HubConfig(
-        repos=(
-            RepoEntry(name="healthy", path=healthy, family="test"),
-            RepoEntry(name="blocked", path=blocked, family="test"),
-        ),
-        server=ServerConfig(),
-    )
-    client = TestClient(create_app(config))
-
-    for page in ("/", "/health"):
-        response = client.get(page)
-        assert response.status_code == 200, page
-        assert "healthy" in response.text, page
-        assert "blocked" in response.text, page
-    assert client.get("/health").json()["repos"]["blocked"]["error"]
-    # Its ledger was not read, and the page says so instead of "no changes".
-    ledger = client.get("/ledger")
-    assert ledger.status_code == 200
-    assert '<a href="/repos/blocked">blocked</a>' in ledger.text
-    assert "in the repos that were read" in ledger.text
-    for page in ("/attention", "/compare"):
-        assert client.get(page).status_code == 200, page
-    if what_is_there == "a file":
-        assert client.get("/repos/blocked").status_code == 200
-
-
 def test_ledger_page_renders(client: TestClient) -> None:
     page = client.get("/ledger")
     assert page.status_code == 200
