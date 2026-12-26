@@ -439,7 +439,10 @@ def blob_size(repo: Path, oid: str) -> int:
 
 
 def tree_files(repo: Path, sha: str, prefix: str) -> list[str]:
-    return _git(repo, "ls-tree", "-r", "--name-only", sha, "--", prefix).splitlines()
+    """Every file at ``sha`` under ``prefix``, however deep. NUL-delimited, so
+    no file name is quoted: one that is not ASCII comes back as it is."""
+    listing = _git_bytes(repo, "ls-tree", "-r", "-z", "--name-only", sha, "--", prefix)
+    return [name.decode("utf-8", "surrogateescape") for name in listing.split(b"\0") if name]
 
 
 def file_size(repo: Path, sha: str, path: str) -> int:

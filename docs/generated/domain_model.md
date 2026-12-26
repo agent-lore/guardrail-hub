@@ -91,6 +91,7 @@ classDiagram
   class Library {
     +texts Mapping[str, str]
     +unread int
+    +sources frozenset[str]
   }
   class Measured {
     +lapsed frozenset[str]

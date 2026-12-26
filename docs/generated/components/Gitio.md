@@ -42,7 +42,7 @@ The one git subprocess seam (rev-parse, status, first-parent log, show, clone/fe
 - def `blobs_bytes` — The raw content of several blobs by object id, read by one git process.
 - def `blob_bytes` — A blob's raw content by object id (as ``tree_blobs`` reports it).
 - def `blob_size` — A blob's size in bytes, known before any of it is read.
-- def `tree_files`
+- def `tree_files` — Every file at ``sha`` under ``prefix``, however deep. NUL-delimited, so no file name is quoted: one that is not ASCII comes back as it is.
 - def `file_size`
 
 ## Dependencies
