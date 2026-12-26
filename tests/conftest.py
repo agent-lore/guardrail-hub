@@ -7,6 +7,8 @@ user's real checkouts.
 from __future__ import annotations
 
 import json
+import os
+import shlex
 import shutil
 import subprocess
 from collections.abc import Iterator
@@ -343,6 +345,20 @@ def away_during_one_call(
             hidden.rename(checkout)
 
     monkeypatch.setattr(owner, name, away)
+
+
+def git_killed_on(monkeypatch: pytest.MonkeyPatch, bin_dir: Path, argument: str) -> None:
+    """Put a git first on PATH that is killed whenever it is given ``argument``
+    (as the kernel kills one for memory) and is the real git for anything else."""
+    real = shutil.which("git")
+    bin_dir.mkdir()
+    fake = bin_dir / "git"
+    assert real is not None
+    script = f'#!/bin/sh\ncase " $* " in *" {argument} "*) kill -9 $$ ;; esac\n'
+    script += f'exec {shlex.quote(real)} "$@"\n'
+    fake.write_text(script, encoding="utf-8")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir), prepend=os.pathsep)
 
 
 # ── A Lithos MCP endpoint stand-in ─────────────────────────────────────

@@ -79,10 +79,27 @@ def _git_bytes(
 
 
 def is_git_repo(repo: Path) -> bool:
+    """Whether git finds a work tree at ``repo``. False is an answer: there is
+    no such directory, or git looked and said no.
+
+    Raises RepoAccessError where git could not say (it did not start, ran out
+    of time or was killed). That is not a directory without a repository, and
+    whoever discards one must not discard a clone it could not ask about.
+    """
+    args = ("rev-parse", "--is-inside-work-tree")
     try:
-        return _git(repo, "rev-parse", "--is-inside-work-tree").strip() == "true"
-    except RepoAccessError:
-        return False
+        if not repo.is_dir():
+            return False
+        found = subprocess.run(
+            ["git", *args], cwd=repo, capture_output=True, text=True, check=True, timeout=_TIMEOUT_S
+        )
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode > 0:  # git ran and refused: its own answer
+            return False
+        raise _access_error(repo, args, exc) from exc
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise _access_error(repo, args, exc) from exc
+    return found.stdout.strip() == "true"
 
 
 def head_sha(repo: Path) -> str:

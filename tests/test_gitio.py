@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import errno
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -11,12 +13,13 @@ from tests.conftest import (
     commit_files,
     commit_snapshot,
     git,
+    git_killed_on,
     make_metrics,
     make_repo,
 )
 
 from guardrail_hub import gitio
-from guardrail_hub.errors import RepoAccessError
+from guardrail_hub.errors import GitSignalled, RepoAccessError
 
 
 def test_basic_state(fixture_repo: Path) -> None:
@@ -70,6 +73,28 @@ def test_a_checkout_git_cannot_start_in_is_a_repo_that_cannot_be_read(tmp_path: 
     ):
         with pytest.raises(RepoAccessError, match=r"cannot run git in .*checkout"):
             ask(a_file)
+
+
+def test_a_git_that_could_not_say_is_not_a_directory_without_a_repo(
+    fixture_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # False is for what was found out: no such directory, or git's own no.
+    assert not gitio.is_git_repo(tmp_path / "gone")
+
+    with monkeypatch.context() as killed:
+        git_killed_on(killed, tmp_path / "bin", "--is-inside-work-tree")
+        with pytest.raises(GitSignalled):
+            gitio.is_git_repo(fixture_repo)
+
+    def no_more_processes(*args: object, **more: object) -> None:
+        raise BlockingIOError(errno.EAGAIN, "Resource temporarily unavailable")
+
+    with monkeypatch.context() as short_of_processes:
+        short_of_processes.setattr(subprocess, "run", no_more_processes)
+        with pytest.raises(RepoAccessError, match="cannot run git"):
+            gitio.is_git_repo(fixture_repo)
+
+    assert gitio.is_git_repo(fixture_repo)
 
 
 def test_first_parent_log_and_show(tmp_path: Path) -> None:

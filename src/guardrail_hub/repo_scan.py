@@ -28,13 +28,16 @@ ARCHITECTURE_TOML = "docs/architecture.toml"
 
 
 def _status(entry: RepoEntry) -> RepoStatus:
-    if not entry.path.is_dir():
-        return RepoStatus(present=False, error=f"checkout not found at {entry.path}")
-    if not gitio.is_git_repo(entry.path):
-        return RepoStatus(present=True, is_git=False, error="not a git repository")
-    if entry.subdir and not entry.root.is_dir():
-        return RepoStatus(present=True, is_git=True, error=f"subdir {entry.subdir!r} not found")
+    """What the checkout is, as far as it could be asked. A path that cannot
+    be looked at, or a git that cannot say, is an error on a checkout taken to
+    be there: it is not a missing checkout and not a directory without a repo."""
     try:
+        if not entry.path.is_dir():
+            return RepoStatus(present=False, error=f"checkout not found at {entry.path}")
+        if not gitio.is_git_repo(entry.path):
+            return RepoStatus(present=True, is_git=False, error="not a git repository")
+        if entry.subdir and not entry.root.is_dir():
+            return RepoStatus(present=True, is_git=True, error=f"subdir {entry.subdir!r} not found")
         branch = gitio.current_branch(entry.path)
         return RepoStatus(
             present=True,
@@ -46,6 +49,8 @@ def _status(entry: RepoEntry) -> RepoStatus:
         )
     except RepoAccessError as exc:
         return RepoStatus(present=True, is_git=True, error=str(exc))
+    except OSError as exc:
+        return RepoStatus(present=True, is_git=True, error=f"cannot read {entry.path}: {exc}")
 
 
 def _load_metrics(repo: Path) -> tuple[Mapping[str, Any] | None, str]:
