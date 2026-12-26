@@ -147,3 +147,4 @@ Lines of a text file at one commit, at most 1000 a call. Pass `source.path` and 
 ## Errors
 
 A refusal says why: `unknown repo 'x'; the hub knows: ...`, `no cluster ... at the measured commit`, `cannot read ...: file is outside the project`. When the repo is not `current`, a "no cluster" or "no finding" refusal adds the reason (`... that the hub can see: no hub measurement yet`): the thing may exist and simply not be measured, so do not read it as fixed. A bare `Error executing tool <name>` is a hub fault: report it, do not work around it.
+
