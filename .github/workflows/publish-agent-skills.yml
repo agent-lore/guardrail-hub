@@ -22,8 +22,9 @@ jobs:
         with:
           token: ${{ secrets.TESSL_TOKEN }}
       # Publishes the version committed in each plugin manifest verbatim.
-      # Changing a plugin means bumping its manifest version in the same PR;
-      # an already-published version fails loudly here as the reminder.
+      # Changing a plugin means bumping its manifest version in the same PR:
+      # the review workflow asks the registry on the pull request, and an
+      # already-published version still fails loudly here.
       # Only plugins touched by the push are published, so an unchanged
       # sibling plugin can never turn the run red. A workflow-file-only push
       # publishes nothing. Manual workflow_dispatch publishes every plugin —
