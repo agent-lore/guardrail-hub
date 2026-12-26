@@ -17,9 +17,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2  # the merge commit and the base it was merged into
       - uses: tesslio/setup-tessl@v2
         with:
           token: ${{ secrets.TESSL_TOKEN }}
+      # A changed plugin is published at its manifest version when the pull
+      # request merges, and the registry refuses a version it already has.
+      # Asking here means the missing bump stops the pull request instead of
+      # the publish on main.
+      - name: Every changed plugin has a version the registry does not have
+        working-directory: agent-skills
+        run: |
+          plugins=$(git diff --name-only HEAD^1 HEAD -- plugins/ | cut -d/ -f3 | sort -u | xargs)
+          echo "Changed plugins: ${plugins:-none}"
+          for plugin in $plugins; do
+            [ -d "plugins/$plugin" ] || continue  # removed by this pull request
+            tessl plugin publish --dry-run "./plugins/$plugin"
+          done
       - name: Review guardrails skill
         run: >
           tessl review run agent-skills/plugins/guardrails/skills/guardrails
