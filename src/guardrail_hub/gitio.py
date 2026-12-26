@@ -89,11 +89,24 @@ def current_branch(repo: Path) -> str:
 
 
 def branch_tip(repo: Path, branch: str) -> str | None:
-    """Sha of a local branch tip, or None when the branch does not exist."""
+    """Sha of a local branch tip, or None when the branch does not exist.
+
+    Raises RepoAccessError where git cannot say (the repo is away, or is not
+    one): that is not a repo without the branch, and whoever falls back to
+    HEAD for a missing branch must not do so for a repo it could not ask.
+    """
+    args = ("rev-parse", "--verify", "--quiet", f"refs/heads/{branch}")
     try:
-        return _git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}").strip()
-    except RepoAccessError:
-        return None
+        found = subprocess.run(
+            ["git", *args], cwd=repo, capture_output=True, text=True, check=True, timeout=_TIMEOUT_S
+        )
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode == 1:  # how --quiet says there is no such ref
+            return None
+        raise _access_error(repo, args, exc) from exc
+    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+        raise _access_error(repo, args, exc) from exc
+    return found.stdout.strip()
 
 
 def mainline_tip(repo: Path, branch: str) -> str:

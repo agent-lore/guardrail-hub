@@ -197,10 +197,11 @@ def scan(
     try:
         architecture = _load_architecture(entry.root)
     except OSError as exc:
-        # As for a checkout that did not answer: a status with no HEAD, which
-        # nothing keeps, so the next read looks again.
+        # What git said of the checkout stands (its branch, whether it is
+        # dirty). The HEAD is left out, as for a checkout that did not answer:
+        # nothing keeps such a snapshot, so the next read looks again.
         unread = f"cannot read {ARCHITECTURE_TOML}: {exc}"
-        return RepoSnapshot(entry=entry, status=RepoStatus(present=True, is_git=True, error=unread))
+        return RepoSnapshot(entry=entry, status=replace(status, head_sha="", error=unread))
     schema = metrics.get("schema") if metrics else None
     try:
         budgets = budget_statuses(architecture, metrics)

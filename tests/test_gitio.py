@@ -46,6 +46,15 @@ def test_branch_tip(fixture_repo: Path) -> None:
     assert gitio.branch_tip(fixture_repo, "nope") is None
 
 
+def test_branch_tip_of_a_repo_that_cannot_be_asked_is_not_a_missing_branch(tmp_path: Path) -> None:
+    not_a_repo = tmp_path / "plain"
+    not_a_repo.mkdir()
+
+    for unreadable in (not_a_repo, tmp_path / "gone"):
+        with pytest.raises(RepoAccessError):
+            gitio.branch_tip(unreadable, "main")
+
+
 def test_first_parent_log_and_show(tmp_path: Path) -> None:
     repo = make_repo(tmp_path, snapshots=[make_metrics(schema=1), make_metrics(schema=2)])
 

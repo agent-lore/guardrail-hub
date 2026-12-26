@@ -1193,6 +1193,53 @@ def test_the_ledger_page_names_a_repo_it_could_not_read_and_does_not_call_it_unc
     assert "<h2>Not read</h2>" not in after and "component_cycles" in after
 
 
+def test_a_config_that_could_not_be_read_leaves_what_git_said_of_the_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, _ = make_measurable_repo(tmp_path)
+    config = _config(repo, tmp_path / "cache")
+    store, entry = RepoStore(config), config.repos[0]
+    git(repo, "checkout", "-q", "-b", "topic")
+    (repo / "src/mini/core.py").write_text("EDITED = 1\n", encoding="utf-8")
+    read_text = Path.read_text
+
+    def refused(path: Path, *args: Any, **more: Any) -> str:
+        if path.name == "architecture.toml":
+            raise PermissionError(13, "Permission denied", str(path))
+        return read_text(path, *args, **more)
+
+    monkeypatch.setattr(Path, "read_text", refused)
+    status = store.snapshot(entry).status
+
+    # The branch and the uncommitted edit are still shown beside the error.
+    assert "cannot read docs/architecture.toml" in status.error
+    assert (status.branch, status.dirty, status.readable) == ("topic", True, False)
+
+
+def test_a_branch_lookup_that_fails_is_not_answered_from_another_branch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The checkout is parked on a branch cut before main raised a budget. A
+    # lookup of main that fails must not be taken for "there is no main" and
+    # answered from where the checkout happens to be.
+    repo, _ = make_measurable_repo(tmp_path)
+    config = _config(repo, tmp_path / "cache")
+    store, entry = RepoStore(config), config.repos[0]
+    git(repo, "branch", "topic")
+    declared = "component_cycles = 0"
+    raised = mini_architecture(with_store=True).replace(declared, "component_cycles = 3")
+    commit_files(repo, {"docs/architecture.toml": raised}, "raise a budget")
+    git(repo, "checkout", "-q", "topic")
+
+    away_during_one_call(monkeypatch, gitio, "branch_tip", repo)
+    during = store.ledger(entry)
+    after = store.ledger(entry)
+
+    assert during is None
+    assert after is not None
+    assert [(event.key, event.old, event.new) for event in after] == [("component_cycles", 0, 3)]
+
+
 def test_a_config_that_could_not_be_read_for_one_scan_is_not_kept_as_a_repo_without_budgets(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
