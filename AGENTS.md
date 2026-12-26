@@ -382,3 +382,8 @@ never added to `docs/generated/`.
   domain scanning, and the accepted metric budgets; accepted findings live one
   per file in `docs/architecture-exceptions/`.
 - `tests/guardrail/AGENTS.md` has the generator contracts.
+- Since kit 1.9.10 the kit also holds one convention that is not about the
+  code: at the repository root `AGENTS.md` holds the agent instructions and
+  `CLAUDE.md` is the one line `@AGENTS.md`
+  (`tests/guardrail/test_agent_instructions.py`). A repo that organises its
+  instructions another way sets `[conventions] agent_instructions = false`.

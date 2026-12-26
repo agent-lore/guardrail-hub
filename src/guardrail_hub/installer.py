@@ -251,18 +251,23 @@ _CHECKLIST = """\
 4. Review docs/architecture.toml: resolve every TODO — merge single-module
    components into meaningful ones, write [component_docs] one-liners, classify
    [domain] include/exclude until the completeness test passes.
-5. Run `make diagrams` (a single run regenerates everything, even from an
+5. Before the first run, look at the repository root: AGENTS.md holds the
+   agent instructions and CLAUDE.md is a separate file whose one line is
+   @AGENTS.md. test_agent_instructions fails every run until both are so. A
+   repo that organises its instructions another way sets
+   [conventions] agent_instructions = false in docs/architecture.toml.
+6. Run `make diagrams` (a single run regenerates everything, even from an
    empty docs/generated/ — conftest.py writes all artifacts up front).
-6. Read .guardrail/metrics.md (written by `make diagrams`; the snapshot is
+7. Read .guardrail/metrics.md (written by `make diagrams`; the snapshot is
    never committed) and choose [budgets] using the policy in
    tests/guardrail/AGENTS.md: a budget is a ratchet at today's count, for
    counts that [review] does not already judge per function or module.
-7. Run `make diagrams` again after the budget edit and commit docs/generated/.
-8. Add the Makefile targets and the CI 'Diagram drift' job (snippets above);
-   update .PHONY. Add the guardrail policy to the repo-root agent instructions
-   so agents working outside tests/guardrail also follow it.
-9. `make check` green, commit, PR.
-10. Register the repo in your guardrail-hub config
+8. Run `make diagrams` again after the budget edit and commit docs/generated/.
+9. Add the Makefile targets and the CI 'Diagram drift' job (snippets above);
+   update .PHONY. Add the guardrail policy to the repo-root AGENTS.md so
+   agents working outside tests/guardrail also follow it.
+10. `make check` green, commit, PR.
+11. Register the repo in your guardrail-hub config
     (~/.config/guardrail-hub/config.toml) so the dashboard picks it up.
 """
 
@@ -281,20 +286,26 @@ _CHECKLIST_CPP = """\
 4. Review docs/architecture.toml: resolve every TODO — map every module (the
    .h/.cpp pair merged by stem) to a component, write [component_docs]
    one-liners, and map generated include prefixes via [cpp.virtual_includes].
-5. Run `pytest tests/guardrail -q` (a single run regenerates everything, even
+5. Before the first run, look at the repository root (the directory holding
+   .git, which in a monorepo is above this instance): AGENTS.md holds the
+   agent instructions and CLAUDE.md is a separate file whose one line is
+   @AGENTS.md. test_agent_instructions fails every run until both are so. A
+   repo that organises its instructions another way sets
+   [conventions] agent_instructions = false in docs/architecture.toml.
+6. Run `pytest tests/guardrail -q` (a single run regenerates everything, even
    from an empty docs/generated/ — conftest.py writes all artifacts up front).
-6. Read .guardrail/metrics.md (written by the test run; the snapshot is
+7. Read .guardrail/metrics.md (written by the test run; the snapshot is
    never committed) and choose [budgets] using the policy in
    tests/guardrail/AGENTS.md: a budget is a ratchet at today's count, for
    counts that [review] does not already judge per function or module.
-7. Run the tests again after the budget edit and commit docs/generated/.
-8. Wire a `diagrams` target for this instance into the repo Makefile and add
+8. Run the tests again after the budget edit and commit docs/generated/.
+9. Wire a `diagrams` target for this instance into the repo Makefile and add
    the drift gate (`git status --porcelain <root>/docs/generated`) to CI —
    the include scan is pure text, no compiler or build dir needed. Add the
-   guardrail policy to the repo-root agent instructions so agents working
-   outside tests/guardrail also follow it.
-9. Checks green, commit, PR.
-10. Register the instance in your guardrail-hub config — with `subdir = "..."`
+   guardrail policy to the repo-root AGENTS.md so agents working outside
+   tests/guardrail also follow it.
+10. Checks green, commit, PR.
+11. Register the instance in your guardrail-hub config — with `subdir = "..."`
     if this is a monorepo component — so the dashboard picks it up.
 """
 

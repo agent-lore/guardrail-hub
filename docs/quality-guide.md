@@ -555,3 +555,40 @@ Diagrams remain in each project's Git history. Snapshots do not: they are
 measured from that history on demand, and the guardrail hub keeps a local cache
 of them. A separate metrics repository and automated fleet upgrades are outside
 this change.
+
+## Agent instructions: one entry point
+
+This is a convention, not a quality measurement. The kit holds it in place
+because the kit is in every repository. Codex reads `AGENTS.md` and does not
+follow an `@` import; Claude Code reads `CLAUDE.md` and does. So a repository
+keeps its agent instructions in `AGENTS.md`, and its `CLAUDE.md` is the one
+line `@AGENTS.md`. `tests/guardrail/test_agent_instructions.py` (kit 1.9.10)
+fails when, at the repository root:
+
+- `AGENTS.md` is missing or empty, or every line of it is an import, which
+  gives Codex nothing to read;
+- `CLAUDE.md` is missing, or holds anything but that line (white space around
+  it is ignored);
+- the two names are one file, because one is a link to the other;
+- either name is a link whose target is not there.
+
+A linked pair gets its own fix: delete the link and create `CLAUDE.md` as a
+file of its own. Writing `@AGENTS.md` to either name of a linked pair writes
+it over the instructions, so the check never suggests that there. A link to
+nothing is reported alone, with one fix, which is to delete it: the other
+advice comes on the next run, once no write can go through the link.
+
+The repository root is the nearest directory at or above the kit instance that
+holds `.git`, so every instance in a monorepo is judged by the one pair of
+files at its top. A tree with no `.git` above it is skipped. Nothing is
+measured: the snapshot, the hub and the pull-request report do not see it.
+
+A repository that organises its instructions another way turns the check off:
+
+```toml
+[conventions]
+agent_instructions = false
+```
+
+Absent means on. The test beside it fails on any other key under
+`[conventions]`, and on a value that is not `true` or `false`.

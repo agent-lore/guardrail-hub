@@ -73,6 +73,9 @@ SOURCES = {
         "TEST(Engine, DISABLED_Runs) { EXPECT_EQ(Engine{}.run(), 0); }\n"
         'TEST(Engine, OnTheRobot) { if (!on_robot()) GTEST_SKIP() << "host build"; }\n'
     ),
+    # test_agent_instructions: a repository keeps its instructions in AGENTS.md
+    "AGENTS.md": "# agent\n\nBuild with cmake.\n",
+    "CLAUDE.md": "@AGENTS.md\n",
 }
 
 
