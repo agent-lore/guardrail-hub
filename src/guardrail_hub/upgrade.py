@@ -382,6 +382,10 @@ def plan(root: Path, *, refresh_text: bool = False) -> Plan:
         raise KitError(f"no kit is installed under {root}: use `guardrail-hub apply` first")
     installed, target = installed_version(root), kit_version()
     _require_older(root, installed, target)
+    # Before the kit files are looked at: which of them the repo should hold
+    # is read from this config, and one that is not valid TOML is refused here.
+    raw = config.read_bytes()
+    migrated = migrate(raw)
     states: defaultdict[str, list[str]] = defaultdict(list)
     for kit_file, found in kit_copies(root):
         if found is None:
@@ -390,8 +394,6 @@ def plan(root: Path, *, refresh_text: bool = False) -> Plan:
             states[_state(kit_file, found)].append(found.relative_to(root).as_posix())
     reworded = tuple(states["reworded"])
     overwrite, kept = (reworded, ()) if refresh_text else ((), reworded)
-    raw = config.read_bytes()
-    migrated = migrate(raw)
     drafted = Plan(
         root=root,
         installed=installed,

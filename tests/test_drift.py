@@ -373,3 +373,39 @@ def test_plain_plus_fstring_mix_folds() -> None:
     canonical = 'x = "a " f"{y} b"\n'
     split = 'x = "a " + f"{y}" + " b"\n'
     assert normalized_ast_dump(canonical) == normalized_ast_dump(split)
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [b"\n[review\n", b"\n# caf\xe9\n"],
+    ids=["an unfinished table header", "a comment that is not UTF-8"],
+)
+def test_a_config_that_cannot_be_interpreted_does_not_pass_a_drifted_adapter(
+    tmp_path: Path, damage: bytes
+) -> None:
+    entry = _kitted_repo(tmp_path)
+    _set_language_cpp(entry)
+    adapter = entry.path / "tests" / "guardrail" / "_cpp_graph.py"
+    adapter.write_text("def changed():\n    return 1\n", encoding="utf-8")
+    assert _statuses(entry)["tests/guardrail/_cpp_graph.py"] == "differs"
+    config = entry.root / "docs" / "architecture.toml"
+
+    config.write_bytes(config.read_bytes() + damage)
+    report = compare_repo(entry)
+
+    # Read as "no adapter on", the config made the changed adapter an extra
+    # and the report clean. What cannot be interpreted is not compared.
+    assert "architecture.toml is not valid TOML" in report.unread
+    assert not report.clean
+    assert report.files == ()
+
+
+def test_a_kit_file_that_is_not_utf8_is_that_file_s_error(tmp_path: Path) -> None:
+    entry = _kitted_repo(tmp_path)
+    latin = "# -*- coding: latin-1 -*-\n# caf\xe9\nX = 1\n".encode("latin-1")
+    (entry.path / "tests" / "guardrail" / "_index.py").write_bytes(latin)
+
+    statuses = _statuses(entry)
+
+    assert statuses["tests/guardrail/_index.py"] == "error"
+    assert statuses["tests/guardrail/_common.py"] == "same"  # the rest is still compared

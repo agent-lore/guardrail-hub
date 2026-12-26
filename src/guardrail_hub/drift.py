@@ -161,16 +161,14 @@ def _adapters_enabled(architecture: Mapping[str, Any]) -> set[str]:
 
 
 def _load_architecture(repo: Path) -> Mapping[str, Any]:
-    """What the repo's config says ({}: it has none, or one that is not UTF-8
-    TOML). Raises OSError where it is there and cannot be read: that is not a
-    repo that turns no adapter on."""
+    """What the repo's config says ({}: it has none). Raises OSError where it
+    is there and cannot be read, and ValueError where it is not valid TOML:
+    neither is a repo that turns no adapter on, and to read one as such calls
+    a drifted adapter file an extra."""
     path = repo / "docs" / "architecture.toml"
     if not path.is_file():
         return {}
-    try:
-        return tomllib.loads(path.read_text(encoding="utf-8"))
-    except (UnicodeDecodeError, tomllib.TOMLDecodeError):
-        return {}
+    return tomllib.loads(path.read_text(encoding="utf-8"))
 
 
 def _resolve(repo: Path, kit_file: KitFile) -> Path | None:
@@ -184,7 +182,8 @@ def kit_copies(root: Path) -> list[tuple[KitFile, Path | None]]:
     """Each kit file a repo is expected to hold, with where it was found (None: missing).
 
     An adapter's files are expected only when the repo's architecture.toml
-    turns that adapter on.
+    turns that adapter on. Raises OSError or ValueError where that config
+    cannot be read or is not valid TOML.
     """
     enabled = _adapters_enabled(_load_architecture(root))
     return [
@@ -198,7 +197,7 @@ def _compare_python(kit_file: KitFile, found: Path) -> FileDrift:
     try:
         canonical, actual = kit_file.source(), found.read_text(encoding="utf-8")
         same = normalized_ast_dump(canonical) == normalized_ast_dump(actual)
-    except (SyntaxError, OSError) as exc:
+    except (SyntaxError, OSError, UnicodeDecodeError) as exc:
         return FileDrift(path=kit_file.path, role=kit_file.role, status="error", detail=str(exc))
     if same:
         return FileDrift(
@@ -266,9 +265,9 @@ def installed_version(repo: Path) -> str:
 def compare_repo(entry: RepoEntry) -> DriftReport:
     """Drift report for one registered repo (never raises for repo-side problems).
 
-    A checkout that is not there, or that cannot be read, gets a report with
-    ``unread`` set and no files: nothing was compared, which is neither a
-    clean kit nor one with every file missing.
+    A checkout that is not there or cannot be read, or whose config cannot be
+    interpreted, gets a report with ``unread`` set and no files: nothing was
+    compared, which is neither a clean kit nor one with every file missing.
     """
     try:
         if not entry.root.is_dir():
@@ -276,6 +275,8 @@ def compare_repo(entry: RepoEntry) -> DriftReport:
         return _compared(entry)
     except OSError as exc:
         return _unread(entry, f"cannot read {entry.root}: {exc}")
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+        return _unread(entry, f"docs/architecture.toml is not valid TOML: {exc}")
 
 
 def _unread(entry: RepoEntry, why: str) -> DriftReport:

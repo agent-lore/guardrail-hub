@@ -8,7 +8,7 @@ import contextlib
 import os
 import shlex
 import shutil
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import cast
 
@@ -16,9 +16,10 @@ import httpx2
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from tests.conftest import commit_files, make_metrics, make_repo
+from tests.conftest import commit_files, make_metrics, make_monorepo, make_repo
 
-from guardrail_hub.config import HubConfig, ServerConfig
+from guardrail_hub.config import HubConfig, MeasureConfig, ServerConfig
+from guardrail_hub.kit import kit_root
 from guardrail_hub.models import RepoEntry
 from guardrail_hub.web import create_app
 
@@ -66,6 +67,14 @@ def _no_entry(root: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return path
 
 
+def _a_locked_subdir(root: Path, monkeypatch: pytest.MonkeyPatch) -> RepoEntry:
+    """One kit instance of a monorepo, whose directory may not be entered: git
+    answers for the checkout, and nothing under the instance can be read."""
+    path = make_monorepo(root / "locked-instance")
+    (path / "server").chmod(0)
+    return RepoEntry(name="broken", path=path, family="test", subdir="server")
+
+
 def _git_cannot_answer(root: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A healthy checkout in which every git is killed before it says anything."""
     path = make_repo(root / "killed", snapshots=[make_metrics()])
@@ -81,15 +90,15 @@ def _git_cannot_answer(root: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return path
 
 
+_NOT_AS_ROOT = pytest.mark.skipif(os.geteuid() == 0, reason="root may enter any directory")
+
 _BROKEN = [
     _missing,
     _a_file,
     _not_a_repo,
     _a_name_the_filesystem_refuses,
-    pytest.param(
-        _no_entry,
-        marks=pytest.mark.skipif(os.geteuid() == 0, reason="root may enter any directory"),
-    ),
+    pytest.param(_no_entry, marks=_NOT_AS_ROOT),
+    pytest.param(_a_locked_subdir, marks=_NOT_AS_ROOT),
     _git_cannot_answer,
 ]
 
@@ -101,19 +110,17 @@ def fleet(
     """A healthy repo registered beside one the hub cannot read."""
     healthy = make_repo(tmp_path / "healthy", snapshots=[make_metrics()])
     commit_files(healthy, {"docs/generated/index.md": "# Index\n"}, "a generated page")
-    broken = request.param(tmp_path, monkeypatch)
+    made = request.param(tmp_path, monkeypatch)
+    broken = made if isinstance(made, RepoEntry) else RepoEntry("broken", made, family="test")
     config = HubConfig(
-        repos=(
-            RepoEntry(name="healthy", path=healthy, family="test"),
-            RepoEntry(name="broken", path=broken, family="test"),
-        ),
+        repos=(RepoEntry(name="healthy", path=healthy, family="test"), broken),
         server=ServerConfig(),
     )
     try:
         yield TestClient(create_app(config), raise_server_exceptions=False)
     finally:
         with contextlib.suppress(OSError):
-            broken.chmod(0o755)  # so the temporary directory can be removed
+            broken.root.chmod(0o755)  # so the temporary directory can be removed
 
 
 def _pages(client: TestClient, repo: str) -> dict[str, str]:
@@ -158,16 +165,114 @@ def test_the_repos_beside_it_are_still_shown(fleet: TestClient) -> None:
 
 
 def test_a_repo_that_cannot_be_read_is_not_shown_as_one_with_nothing_to_report(
-    fleet: TestClient,
+    fleet: TestClient, request: pytest.FixtureRequest
 ) -> None:
     overview = fleet.get("/").text
     assert "broken" in overview
     assert "on </span>" not in overview  # no branch was read, so none is named
     assert fleet.get("/health").json()["repos"]["broken"]["error"]
     # No ledger was read, and no kit was compared: neither page may say "none".
-    ledger = fleet.get("/ledger").text
-    assert '<a href="/repos/broken">broken</a>' in ledger
-    assert "in the repos that were read" in ledger
+    # (A ledger is git's history, so git reads it for an instance whose
+    # directory is locked: that one is read, and says what it found.)
+    if request.node.callspec.params["fleet"] is not _a_locked_subdir:
+        ledger = fleet.get("/ledger").text
+        assert '<a href="/repos/broken">broken</a>' in ledger
+        assert "in the repos that were read" in ledger
     drift = fleet.get("/drift").text
     panel = drift[drift.index("<h2>broken") :]
     assert "clean" not in panel and "match the canon" not in panel
+
+
+# ── One path inside a checkout that is otherwise fine ──────────────────
+
+GUARDRAIL = "tests/guardrail"
+KIT = ("_index.py", "AGENTS.md")
+
+
+@contextlib.contextmanager
+def _locked(path: Path) -> Iterator[None]:
+    mode = path.stat().st_mode
+    path.chmod(0)
+    try:
+        yield
+    finally:
+        path.chmod(mode)
+
+
+@contextlib.contextmanager
+def _not_text(path: Path) -> Iterator[None]:
+    """The file holds bytes that are no encoding of anything the hub reads."""
+    kept = path.read_bytes()
+    path.write_bytes(b"\xff\xfe [[ not text \x00")
+    try:
+        yield
+    finally:
+        path.write_bytes(kept)
+
+
+@contextlib.contextmanager
+def _away(path: Path) -> Iterator[None]:
+    hidden = path.with_name(path.name + ".away")
+    path.rename(hidden)
+    try:
+        yield
+    finally:
+        hidden.rename(path)
+
+
+def _paths(repo: Path) -> list[Path]:
+    """Every directory and file of a checkout, deepest first, with ``.git``
+    as one path: what is under it is git's, and git answers for it."""
+    inside = [p for p in repo.rglob("*") if ".git" not in p.relative_to(repo).parts]
+    return [*sorted(inside, reverse=True), repo / ".git"]
+
+
+@pytest.mark.parametrize(
+    "damaged",
+    [pytest.param(_locked, marks=_NOT_AS_ROOT), _not_text, _away],
+    ids=lambda d: d.__name__,
+)
+def test_no_page_fails_whatever_one_path_of_a_checkout_has_become(
+    tmp_path: Path, damaged: Callable[[Path], contextlib.AbstractContextManager[None]]
+) -> None:
+    """Each path of a checkout in turn cannot be read, is not text, or is
+    gone, beside a healthy repo. No page fails, the healthy repo is still
+    shown, and the checkout reads as it did once the path is back."""
+    healthy = make_repo(tmp_path / "healthy", snapshots=[make_metrics()])
+    repo = make_repo(tmp_path / "damaged", snapshots=[make_metrics()])
+    # One kit file and the version marker stand for the kit: every kit file
+    # is read by the same code, and comparing them all is most of a minute.
+    kit = {name: (kit_root() / GUARDRAIL / name).read_text(encoding="utf-8") for name in KIT}
+    files = {f"{GUARDRAIL}/{name}": text for name, text in kit.items()}
+    files |= {f"{GUARDRAIL}/KIT_VERSION": "1.0.0\n", "docs/generated/index.md": "# Index\n"}
+    commit_files(repo, files, "some of a kit and a generated page")
+    config = HubConfig(
+        repos=(
+            RepoEntry(name="healthy", path=healthy, family="test"),
+            RepoEntry(name="damaged", path=repo, family="test"),
+        ),
+        server=ServerConfig(),
+        # The hub measures: a commit it has no measurement of yet is looked
+        # for on disk in one more place.
+        measure=MeasureConfig(enabled=True, dir=tmp_path / "cache"),
+    )
+    whole = TestClient(create_app(config)).get("/health").json()["repos"]["damaged"]
+    failed, hidden, stuck = {}, [], []
+
+    for path in _paths(repo):
+        if damaged is _not_text and path.is_dir():
+            continue
+        where = str(path.relative_to(repo))
+        client = TestClient(create_app(config), raise_server_exceptions=False)
+        with damaged(path):
+            for route, url in _pages(client, "damaged").items():
+                if (status := client.get(url).status_code) >= 500:
+                    failed[where, route] = status
+            if "healthy" not in client.get("/").text:
+                hidden.append(where)
+        if client.get("/health").json()["repos"]["damaged"] != whole:
+            stuck.append(where)
+
+    assert not failed
+    assert not hidden
+    assert not stuck
