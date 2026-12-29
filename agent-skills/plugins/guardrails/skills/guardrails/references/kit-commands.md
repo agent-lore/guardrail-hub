@@ -77,9 +77,9 @@ Findings that were already there and did not grow never block. You are not requi
 
 Below it: dependencies added and removed, modules and models added, and suggestions (an exception with unused headroom, a retired exception, a budget whose count fell below it: lower the budget to the count it names).
 
-From kit 1.8.0 the report may end with **What this change adds**. It appears only when the change added a function with exactly one caller in the source tree, a function that only passes its arguments on to another call, or a module that one other module imports:
+From kit 1.8.0 the report may end with **What this change adds**. It appears only when the change added a function with exactly one caller in the source tree, a function that only passes its arguments on to another call, a module that one other module imports, or (kit 1.9.11) functions inside one whose finding got smaller:
 
-- A line per finding that got smaller, naming the new helpers only that function calls (or the new modules only that module imports). Read it as a question: would that code simply move back?
+- A line per finding that got smaller, naming the new helpers only that function calls, and from kit 1.9.11 the new functions defined inside it (or the new modules only that module imports). Read it as a question: would that code simply move back?
 - One line for everything else of those kinds, and the longest parameter list among the new functions.
 
 It is context. It has no threshold, it never blocks, and you do not "fix" it by inlining code to make the section go away, any more than you split code to make a finding go away. A function listed as only passing its arguments on may be exactly the interface that hides what is behind it. Callers are counted only where all of them can be seen: public methods, decorated functions and nested functions are not judged, and tests are not callers.

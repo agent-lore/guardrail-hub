@@ -54,7 +54,7 @@ A declaration is a policy change a reviewer must see. Put it in the pull request
 Keep the code together, and record why, when:
 
 - **It is flat.** Complexity near 1 and long: a list of registrations, routes, `add_argument` calls, table rows, schema fields. Splitting a list gives two lists.
-- **A closure factory whose span counts its children.** A `register()` or `create_app()` that defines handlers inside it is measured as one long function, and each handler is measured again on its own. The handlers are the units; the factory is wiring.
+- **A closure factory, on a kit older than 1.9.11.** A `register()` or `create_app()` that defines handlers inside it was measured as one long function, and each handler again on its own. From 1.9.11 a function's length is its own lines, so the factory is as long as its wiring. On an older kit, upgrade the kit instead of writing the exception; after the upgrade an exception written for the span reads `retired`: remove it.
 - **One cohesive algorithm.** A grammar, a state machine, a dispatch over one closed set of cases. The alternatives are read together; extraction hides the set.
 - **Extraction would need a wide interface.** The piece would take five or more parameters, or need shared mutable state passed in and out. The coupling is real, and a function signature would only restate it.
 - **The reader would have to jump.** Three small functions called once each, in order, from one place, are harder to follow than the sequence they came from.
@@ -66,7 +66,6 @@ If the same kind of finding shows up across files or repos and the answer is alw
 
 - fixture or sample data written as code (one long function that only builds records),
 - declarative builders (argparse, schema or route tables),
-- factory functions whose nested handlers are counted twice,
 - a dependency into a foundation-tier component that the tiers already permit.
 
 Describe the kind of code, list the places, and say what the kit should do instead (exclude a path, count a span differently, classify a metric as `context`). A person decides.
@@ -154,7 +153,7 @@ The reverse check, for a merge: the merged module's callers and tests should nee
 
 **Refactor by removing duplication.** A new `finding_decisions()` came out at complexity 12 because it repeated the validation loop of its sibling `finding_tasks()`. Extracting the shared loop (`_finding_tasks`, "each listed task that names a finding") made both shorter and gave the untrusted-data check one home.
 
-**Accept.** `create_app`, 318 lines, low branching: a flat list of thin route handlers sharing a store and templates. Each handler is measured on its own. Exception with a limit, and a review trigger: "a route group that brings its own dependencies gets its own module".
+**Accept.** `HubTools.get_cluster`, 81 lines: about half is its docstring, which is the tool description an agent reads before deciding anything, so it has to sit on the method the endpoint registers. The body is one lookup and one flat dict. Exception with a limit, and a review trigger: "when the body starts shaping a value itself instead of calling a helper".
 
 **Accept, then tighten.** `build_arg_parser`, 368 lines, complexity 1: 74 `add_argument` calls. It outgrew its limit of 360, so the exception lapsed. The decision is the same one again (raise the limit with the reason restated), unless the growth was something other than flags.
 
