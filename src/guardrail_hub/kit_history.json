@@ -17,6 +17,7 @@
    "c33bf276bdcfcf52",
    "c4cfa64dd712084d",
    "c9f2738e41e6faca",
+   "cd88d58fe0cb3636",
    "cf34e5ba78710ab0",
    "e9612ac41f40a11c",
    "f93c957533b4d7f2",
@@ -68,7 +69,8 @@
    "a527fc95c6c6f368",
    "b036e69ddb716b22",
    "bc15fc0e4087ea81",
-   "cdef89775f2cd88b"
+   "cdef89775f2cd88b",
+   "e6e5360854c86163"
   ],
   "tests/guardrail/AGENTS.md": [
    "169c63844b1dc839",
@@ -122,6 +124,7 @@
   "tests/guardrail/_measurement.py": [
    "016d2d83f5117388",
    "07dbe45fd7254639",
+   "19d9332cf2fe3578",
    "29c7d8d591eeb29f",
    "43cdf7e424ab85d3"
   ],
@@ -145,6 +148,7 @@
    "2bf6e08b17101b66",
    "30a62d8527c6eec1",
    "60acb64c6cbdb89a",
+   "91f8659fcd497537",
    "a7715fa0a6bb0cb7",
    "b126db9b1928e028",
    "ba41f07dd2fc82d3",
@@ -243,6 +247,7 @@
    "2fcdd0f665965af8",
    "465b9d0490f22415",
    "5d40713216a754a4",
+   "99f448937f2d190c",
    "9cbe1f9314fe9345"
   ],
   "tests/test_metrics_diff.py": [
@@ -263,6 +268,7 @@
    "22ffe5ab68dbebe9",
    "29d46538bfcbf40d",
    "4a8bc9303ec37915",
+   "5229c10ce5b0f785",
    "5918a9f88ab41892",
    "8c84c2fc8a664b26",
    "98060553bfba9a1a",
@@ -293,6 +299,7 @@
    "c33bf276bdcfcf52",
    "c4cfa64dd712084d",
    "c9f2738e41e6faca",
+   "cd88d58fe0cb3636",
    "e9612ac41f40a11c",
    "ff4131084aa12463"
   ],
@@ -325,6 +332,7 @@
    "2d88d2042d71a93a",
    "30f139aedfbe3df4",
    "4032b5feec9b2feb",
+   "4656810f261dfdf2",
    "4b1f3fd152bfff57",
    "57acabd4dceb1675",
    "581d6c4d99862769",
@@ -390,6 +398,7 @@
    "0055410dc9a1f89a",
    "1ff4065dbf9095ce",
    "81713e17eb0ad6d6",
+   "8d8c182fae139f09",
    "90c0e1aec6a62d19",
    "d6c264c809bd9329"
   ],
@@ -414,6 +423,7 @@
    "4d48a0fbe8ac4561",
    "53c2a87fdd5aa635",
    "61d5b1ba6e91e4a9",
+   "8bf0202adc6b7ab2",
    "8f384f00ab53d546",
    "9089625588eb1317",
    "9a5b343689ac86d6",
@@ -516,6 +526,7 @@
   ],
   "tests/test_measure.py": [
    "671a559b7fa4b7d3",
+   "76cb3ae073320ad4",
    "8e22788280628be5",
    "ac29e3ceae3e2384",
    "e714c7da480f47b2",
@@ -536,6 +547,7 @@
   "tests/test_quality.py": [
    "062e1bac85f5a882",
    "21a9562c92b7068f",
+   "3583297e670addc1",
    "37901bdc393506ba",
    "3b77084fd40a96bb",
    "529d1e902f22bf3f",

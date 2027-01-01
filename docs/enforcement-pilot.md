@@ -94,23 +94,15 @@ these scores is subject to the same review gate as other existing findings.
 
 ### App factory length
 
-`guardrail_hub.web.create_app` has complexity 2 and a physical span of about
-316 lines. The length measure includes nested route definitions; those
-handlers are also measured individually. They are thin, share the
-`RepoStore`, the templates and the entry lookup, and branch little, so the
-factory reads as one flat list of routes. Moving a group of them out would add
-a router, a dependency object and per-request lookups without separating
-anything they do not already share.
-
-Accept only this function's **length**, up to **360 lines**. The margin allows
-route wiring without redesigning the app factory. It does not exempt handler
-complexity, module size, containment checks, or the rule that repository
-access goes through `RepoStore`. A route group that brings its own
-dependencies gets its own module instead, as the Attention page did
+`guardrail_hub.web.create_app` was accepted at up to 360 lines while a
+function's length was its whole span, the route handlers defined inside it
+included. Since kit 1.9.11 a function's length is its own lines and the
+factory measures 54, so the exception is removed. The design rule it recorded
+stands: the factory is one flat list of thin routes that share the
+`RepoStore`, the templates and the entry lookup, and a route group that brings
+its own dependencies gets its own module, as the Attention page did
 (`web_attention`: the Lithos client, per-finding locks and the same-origin
-check). Revisit the decision if handlers gain substantive orchestration, a
-route group acquires its own dependencies, or the factory exceeds 360 lines.
-Do not add business logic simply because there is remaining length headroom.
+check).
 
 ## Evaluate before extending the pilot
 
