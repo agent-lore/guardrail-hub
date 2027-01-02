@@ -96,7 +96,7 @@ classDiagram
   class Measured {
     +lapsed frozenset[str]
     +threshold Callable[[str], int | None]
-    +smaller_since Callable[[str, str, datetime.datetime], bool]
+    +value_before Callable[[str, str, datetime.datetime], int | None]
   }
   class Mention {
     +line int

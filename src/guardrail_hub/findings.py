@@ -557,15 +557,15 @@ def _day_only(history: FindingHistory, index: int) -> bool:
     return False
 
 
-def smaller_since(history: FindingHistory) -> Callable[[str, str, datetime.datetime], bool]:
-    """A check of whether a finding (metric, target) measures less at the tip
-    than at the last commit made before a moment.
+def value_before(
+    history: FindingHistory,
+) -> Callable[[str, str, datetime.datetime], int | None]:
+    """A lookup of what a finding (metric, target) measured at the last commit
+    made before a moment.
 
-    A value that dipped after that moment and came back is not smaller. The
-    check answers False wherever it has nothing sure to compare with:
+    None wherever that is not sure:
 
-    - the history kept starts after the moment, or it was not a finding then
-      or is none now;
+    - the history kept starts after the moment, or it was not a finding then;
     - the first commit after the moment is known by its day alone, and that
       day is the moment's: it may have been made before, and be the baseline.
 
@@ -575,24 +575,23 @@ def smaller_since(history: FindingHistory) -> Callable[[str, str, datetime.datet
     """
     reached: list[datetime.datetime] = []  # the latest time up to each commit, on first use
 
-    def smaller(metric: str, target: str, when: datetime.datetime) -> bool:
+    def value(metric: str, target: str, when: datetime.datetime) -> int | None:
         series = history.values.get((metric, target))
         if not series:
-            return False
+            return None
         if not reached:
             times = (_committed_at(history, i) for i in range(len(history.commits)))
             reached.extend(itertools.accumulate(times, max))
         later = bisect.bisect_right(reached, when)
         if later == 0:
-            return False
+            return None
         day = when.astimezone(datetime.UTC).date()
         unsure = later < len(series) and _day_only(history, later)
         if unsure and history.commits[later][1] <= day:
-            return False
-        before, now = series[later - 1], series[-1]
-        return before is not None and now is not None and now < before
+            return None
+        return series[later - 1]
 
-    return smaller
+    return value
 
 
 # ── Exceptions that need a decision ────────────────────────────────────

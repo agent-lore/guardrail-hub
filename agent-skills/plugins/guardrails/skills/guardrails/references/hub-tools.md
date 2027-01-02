@@ -113,7 +113,7 @@ It counts every finding a completed Lithos task decided, `by_metric` and `by_rep
 
 - `count`. `unreadable` is an outcome whose first line names no decision the hub can read: counted, never dropped.
 - `held`: what became of those findings, by what the hub measures now.
-- `over`: how far over its threshold the task recorded the finding: `under` (at or below it, which is what a refactor's corrected record says), `marginal` (within 25%), `over` (up to double), `far_over`, `unrated` (no value recorded, or a metric with no threshold).
+- `over`: how far over its threshold the finding was when its task was filed, so a refactor is placed by what it set out to change and not by what it left: `under` (at or below the threshold as it is now), `marginal` (within 25%), `over` (up to double), `far_over`, `unrated` (not known, or a metric with no threshold).
 - `alerts`: what the outcomes of that verdict's findings say of the alert. It does not say which of them held: `held` and `alerts` are counted separately.
 
 | `held` | Meaning |

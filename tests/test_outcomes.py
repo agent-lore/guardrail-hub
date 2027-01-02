@@ -43,15 +43,15 @@ def _decision(
 
 
 def _repo(
-    *rows: Finding, state: str = "current", lapsed: tuple[str, ...] = (), smaller: bool = False
+    *rows: Finding, state: str = "current", lapsed: tuple[str, ...] = (), before: int | None = None
 ) -> Measured:
-    """A repo measuring ``rows`` and nothing else (``smaller``: than when a task was filed)."""
+    """A repo measuring ``rows`` and nothing else (``before``: what each did when filed)."""
     return Measured(
         Coverage("r", state),  # type: ignore[arg-type]
         {row.key: row for row in rows},
         frozenset(lapsed),
         lambda _metric: 10,
-        lambda *_: smaller,
+        lambda *_: before,
     )
 
 
@@ -82,7 +82,7 @@ def test_a_finding_no_longer_measured_is_resolved() -> None:
 def test_a_finding_smaller_than_when_its_task_was_filed_is_smaller() -> None:
     decided = _decision(verdict="refactor", filed="2026-06-10T00:00:00Z")
 
-    assert _one(decided, _repo(_finding(), smaller=True)).held == "smaller"
+    assert _one(decided, _repo(_finding(), before=31)).held == "smaller"
 
 
 def test_a_fall_on_the_way_is_not_an_improvement() -> None:
@@ -95,7 +95,7 @@ def test_a_fall_on_the_way_is_not_an_improvement() -> None:
 
 @pytest.mark.parametrize("filed", ["", "2026-06-10"])  # no moment, or a day alone
 def test_a_task_that_does_not_say_when_it_was_filed_claims_no_improvement(filed: str) -> None:
-    assert _one(_decision(filed=filed), _repo(_finding(), smaller=True)).held == "stands"
+    assert _one(_decision(filed=filed), _repo(_finding(), before=31)).held == "stands"
 
 
 def test_an_accepted_finding_over_its_exception_s_limit_has_lapsed() -> None:
@@ -233,14 +233,18 @@ def _noon(days_ago: int) -> str:
     return datetime.datetime.combine(ago(days_ago), datetime.time(12), UTC).isoformat()
 
 
-def _held(key: str, decision: Recorded, *commits: tuple[int, dict[str, object]]) -> str:
-    """What became of ``decision``, in a repo measured at ``commits`` (days ago, metrics)."""
+def _judged(key: str, decision: Recorded, *commits: tuple[int, dict[str, object]]) -> Outcome:
+    """``decision`` as judged in a repo measured at ``commits`` (days ago, metrics)."""
     history = measurements.history(*((ago(days), metrics) for days, metrics in commits))
     _, metric, target = key.split("|", 2)
     cover = findings.coverage("repo", history)
     repo = outcomes.measured(history, cover, TODAY, {(metric, target)})
     (outcome,) = tally([(key, decision)], {"repo": repo}, TODAY_NOON).outcomes
-    return outcome.held
+    return outcome
+
+
+def _held(key: str, decision: Recorded, *commits: tuple[int, dict[str, object]]) -> str:
+    return _judged(key, decision, *commits).held
 
 
 def _edges(*edges: tuple[str, str]) -> dict[str, object]:
@@ -315,6 +319,34 @@ def test_how_far_over_is_what_the_task_recorded_against_the_threshold(
     value: int | None, band: str
 ) -> None:
     assert _one(_decision(value=value), _repo(_finding())).band == band
+
+
+@pytest.mark.parametrize("left", [7, 12, 20])  # resolved, and still over its threshold
+def test_a_refactor_is_placed_by_what_it_set_out_to_change(left: int) -> None:
+    # Its task is corrected, on completion, to what the change left.
+    decided = _decision(verdict="refactor", filed=_noon(35), at=_noon(20), value=left)
+
+    outcome = _judged(RUN_KEY, decided, (40, _complexity(25)), (25, _complexity(left)))
+
+    assert outcome.band == "far_over"
+
+
+def test_any_decision_is_placed_by_the_finding_as_its_task_was_filed() -> None:
+    # The code shrank while the task was open, and its record was corrected.
+    left = _decision(filed=_noon(35), at=_noon(20), value=12)
+
+    assert _judged(RUN_KEY, left, (40, _complexity(25)), (25, _complexity(12))).band == "far_over"
+
+
+def test_a_refactor_older_than_the_history_is_unrated_and_a_leave_is_not() -> None:
+    commits = [(30, _complexity(16)), (25, _complexity(16))]
+
+    def band(verdict: str) -> str:
+        decided = _decision(verdict=verdict, filed=_noon(35), at=_noon(20), value=16)
+        return _judged(RUN_KEY, decided, *commits).band
+
+    assert band("refactor") == "unrated"  # 16 is what it left
+    assert band("leave") == "over"  # 16 is what was decided
 
 
 def test_a_metric_with_no_threshold_is_unrated() -> None:
