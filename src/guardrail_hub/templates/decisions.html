@@ -100,7 +100,7 @@
 </section>
 
 <section class="panel">
-  <h2>How far over the threshold <span class="muted">(by the value each task records)</span></h2>
+  <h2>How far over the threshold <span class="muted">(when its task was filed)</span></h2>
   <div class="table-scroll"><table class="data-table">
     <thead>
       <tr><th>Decision</th>{% for band in band_order %}<th class="num" title="{{ band_titles[band] }}">{{ band | replace("_", " ") }}</th>{% endfor %}</tr>

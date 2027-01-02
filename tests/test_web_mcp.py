@@ -1310,7 +1310,7 @@ async def test_outcomes_count_what_was_decided_per_metric_and_what_became_of_it(
     assert complexity["verdicts"]["refactor"] == {
         "count": 1,
         "held": {"resolved": 1},
-        "over": {"under": 1},
+        "over": {"unrated": 1},  # its value is what the change left, not what was decided
         "alerts": {"unrecorded": 1},
     }
     assert complexity["alerts"] == {"unhelpful": 1, "unrecorded": 1}

@@ -77,7 +77,7 @@ The time-series layer: the hub's own per-commit measurements (canonical analyzer
 - def `score` — Rank: how far over, times how busy the code is, times how recent.
 - def `repo_findings` — Every finding at the tip, classified against the window's start.
 - def `measured_findings` — Those of ``identities`` that are measured at the tip, against the whole history kept.
-- def `smaller_since` — A check of whether a finding (metric, target) measures less at the tip than at the last commit made before a moment.
+- def `value_before` — A lookup of what a finding (metric, target) measured at the last commit made before a moment.
 - def `suggested_limit` — The limit the kit suggests for an exception whose value is ``value``.
 - def `limit_margin` — The room, in percent, a suggested limit leaves above the value (the kit's).
 - def `exception_reviews` — Accepted exceptions that have lapsed, are near their limit, or are stale.

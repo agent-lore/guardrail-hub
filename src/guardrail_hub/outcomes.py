@@ -30,8 +30,8 @@ from guardrail_hub.findings import (
     exception_reviews,
     measured_findings,
     measures,
-    smaller_since,
     threshold_of,
+    value_before,
 )
 
 # What a completed task can say was decided, and whether its alert was worth
@@ -86,16 +86,16 @@ HELD_MEANS: Mapping[Held, str] = {
 # The states that say a decision did not settle its finding.
 NOT_HELD: frozenset[Held] = frozenset({"grew", "lapsed", "not_landed"})
 
-# How far over its threshold the finding was, by the value its task
-# records (``BAND_MEANS``).
+# How far over its threshold the finding was when its task was filed
+# (``_value_when_filed``, ``BAND_MEANS``).
 Band = Literal["under", "marginal", "over", "far_over", "unrated"]
 BAND_ORDER: tuple[Band, ...] = ("under", "marginal", "over", "far_over", "unrated")
 BAND_MEANS: Mapping[Band, str] = {
-    "under": "at or below the threshold (a refactor's task is corrected to what it left)",
+    "under": "at or below the threshold as it is now",
     "marginal": "within 25% of the threshold: below the triage floor",
     "over": "more than 25% over, up to double",
     "far_over": "more than double the threshold",
-    "unrated": "the task records no value, or the metric has no threshold",
+    "unrated": "not known to have been over today's threshold then, or the metric has none",
 }
 
 
@@ -112,9 +112,9 @@ class Measured:
     lapsed: frozenset[str] = frozenset()
     # The repo's review threshold for a metric (None: it has none).
     threshold: Callable[[str], int | None] = lambda _metric: None
-    # Whether a finding (metric, target) measures less now than at the last
-    # commit made before a moment (``findings.smaller_since``).
-    smaller_since: Callable[[str, str, datetime.datetime], bool] = lambda *_: False
+    # What a finding (metric, target) measured at the last commit made before
+    # a moment, None where that is not sure (``findings.value_before``).
+    value_before: Callable[[str, str, datetime.datetime], int | None] = lambda *_: None
 
     @property
     def judged(self) -> bool:
@@ -146,7 +146,7 @@ def measured(
         {row.key: row for row in measured_findings(history, today, decided)},
         lapsed,
         lambda metric: threshold_of(tip, metric),
-        smaller_since(history),
+        value_before(history),
     )
 
 
@@ -255,6 +255,30 @@ _HELD_AS: Mapping[triage.DecisionState, Held] = {
 }
 
 
+def _measured_when_filed(
+    metric: str, target: str, recorded: triage.Recorded, there: Measured
+) -> int | None:
+    """What the hub's history has for the finding as its task was filed."""
+    filed = triage.instant(recorded.filed)
+    if filed is None or "T" not in recorded.filed:  # a day alone is no baseline
+        return None
+    return there.value_before(metric, target, filed)
+
+
+def _value_when_filed(
+    metric: str, target: str, recorded: triage.Recorded, there: Measured
+) -> int | None:
+    """What the finding measured when its task was filed, as far as anything says.
+
+    The history first, then what the task records. A refactor's record says
+    nothing of it: it is corrected, on completion, to what the change left.
+    """
+    value = _measured_when_filed(metric, target, recorded, there)
+    if value is None and recorded.verdict != triage.REFACTOR:
+        return recorded.value
+    return value
+
+
 def _smaller(finding: Finding, recorded: triage.Recorded, there: Measured) -> bool:
     """Whether the finding ends smaller than its task found it.
 
@@ -264,10 +288,8 @@ def _smaller(finding: Finding, recorded: triage.Recorded, there: Measured) -> bo
     work landed at all is the other question (``triage.landed``), and any
     fall answers that.
     """
-    filed = triage.instant(recorded.filed)
-    if filed is None or "T" not in recorded.filed:  # a day alone is no baseline
-        return False
-    return there.smaller_since(finding.metric, finding.target, filed)
+    before = _measured_when_filed(finding.metric, finding.target, recorded, there)
+    return before is not None and finding.value is not None and finding.value < before
 
 
 @dataclass(frozen=True)
@@ -328,13 +350,15 @@ def tally(
     def outcomes() -> Iterator[Outcome]:
         for key, recorded in placed:
             repo, metric, target = key.split("|", 2)
+            there = fleet[repo]
+            value = _value_when_filed(metric, target, recorded, there)
             yield Outcome(
                 repo=repo,
                 metric=metric,
                 target=target,
                 verdict=recorded.verdict or UNREADABLE,
-                held=judge.held(key, recorded, fleet[repo]),
-                band=_band(recorded.value, fleet[repo].threshold(metric)),
+                held=judge.held(key, recorded, there),
+                band=_band(value, there.threshold(metric)),
                 alert=recorded.alert or UNRECORDED,
                 task=recorded.task,
                 decided_at=recorded.at,

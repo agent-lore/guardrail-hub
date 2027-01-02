@@ -627,29 +627,31 @@ def _timed(h: findings.FindingHistory, *days_ago: int) -> findings.FindingHistor
     return dataclasses.replace(h, times=stamps)
 
 
-def test_smaller_compares_the_tip_with_the_last_commit_before_a_moment() -> None:
+def _run_before(h: findings.FindingHistory, when: datetime.datetime) -> int | None:
+    return findings.value_before(h)("function_complexity", "pkg.a.run", when)
+
+
+def test_the_value_before_a_moment_is_the_last_commit_s_made_by_then() -> None:
     h = history(
         (ago(40), measured({"pkg.a.run": 15})),
         (ago(30), measured({"pkg.a.run": 22})),
-        (ago(20), measured({"pkg.a.run": 18})),
+        (ago(20), measured({"pkg.a.run": 4})),  # no finding any more
     )
-    smaller = findings.smaller_since(h)
 
-    assert smaller("function_complexity", "pkg.a.run", _at_noon(25))  # 22 then, 18 now
-    assert not smaller("function_complexity", "pkg.a.run", _at_noon(35))  # 15 then
-    # Before the history starts there is nothing to compare with.
-    assert not smaller("function_complexity", "pkg.a.run", _at_noon(50))
-    assert not smaller("function_complexity", "pkg.a.gone", _at_noon(25))
+    assert _run_before(h, _at_noon(25)) == 22
+    assert _run_before(h, _at_noon(35)) == 15
+    assert _run_before(h, _at_noon(10)) is None
+    assert _run_before(h, _at_noon(50)) is None  # before the history starts
+    assert findings.value_before(h)("function_complexity", "pkg.a.gone", _at_noon(25)) is None
 
 
 def test_a_commit_carrying_an_older_time_is_not_taken_for_the_baseline() -> None:
     # The third commit follows the second on the mainline and keeps a time from before both.
-    values = (10, 15, 15, 12)
+    values = (11, 15, 16, 12)
     h = history(*((ago(40 - i), measured({"pkg.a.run": v})) for i, v in enumerate(values)))
     h = _timed(h, 40, 30, 45, 20)
 
-    # Filed between the first two: the baseline is the first (10), and 12 is no smaller.
-    assert not findings.smaller_since(h)("function_complexity", "pkg.a.run", _at_noon(35))
+    assert _run_before(h, _at_noon(35)) == 11  # between the first two
 
 
 def test_a_commit_known_only_by_the_day_of_the_moment_leaves_no_sure_baseline() -> None:
@@ -659,10 +661,9 @@ def test_a_commit_known_only_by_the_day_of_the_moment_leaves_no_sure_baseline() 
         (ago(20), measured({"pkg.a.run": 15})),
     )
 
-    assert not findings.smaller_since(h)("function_complexity", "pkg.a.run", _at_noon(30))
-    assert findings.smaller_since(_timed(h, 40, 30, 20))(
-        "function_complexity", "pkg.a.run", _at_noon(30) - datetime.timedelta(hours=1)
-    )
+    assert _run_before(h, _at_noon(30)) is None
+    an_hour_before = _at_noon(30) - datetime.timedelta(hours=1)
+    assert _run_before(_timed(h, 40, 30, 20), an_hour_before) == 20
 
 
 # ── A history that is only partly measured ─────────────────────────────

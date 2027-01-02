@@ -178,7 +178,9 @@ or leave by metric and by repo, with `unreadable` for an outcome whose first
 line names no decision (counted, never dropped). Each is compared with what
 the hub measures now (resolved, smaller, stands, grew, lapsed, not landed,
 unverified, superseded by a later task, or unknown where the repo is not
-measured), and placed by how far over its threshold the task recorded it.
+measured), and placed by how far over its threshold it was when the task was filed: by the
+hub's history, else by what the task records, which for a refactor is what the
+change left and so is not used.
 The comparison is with the whole of the history the hub keeps, never a
 window's findings, and "smaller" is the value now against the last one
 measured before the task was filed, not a dip on the way. An

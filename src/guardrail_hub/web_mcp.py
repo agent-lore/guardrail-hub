@@ -634,10 +634,10 @@ class HubTools:
         leave and `unreadable` (the outcome's first line names no decision
         the hub can read: counted, never dropped) has its `count`; `held`,
         what became of those findings by what the hub measures now; and
-        `over`, how far over the threshold the task recorded them
-        (`under`: at or below it, as a refactor's corrected record is;
+        `over`, how far over the threshold they were when the task was
+        filed (`under`: at or below it as it is now;
         `marginal`: within 25%; `over`: up to double; `far_over`; `unrated`:
-        no value recorded, or a metric with no threshold).
+        not known, or a metric with no threshold).
 
         `held` is `resolved` (no longer a finding), `smaller` (still one,
         smaller now than when the task was filed), `stands` (unchanged or
